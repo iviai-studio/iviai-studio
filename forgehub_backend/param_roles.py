@@ -183,6 +183,25 @@ _GRAPH_RESOLVED_ROLES = frozenset({
 })
 
 
+def collect_media_params(
+    parameters: Iterable[Any], bypass_groups: Iterable[str] = ()
+) -> list[tuple[dict[str, Any], str, str | None]]:
+    """Return ``(param, kind, node_addr)`` for every media param in order.
+
+    ``kind`` is ``"images"``, ``"video"``, or ``"audio"``; ``node_addr`` is
+    ``"<node_id>:<widget>"`` when node-bound, or ``None`` for ``target == "job"``.
+    """
+    groups = list(bypass_groups)
+    out: list[tuple[dict[str, Any], str, str | None]] = []
+    for p in parameters:
+        if not isinstance(p, dict):
+            continue
+        kind = _MEDIA_TARGET_KIND.get(effective_role(p, groups))
+        if kind:
+            out.append((p, kind, node_address(p)))
+    return out
+
+
 def _is_node_dest(dest: Any) -> bool:
     d = str(dest or "").strip()
     return d.startswith("node:") or ":" in d
@@ -204,22 +223,23 @@ def runpod_media_only_plan(meta: Any) -> tuple[bool, dict[str, list[str]]]:
         return False, {}
     if getattr(meta, "public_endpoint", False) or getattr(meta, "provider", "runpod") != "runpod":
         return False, {}
+    params = list(getattr(meta, "parameters", None) or [])
     groups = list((getattr(meta, "bypass_groups", None) or {}).keys())
     media_targets: dict[str, list[str]] = {}
-    for p in getattr(meta, "parameters", None) or []:
+    for _p, kind, addr in collect_media_params(params, groups):
+        if addr:
+            media_targets.setdefault(kind, []).append(addr)
+    for p in params:
         if not isinstance(p, dict):
             continue
         role = effective_role(p, groups)
         target = str(p.get("target") or "job")
-        kind = _MEDIA_TARGET_KIND.get(role)
-        if kind and target.startswith("node:"):
-            media_targets.setdefault(kind, []).append(target[5:])
         if target.startswith(("node:", BYPASS_TARGET_PREFIX)) or role in _GRAPH_RESOLVED_ROLES:
             continue
         if role == ROLE_RESOLUTION_SPLIT and p.get("splits") and all(_is_node_dest(d) for d in p["splits"]):
             continue
         return False, {}
-    primary = first_with_role(getattr(meta, "parameters", None) or [], ROLE_PRIMARY_PROMPT, groups)
+    primary = first_with_role(params, ROLE_PRIMARY_PROMPT, groups)
     if primary is not None and not str(primary.get("target") or "").startswith("node:"):
         return False, {}
     return True, media_targets

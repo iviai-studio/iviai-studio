@@ -155,16 +155,95 @@ async def _upload_and_patch_comfy_cloud_media(
 ) -> dict[str, Any]:
     """Upload input media via Comfy Cloud /api/v2/assets and patch loader nodes in the graph."""
     patched = copy.deepcopy(prompt)
+    upload_cache: dict[tuple[str, str], Any] = {}
+    default_names = {"images": "image.png", "video": "video.mp4", "audio": "audio.wav"}
 
+    async def _upload_once(kind: str, item: str, fallback_name: str | None = None) -> Any:
+        cache_key = (kind, item)
+        if cache_key in upload_cache:
+            return upload_cache[cache_key]
+        data, fname, mime = _resolve_media_bytes(item, fallback_name or default_names.get(kind, "upload.bin"))
+        resp = await client.upload_asset(data, fname, mime)
+        ref = _build_comfy_asset_ref(resp, fname)
+        upload_cache[cache_key] = ref
+        return ref
+
+    bindings = payload.get("media_bindings")
+    if isinstance(bindings, list):
+        patched_node_ids: set[str] = set()
+        unbound: dict[str, list[str]] = {"images": [], "video": [], "audio": []}
+
+        # Pass 1: explicit node:<id>:<widget> targets
+        for b in bindings:
+            if not isinstance(b, dict):
+                continue
+            kind = str(b.get("kind") or "")
+            val = b.get("value")
+            if kind not in default_names or not isinstance(val, str) or not val:
+                continue
+            target = b.get("target")
+            if isinstance(target, str) and target.strip():
+                nid, sep, widget = target.strip().rpartition(":")
+                node = patched.get(nid) if sep else None
+                if sep and widget and isinstance(node, dict):
+                    ref = await _upload_once(kind, val)
+                    node.setdefault("inputs", {})[widget] = ref
+                    patched_node_ids.add(nid)
+                    continue
+            unbound[kind].append(val)
+
+        # Pass 2: sequential fallback for target == "job" (skip already-patched nodes)
+        if unbound["images"]:
+            img_refs = [await _upload_once("images", item, f"image_{i}.png") for i, item in enumerate(unbound["images"])]
+            img_idx = 0
+            for nid, node in patched.items():
+                if nid in patched_node_ids or not isinstance(node, dict):
+                    continue
+                ct = str(node.get("class_type") or "")
+                if "LoadImage" in ct and img_idx < len(img_refs):
+                    node.setdefault("inputs", {})["image"] = img_refs[img_idx]
+                    patched_node_ids.add(nid)
+                    img_idx += 1
+
+        if unbound["video"]:
+            vid_refs = [await _upload_once("video", item, f"video_{i}.mp4") for i, item in enumerate(unbound["video"])]
+            vid_idx = 0
+            for nid, node in patched.items():
+                if nid in patched_node_ids or not isinstance(node, dict):
+                    continue
+                ct = str(node.get("class_type") or "")
+                if "LoadVideo" in ct:
+                    widget = "file" if ct == "LoadVideo" else "video"
+                    ref = vid_refs[min(vid_idx, len(vid_refs) - 1)]
+                    node.setdefault("inputs", {})[widget] = ref
+                    patched_node_ids.add(nid)
+                    if vid_idx + 1 < len(vid_refs):
+                        vid_idx += 1
+
+        if unbound["audio"]:
+            aud_refs = [await _upload_once("audio", item, f"audio_{i}.wav") for i, item in enumerate(unbound["audio"])]
+            aud_idx = 0
+            for nid, node in patched.items():
+                if nid in patched_node_ids or not isinstance(node, dict):
+                    continue
+                ct = str(node.get("class_type") or "")
+                if "LoadAudio" in ct:
+                    ref = aud_refs[min(aud_idx, len(aud_refs) - 1)]
+                    node.setdefault("inputs", {})["audio"] = ref
+                    patched_node_ids.add(nid)
+                    if aud_idx + 1 < len(aud_refs):
+                        aud_idx += 1
+
+        return patched
+
+    # Legacy fallback when media_bindings is not provided
     images = payload.get("images")
     if isinstance(images, list) and images:
         uploaded_refs: list[Any] = []
         for idx, item in enumerate(images):
             if not isinstance(item, str) or not item:
                 continue
-            data, fname, mime = _resolve_media_bytes(item, f"image_{idx}.png")
-            resp = await client.upload_asset(data, fname, mime)
-            uploaded_refs.append(_build_comfy_asset_ref(resp, fname))
+            uploaded_refs.append(await _upload_once("images", item, f"image_{idx}.png"))
         img_idx = 0
         for node in patched.values():
             if not isinstance(node, dict):
@@ -176,9 +255,7 @@ async def _upload_and_patch_comfy_cloud_media(
 
     video = payload.get("video")
     if isinstance(video, str) and video:
-        data, fname, mime = _resolve_media_bytes(video, "video.mp4")
-        resp = await client.upload_asset(data, fname, mime)
-        ref = _build_comfy_asset_ref(resp, fname)
+        ref = await _upload_once("video", video, "video.mp4")
         for node in patched.values():
             if not isinstance(node, dict):
                 continue
@@ -189,9 +266,7 @@ async def _upload_and_patch_comfy_cloud_media(
 
     audio = payload.get("audio")
     if isinstance(audio, str) and audio:
-        data, fname, mime = _resolve_media_bytes(audio, "audio.wav")
-        resp = await client.upload_asset(data, fname, mime)
-        ref = _build_comfy_asset_ref(resp, fname)
+        ref = await _upload_once("audio", audio, "audio.wav")
         for node in patched.values():
             if not isinstance(node, dict):
                 continue
@@ -527,7 +602,8 @@ class RunPodServerlessBackend:
                     job_input: dict[str, Any] | None = None, client_id: str | None = None,
                     job_meta: dict[str, Any] | None = None,
                     public_endpoint: bool = False,
-                    provider: str = "runpod") -> str:
+                    provider: str = "runpod",
+                    send_partner_key: bool = False) -> str:
         payload = dict(job_input or {})
         endpoint_id = payload.pop("endpoint_id", "")
         graph_params = {k: v for k, v in parameters.items() if ":" in k}
@@ -542,7 +618,17 @@ class RunPodServerlessBackend:
             base_url = (endpoint_id or SETTINGS.comfy_cloud_base_url or COMFY_CLOUD_DEFAULT_URL).strip().rstrip("/")
             cc_client = self._comfy_client_for(base_url)
             patched = await _upload_and_patch_comfy_cloud_media(cc_client, patched, payload)
-            resp = await cc_client.submit_job(patched, idempotency_key=f"fh-{uuid.uuid4().hex}")
+            if send_partner_key and cc_client.api_key:
+                resp = await cc_client.submit_job(
+                    patched,
+                    idempotency_key=f"fh-{uuid.uuid4().hex}",
+                    extra_data={"api_key_comfy_org": cc_client.api_key},
+                )
+            else:
+                resp = await cc_client.submit_job(
+                    patched,
+                    idempotency_key=f"fh-{uuid.uuid4().hex}",
+                )
             job_id = str(resp.get("id") or resp.get("job_id") or "")
             if not job_id:
                 raise RuntimeError(f"Comfy Cloud /api/v2/jobs did not return a job id: {resp}")

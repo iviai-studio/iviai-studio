@@ -124,6 +124,7 @@ _SETTINGS_KEYS = (
     "runpod_endpoint_id",
     "comfy_cloud_api_key",
     "comfy_cloud_base_url",
+    "comfy_cloud_send_partner_key",
     "chat_base_url",
     "chat_llm_url",
     "chat_llm_model",
@@ -167,6 +168,10 @@ class Settings:
             os.getenv("COMFY_CLOUD_BASE_URL", "https://cloud.comfy.org").strip()
             or "https://cloud.comfy.org"
         ).rstrip("/")
+        self.comfy_cloud_send_partner_key = (
+            os.getenv("COMFY_CLOUD_SEND_PARTNER_KEY", "false").strip().lower()
+            in ("1", "true", "yes", "on")
+        )
         self.runpod_poll_interval = float(os.getenv("RUNPOD_POLL_INTERVAL", "5"))
         self.runpod_job_timeout = int(os.getenv("RUNPOD_JOB_TIMEOUT", "1800"))
         self.max_concurrent_downloads = max(1, int(os.getenv("FORGEHUB_MAX_CONCURRENT_DOWNLOADS", "3")))
@@ -316,7 +321,7 @@ def apply_overrides(data: dict):
             val = str(value).strip().lower()
             if val in ("qwenvl", "prompt_assist"):
                 setattr(SETTINGS, key, val)
-        elif key in ("enhancer_send_images", "favorites_only_default", "outputs_hidden"):
+        elif key in ("enhancer_send_images", "favorites_only_default", "outputs_hidden", "comfy_cloud_send_partner_key"):
             if isinstance(value, bool):
                 setattr(SETTINGS, key, value)
             else:

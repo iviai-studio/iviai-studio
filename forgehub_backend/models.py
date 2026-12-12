@@ -47,6 +47,7 @@ class WorkflowMeta(BaseModel):
     base_workflow_id: str = ""
     is_custom: bool = False
     schema_version: int = 1  # 2 = parameters carry explicit `role`; custom (Studio) workflows are always 2
+    send_comfy_org_key: bool | None = None  # None = inherit Settings.comfy_cloud_send_partner_key
 
 
 class WorkflowListResponse(BaseModel):
@@ -104,6 +105,8 @@ class ExecuteRequest(BaseModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
     images: list[str] = Field(default_factory=list)
     video: str | None = None
+    audio: str | None = None
+    media_slots: dict[str, list[str]] = Field(default_factory=dict)
     extra_data: dict[str, Any] = Field(default_factory=dict)
     client_id: str | None = None
     repeat_count: int = Field(default=1, ge=1, le=500)

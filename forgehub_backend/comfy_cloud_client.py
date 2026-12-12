@@ -187,15 +187,19 @@ class ComfyCloudClient:
         self,
         prompt_graph: dict[str, Any],
         idempotency_key: str | None = None,
+        extra_data: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Submit an API-format workflow graph for execution (POST /api/v2/jobs)."""
         headers: dict[str, str] = {}
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
+        body: dict[str, Any] = {"workflow": prompt_graph}
+        if extra_data:
+            body["extra_data"] = extra_data
         resp = await self._request(
             "POST",
             "/api/v2/jobs",
-            json={"workflow": prompt_graph},
+            json=body,
             headers=headers or None,
         )
         if not isinstance(resp, dict):

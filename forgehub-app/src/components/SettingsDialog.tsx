@@ -52,6 +52,7 @@ const KEY_URLS: Record<string, string> = {
 interface SavedSnapshot {
   endpointId: string;
   comfyCloudBaseUrl: string;
+  comfyCloudSendPartnerKey: boolean;
   llmUrl: string;
   llmModel: string;
   enhancerDefaultEngine: EnhancerEngine;
@@ -125,6 +126,7 @@ export default function SettingsDialog({
   const [comfyCloudKey, setComfyCloudKey] = useState("");
   const [comfyCloudKeySet, setComfyCloudKeySet] = useState(false);
   const [comfyCloudBaseUrl, setComfyCloudBaseUrl] = useState("https://cloud.comfy.org");
+  const [comfyCloudSendPartnerKey, setComfyCloudSendPartnerKey] = useState(false);
   const [comfyCloudTesting, setComfyCloudTesting] = useState(false);
   const [comfyCloudMsg, setComfyCloudMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [service, setService] = useState("openrouter");
@@ -167,6 +169,7 @@ export default function SettingsDialog({
   const [savedSnapshot, setSavedSnapshot] = useState<SavedSnapshot>({
     endpointId: "",
     comfyCloudBaseUrl: "https://cloud.comfy.org",
+    comfyCloudSendPartnerKey: false,
     llmUrl: "",
     llmModel: "",
     enhancerDefaultEngine: "qwenvl",
@@ -349,6 +352,8 @@ export default function SettingsDialog({
     setComfyCloudKeySet(Boolean(s.comfy_cloud_api_key_set));
     setComfyCloudKey("");
     setComfyCloudBaseUrl(loadedComfyUrl);
+    const loadedSendPartnerKey = Boolean(s.comfy_cloud_send_partner_key);
+    setComfyCloudSendPartnerKey(loadedSendPartnerKey);
     setComfyCloudMsg(null);
     const svc = LLM_SERVICES.find((x) => x.url === s.chat_llm_url);
     const defSvc = LLM_SERVICES.find((x) => x.id === "runpod-glm")!;
@@ -380,6 +385,7 @@ export default function SettingsDialog({
     setSavedSnapshot({
       endpointId: s.runpod_endpoint_id,
       comfyCloudBaseUrl: loadedComfyUrl,
+      comfyCloudSendPartnerKey: loadedSendPartnerKey,
       llmUrl: resolvedLlmUrl,
       llmModel: s.chat_llm_model,
       enhancerDefaultEngine: loadedDefaultEngine,
@@ -654,6 +660,7 @@ export default function SettingsDialog({
 
   const comfyCloudDirty =
     comfyCloudBaseUrl.trim() !== savedSnapshot.comfyCloudBaseUrl ||
+    comfyCloudSendPartnerKey !== savedSnapshot.comfyCloudSendPartnerKey ||
     Boolean(comfyCloudKey);
 
   const llmDirty =
@@ -744,6 +751,7 @@ export default function SettingsDialog({
         runpod_api_key: apiKey || undefined,
         comfy_cloud_api_key: comfyCloudKey || undefined,
         comfy_cloud_base_url: comfyCloudBaseUrl.trim() || undefined,
+        comfy_cloud_send_partner_key: comfyCloudSendPartnerKey,
         chat_llm_url: llmUrl,
         chat_llm_model: llmModel,
         chat_llm_key: llmKey || undefined,
@@ -767,9 +775,12 @@ export default function SettingsDialog({
       setS3AccessSecret("");
       const savedComfyUrl = (s.comfy_cloud_base_url || "https://cloud.comfy.org").trim();
       setComfyCloudBaseUrl(savedComfyUrl);
+      const savedSendPartnerKey = Boolean(s.comfy_cloud_send_partner_key);
+      setComfyCloudSendPartnerKey(savedSendPartnerKey);
       setSavedSnapshot({
         endpointId: s.runpod_endpoint_id,
         comfyCloudBaseUrl: savedComfyUrl,
+        comfyCloudSendPartnerKey: savedSendPartnerKey,
         llmUrl,
         llmModel,
         enhancerDefaultEngine,
@@ -1454,6 +1465,31 @@ export default function SettingsDialog({
                       className="font-mono"
                     />
                     <div className="mt-1 text-[10.5px] text-faint">{t.comfyCloudBaseUrlHint}</div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-bg/50 p-3">
+                    <label className="flex cursor-pointer items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={comfyCloudSendPartnerKey}
+                        onChange={(e) => setComfyCloudSendPartnerKey(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-border accent-accent"
+                      />
+                      <span className="space-y-0.5">
+                        <span className="block text-[12px] font-medium text-text">
+                          {t.comfyCloudSendPartnerKey}
+                        </span>
+                        <span className="block text-[10.5px] leading-relaxed text-faint">
+                          {t.comfyCloudSendPartnerKeyHint}
+                        </span>
+                      </span>
+                    </label>
+                    {comfyCloudSendPartnerKey &&
+                      comfyCloudBaseUrl.trim().replace(/\/+$/, "") !== "https://cloud.comfy.org" && (
+                        <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
+                          {t.comfyCloudCustomHostKeyWarning}
+                        </div>
+                      )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">

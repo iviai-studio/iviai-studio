@@ -49,6 +49,7 @@ export interface Workflow {
   base_workflow_id?: string;
   is_custom?: boolean;
   schema_version?: number; // 2 = explicit roles (custom/Studio workflows are always 2)
+  send_comfy_org_key?: boolean | null; // null/undefined = inherit Settings.comfy_cloud_send_partner_key
 }
 
 export interface ComfyCloudRemoteWorkflow {
@@ -418,6 +419,7 @@ export interface ForgeHubSettings {
   runpod_api_key_set: boolean;
   comfy_cloud_api_key_set?: boolean;
   comfy_cloud_base_url?: string;
+  comfy_cloud_send_partner_key?: boolean;
   chat_base_url?: string;
   chat_llm_url: string;
   chat_llm_model: string;
@@ -1684,7 +1686,8 @@ export class ForgeHubClient {
     parameters: Record<string, unknown> = {},
     images: string[] = [],
     video?: string,
-    repeatCount = 1
+    repeatCount = 1,
+    opts?: { audio?: string; mediaSlots?: Record<string, string[]> }
   ): Promise<ExecuteResult> {
     return this.request<ExecuteResult>("/execute", {
       method: "POST",
@@ -1693,6 +1696,8 @@ export class ForgeHubClient {
         parameters,
         images,
         video: video ?? null,
+        audio: opts?.audio ?? null,
+        media_slots: opts?.mediaSlots ?? {},
         repeat_count: Math.max(1, Math.min(500, Math.floor(repeatCount || 1))),
       }),
     });

@@ -479,6 +479,9 @@ export default function WorkflowStudioView({
         parameters: migrateParamsToV2(meta.parameters || [], Object.keys(meta.bypass_groups || {})),
       };
     }
+    if (fix.action === "enable_partner_key") {
+      return { ...meta, send_comfy_org_key: true };
+    }
     if (fix.action === "prune_bypass_nodes" && typeof fix.group === "string") {
       const bg = { ...(meta.bypass_groups || {}) };
       bg[fix.group] = Array.isArray(fix.valid_nodes) ? fix.valid_nodes.map(String) : [];
@@ -690,10 +693,20 @@ export default function WorkflowStudioView({
         if (w.display_widget) nextParam.widget = w.display_widget;
         if (w.section) nextParam.section = w.section;
         if (w.options?.length) nextParam.options = w.options;
-        if (w.type === "images") {
-          nextParam.key = "images";
+        if (w.type === "images" || w.type === "video" || w.type === "audio") {
+          const usedKeys = new Set(list.map((p) => p.key));
+          const baseKey = w.type;
+          let uniqueKey = baseKey;
+          let suffix = 2;
+          while (usedKeys.has(uniqueKey)) {
+            uniqueKey = `${baseKey}_${suffix}`;
+            suffix += 1;
+          }
+          nextParam.key = uniqueKey;
           nextParam.target = prev.provider === "runpod" ? "job" : `node:${w.node_id}:${w.widget}`;
-          nextParam.max = w.max ?? 1;
+          if (w.type === "images") {
+            nextParam.max = w.max ?? 1;
+          }
         }
         nextParam.role = effectiveRole(nextParam, Object.keys(prev.bypass_groups || {}));
         list.push(nextParam);
@@ -1654,17 +1667,49 @@ export default function WorkflowStudioView({
                     </div>
                   </div>
                   {draftMeta.provider === "comfy_cloud" && (
-                    <div className="col-span-2">
-                      <Label>Deployment URL (optional)</Label>
-                      <TextInput
-                        value={draftMeta.comfy_cloud_url || ""}
-                        onChange={(e) =>
-                          updateMeta((m) => ({ ...m, comfy_cloud_url: e.target.value }))
-                        }
-                        placeholder="https://cloud.comfy.org (leave blank for default)"
-                        className="font-mono text-[12px]"
-                      />
-                    </div>
+                    <>
+                      <div className="col-span-2">
+                        <Label>Deployment URL (optional)</Label>
+                        <TextInput
+                          value={draftMeta.comfy_cloud_url || ""}
+                          onChange={(e) =>
+                            updateMeta((m) => ({ ...m, comfy_cloud_url: e.target.value }))
+                          }
+                          placeholder="https://cloud.comfy.org (leave blank for default)"
+                          className="font-mono text-[12px]"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <Label>{t.studioPartnerKeyLabel}</Label>
+                        <Select
+                          value={
+                            draftMeta.send_comfy_org_key === true
+                              ? "true"
+                              : draftMeta.send_comfy_org_key === false
+                                ? "false"
+                                : ""
+                          }
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            updateMeta((m) => ({
+                              ...m,
+                              send_comfy_org_key: v === "true" ? true : v === "false" ? false : null,
+                            }));
+                          }}
+                        >
+                          <option value="">{t.studioPartnerKeyInherit}</option>
+                          <option value="true">{t.studioPartnerKeyEnabled}</option>
+                          <option value="false">{t.studioPartnerKeyDisabled}</option>
+                        </Select>
+                        {draftMeta.send_comfy_org_key === true &&
+                          Boolean((draftMeta.comfy_cloud_url || "").trim()) &&
+                          (draftMeta.comfy_cloud_url || "").trim().replace(/\/+$/, "") !== "https://cloud.comfy.org" && (
+                            <div className="mt-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
+                              {t.comfyCloudCustomHostKeyWarning}
+                            </div>
+                          )}
+                      </div>
+                    </>
                   )}
                   <details className="col-span-2 rounded-lg border border-border/70 bg-bg-elev/40 px-3 py-2">
                     <summary className="cursor-pointer select-none text-[11px] font-semibold text-muted hover:text-text">

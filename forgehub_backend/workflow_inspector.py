@@ -794,6 +794,28 @@ def _infer_widget_meta(
     return info
 
 
+def _detect_partner_nodes(
+    api_graph: dict[str, Any],
+    object_info: dict[str, Any] | None,
+) -> list[str]:
+    """Return unique class_type names in ``api_graph`` marked ``api_node: True`` in ``object_info``."""
+    if not isinstance(object_info, dict) or not isinstance(api_graph, dict):
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for node in api_graph.values():
+        if not isinstance(node, dict):
+            continue
+        ct = str(node.get("class_type") or "")
+        if not ct or ct in seen:
+            continue
+        info = object_info.get(ct)
+        if isinstance(info, dict) and info.get("api_node") is True:
+            seen.add(ct)
+            found.append(ct)
+    return found
+
+
 def inspect_workflow(
     graph: dict[str, Any],
     object_info: dict[str, Any] | None = None,
@@ -814,6 +836,7 @@ def inspect_workflow(
 
     nodes_out: list[dict[str, Any]] = []
     recommended_params: list[dict[str, Any]] = []
+    used_media_keys: set[str] = set()
     prompt_assigned = False
 
     for node_id, node in api_graph.items():
@@ -848,14 +871,18 @@ def inspect_workflow(
                     param["widget"] = w_info["display_widget"]
                 if w_info.get("section"):
                     param["section"] = w_info["section"]
-                if w_info["type"] == "images":
-                    param["key"] = "images"
+                if w_info["type"] in ("images", "video", "audio"):
+                    base_media_key = w_info["type"]
+                    media_key = base_media_key
+                    suffix = 2
+                    while media_key in used_media_keys:
+                        media_key = f"{base_media_key}_{suffix}"
+                        suffix += 1
+                    used_media_keys.add(media_key)
+                    param["key"] = media_key
                     param["target"] = "job" if provider == "runpod" else f"node:{node_id}:{widget}"
-                    param["max"] = 1
-                    param["section"] = "Prompt"
-                elif w_info["type"] == "video":
-                    param["key"] = "video"
-                    param["target"] = "job" if provider == "runpod" else f"node:{node_id}:{widget}"
+                    if w_info["type"] == "images":
+                        param["max"] = 1
                     param["section"] = "Prompt"
                 elif not prompt_assigned and (
                     (
@@ -891,6 +918,14 @@ def inspect_workflow(
     wf_id = _slugify(wf_name) or "custom-workflow"
     category = _guess_category(api_graph) if api_graph else "other"
     outputs = _extract_outputs(api_graph) if api_graph else ["image"]
+
+    if provider == "comfy_cloud":
+        partner_nodes = _detect_partner_nodes(api_graph, object_info)
+        if partner_nodes:
+            warnings.append(
+                f"Detected Comfy Cloud Partner Node(s): {', '.join(partner_nodes[:3])}. "
+                "Enable 'Send Comfy.org API key' (send_comfy_org_key) if execution requires api_key_comfy_org."
+            )
 
     draft_meta = WorkflowMeta(
         id=wf_id,
@@ -1062,6 +1097,7 @@ def _check_graph_binding(
 def validate_workflow_meta(
     graph: dict[str, Any],
     meta: WorkflowMeta | dict[str, Any],
+    object_info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate a WorkflowMeta against its workflow graph and return structured issues."""
     api_graph = graph if _is_api_format(graph) else ui_to_api(graph)[0]
@@ -1090,6 +1126,22 @@ def validate_workflow_meta(
             "fixable": True,
             "fix": {"action": "migrate_to_v2"},
         })
+
+    if provider == "comfy_cloud" and meta_dict.get("send_comfy_org_key") is not True:
+        partner_nodes = _detect_partner_nodes(api_graph, object_info)
+        if partner_nodes:
+            issues.append({
+                "severity": "info",
+                "code": "partner_node_detected",
+                "message": (
+                    f"Workflow uses Comfy Cloud Partner Node(s) ({', '.join(partner_nodes[:3])}). "
+                    "Enable 'Send Comfy.org API key' if execution requires api_key_comfy_org."
+                ),
+                "param_index": None,
+                "param_key": None,
+                "fixable": True,
+                "fix": {"action": "enable_partner_key"},
+            })
 
     for idx, p in enumerate(params):
         if not isinstance(p, dict):
@@ -1214,15 +1266,30 @@ def validate_workflow_meta(
                     "video": "LoadVideo",
                     "audio": "LoadAudio",
                 }[p_type]
-                has_loader = any(
-                    isinstance(n, dict) and loader_substr in str(n.get("class_type") or "")
+                loader_count = sum(
+                    1
                     for n in api_graph.values()
+                    if isinstance(n, dict) and loader_substr in str(n.get("class_type") or "")
                 )
-                if not has_loader:
+                if loader_count == 0:
                     issues.append({
                         "severity": "warning",
                         "code": "missing_media_loader",
                         "message": f"Media parameter '{key}' ({p_type}) has no '{loader_substr}' node in the graph.",
+                        "param_index": idx,
+                        "param_key": key,
+                        "fixable": False,
+                        "fix": None,
+                    })
+                elif loader_count >= 2:
+                    issues.append({
+                        "severity": "warning",
+                        "code": "ambiguous_media_target",
+                        "message": (
+                            f"Media parameter '{key}' ({p_type}) uses target 'job' on Comfy.org, "
+                            f"but the graph has {loader_count} '{loader_substr}' nodes. "
+                            "Bind it to 'node:<id>:<widget>' to avoid patching the wrong node."
+                        ),
                         "param_index": idx,
                         "param_key": key,
                         "fixable": False,

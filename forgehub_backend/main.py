@@ -30,6 +30,7 @@ from forgehub_backend.param_roles import (
     ROLE_MEDIA_IMAGE,
     ROLE_PRIMARY_PROMPT,
     ROLE_RANDOM_SEED,
+    collect_media_params,
     effective_role,
     first_with_role,
     is_seed_name,
@@ -372,6 +373,7 @@ async def get_settings():
         "runpod_api_key_set": bool(SETTINGS.runpod_api_key),
         "comfy_cloud_api_key_set": bool(SETTINGS.comfy_cloud_api_key),
         "comfy_cloud_base_url": SETTINGS.comfy_cloud_base_url,
+        "comfy_cloud_send_partner_key": SETTINGS.comfy_cloud_send_partner_key,
         "chat_base_url": SETTINGS.chat_base_url,
         "chat_llm_url": SETTINGS.chat_llm_url,
         "chat_llm_model": SETTINGS.chat_llm_model,
@@ -798,7 +800,17 @@ async def validate_workflow_route(body: dict[str, Any]) -> dict[str, Any]:
     raw_meta = body.get("meta")
     if not isinstance(workflow, dict) or not isinstance(raw_meta, dict):
         raise HTTPException(status_code=400, detail="workflow and meta objects are required")
-    return validate_workflow_meta(workflow, raw_meta)
+    object_info = None
+    if raw_meta.get("provider") == "comfy_cloud":
+        cache_path = SETTINGS.storage_dir / "cache" / "comfy_object_info.json"
+        if cache_path.is_file():
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached, dict):
+                    object_info = cached
+            except Exception:
+                object_info = None
+    return validate_workflow_meta(workflow, raw_meta, object_info=object_info)
 
 
 @app.post("/workflows/custom")
@@ -1458,26 +1470,104 @@ async def _submit_single_job(
     job_input["job_name"] = f"{meta.id}-{time.strftime('%m%d-%H%M%S')}{idx_tag}-{uuid.uuid4().hex[:6]}"
     if endpoint_id:
         job_input["endpoint_id"] = endpoint_id
+    provider = getattr(meta, "provider", "runpod")
     inputs_record: dict[str, Any] = {}
-    if request.images:
-        images_key = str(
-            (first_with_role(meta.parameters, ROLE_MEDIA_IMAGE, bypass_group_names) or {}).get("key")
-            or "images"
-        )
-        inputs_record["images"] = list(request.images)
-        inputs_record["images_key"] = images_key
-        if meta.public_endpoint and images_key != "images":
-            job_input[images_key] = (
-                request.images[0]
-                if next((p.get("max") for p in meta.parameters
-                         if isinstance(p, dict) and p.get("key") == images_key), 1) == 1
-                else request.images
-            )
+    if provider == "comfy_cloud":
+        media_params = collect_media_params(meta.parameters, bypass_group_names)
+        if media_params:
+            media_bindings: list[dict[str, Any]] = []
+            image_params_count = sum(1 for _, k, _ in media_params if k == "images")
+            legacy_images = [x for x in request.images if isinstance(x, str) and x.strip()]
+            legacy_img_idx = 0
+            used_legacy_video = False
+            used_legacy_audio = False
+
+            for p, kind, node_addr in media_params:
+                pkey = str(p.get("key") or "")
+                if node_addr:
+                    node_params.pop(node_addr, None)
+                if pkey:
+                    job_params.pop(pkey, None)
+
+                vals: list[str] = []
+                if pkey and pkey in request.media_slots:
+                    vals = [str(x).strip() for x in request.media_slots[pkey] if isinstance(x, str) and str(x).strip()]
+                elif kind == "images":
+                    if not request.media_slots and legacy_images:
+                        if image_params_count <= 1:
+                            vals = list(legacy_images)
+                            legacy_img_idx = len(legacy_images)
+                        elif legacy_img_idx < len(legacy_images):
+                            vals = [legacy_images[legacy_img_idx]]
+                            legacy_img_idx += 1
+                elif kind == "video":
+                    raw_v = raw_parameters.get(pkey) if pkey else None
+                    if isinstance(raw_v, str) and raw_v.strip():
+                        vals = [raw_v.strip()]
+                    elif request.video and not used_legacy_video:
+                        vals = [request.video]
+                        used_legacy_video = True
+                elif kind == "audio":
+                    raw_a = raw_parameters.get(pkey) if pkey else None
+                    if isinstance(raw_a, str) and raw_a.strip():
+                        vals = [raw_a.strip()]
+                    elif request.audio and not used_legacy_audio:
+                        vals = [request.audio]
+                        used_legacy_audio = True
+
+                for idx, val in enumerate(vals):
+                    binding_target = node_addr if (node_addr and idx == 0) else None
+                    media_bindings.append({"kind": kind, "target": binding_target, "value": val})
+                    if kind == "video" and "video" not in inputs_record:
+                        inputs_record["video"] = val
+                    elif kind == "audio" and "audio" not in inputs_record:
+                        inputs_record["audio"] = val
+
+            if request.images:
+                inputs_record["images"] = list(request.images)
+            if request.media_slots:
+                inputs_record["media_slots"] = {k: list(v) for k, v in request.media_slots.items()}
+            if media_bindings:
+                job_input["media_bindings"] = media_bindings
         else:
-            job_input["images"] = request.images
-    if request.video:
-        job_input["video"] = request.video
-        inputs_record["video"] = request.video
+            if request.images:
+                job_input["images"] = request.images
+                inputs_record["images"] = list(request.images)
+            if request.video:
+                job_input["video"] = request.video
+                inputs_record["video"] = request.video
+            if request.audio:
+                job_input["audio"] = request.audio
+                inputs_record["audio"] = request.audio
+    else:
+        if request.images:
+            images_key = str(
+                (first_with_role(meta.parameters, ROLE_MEDIA_IMAGE, bypass_group_names) or {}).get("key")
+                or "images"
+            )
+            inputs_record["images"] = list(request.images)
+            inputs_record["images_key"] = images_key
+            if meta.public_endpoint and images_key != "images":
+                job_input[images_key] = (
+                    request.images[0]
+                    if next((p.get("max") for p in meta.parameters
+                             if isinstance(p, dict) and p.get("key") == images_key), 1) == 1
+                    else request.images
+                )
+            else:
+                job_input["images"] = request.images
+        if request.video:
+            job_input["video"] = request.video
+            inputs_record["video"] = request.video
+        if request.audio:
+            job_input["audio"] = request.audio
+            inputs_record["audio"] = request.audio
+
+    send_partner_key = (
+        bool(meta.send_comfy_org_key)
+        if meta.send_comfy_org_key is not None
+        else bool(SETTINGS.comfy_cloud_send_partner_key)
+    )
 
     try:
         return await backend.queue(
@@ -1494,7 +1584,8 @@ async def _submit_single_job(
                 "batch_total": batch_total,
             },
             public_endpoint=meta.public_endpoint,
-            provider=getattr(meta, "provider", "runpod"),
+            provider=provider,
+            send_partner_key=send_partner_key,
         )
     except Exception as exc:
         # Persist immediate submission errors so users can inspect and re-import them from history.
@@ -1536,6 +1627,8 @@ def _make_batch_submitter(catalog: WorkflowCatalog, backend, batch: BatchRecord)
         parameters=dict(req_data.get("parameters") or {}),
         images=list(req_data.get("images") or []),
         video=req_data.get("video"),
+        audio=req_data.get("audio"),
+        media_slots=dict(req_data.get("media_slots") or {}),
         extra_data=dict(req_data.get("extra_data") or {}),
         client_id=req_data.get("client_id"),
     )
@@ -1603,6 +1696,8 @@ async def execute(request: ExecuteRequest) -> ExecuteResponse:
             "parameters": dict(request.parameters or {}),
             "images": list(request.images or []),
             "video": request.video,
+            "audio": request.audio,
+            "media_slots": dict(request.media_slots or {}),
             "extra_data": dict(request.extra_data or {}),
             "client_id": request.client_id,
         },

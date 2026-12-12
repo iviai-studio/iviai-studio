@@ -204,6 +204,13 @@ export interface Translations {
   comfyCloudTitle: string;
   comfyCloudBaseUrl: string;
   comfyCloudBaseUrlHint: string;
+  comfyCloudSendPartnerKey: string;
+  comfyCloudSendPartnerKeyHint: string;
+  comfyCloudCustomHostKeyWarning: string;
+  studioPartnerKeyLabel: string;
+  studioPartnerKeyInherit: string;
+  studioPartnerKeyEnabled: string;
+  studioPartnerKeyDisabled: string;
   comfyCloudTestConn: string;
   comfyCloudTesting: string;
   comfyCloudConnected: string;
@@ -1006,6 +1013,13 @@ export const translations: Record<Language, Translations> = {
     comfyCloudTitle: "Comfy Cloud (cloud.comfy.org)",
     comfyCloudBaseUrl: "Base URL",
     comfyCloudBaseUrlHint: "Default: https://cloud.comfy.org (or a Comfy API Deployment URL).",
+    comfyCloudSendPartnerKey: "Send API key to Partner Nodes (api_key_comfy_org)",
+    comfyCloudSendPartnerKeyHint: "Required by paid Partner Nodes (Gemini, OpenAI, Seedream, etc.) on cloud.comfy.org. Consumes credits on your Comfy.org account.",
+    comfyCloudCustomHostKeyWarning: "Warning: the configured URL is not https://cloud.comfy.org. Your Comfy Cloud API key will be sent inside extra_data to this custom host.",
+    studioPartnerKeyLabel: "Partner Nodes Key (api_key_comfy_org)",
+    studioPartnerKeyInherit: "Inherit from Settings",
+    studioPartnerKeyEnabled: "Always send",
+    studioPartnerKeyDisabled: "Never send",
     comfyCloudTestConn: "Test connection",
     comfyCloudTesting: "Testing…",
     comfyCloudConnected: "Connected",
@@ -1790,6 +1804,13 @@ export const translations: Record<Language, Translations> = {
     comfyCloudTitle: "Comfy Cloud (cloud.comfy.org)",
     comfyCloudBaseUrl: "URL base",
     comfyCloudBaseUrlHint: "Predefinito: https://cloud.comfy.org (oppure URL di un Comfy API Deployment).",
+    comfyCloudSendPartnerKey: "Invia API key ai Partner Nodes (api_key_comfy_org)",
+    comfyCloudSendPartnerKeyHint: "Richiesto dai Partner Nodes a pagamento (Gemini, OpenAI, Seedream, ecc.) su cloud.comfy.org. Consuma crediti dal tuo account Comfy.org.",
+    comfyCloudCustomHostKeyWarning: "Attenzione: l'URL configurato non è https://cloud.comfy.org. La tua API key verrà inviata in extra_data a questo host personalizzato.",
+    studioPartnerKeyLabel: "Chiave Partner Nodes (api_key_comfy_org)",
+    studioPartnerKeyInherit: "Eredita da Impostazioni",
+    studioPartnerKeyEnabled: "Invia sempre",
+    studioPartnerKeyDisabled: "Non inviare mai",
     comfyCloudTestConn: "Verifica connessione",
     comfyCloudTesting: "Verifica…",
     comfyCloudConnected: "Connesso",
@@ -2574,6 +2595,13 @@ export const translations: Record<Language, Translations> = {
     comfyCloudTitle: "Comfy Cloud (cloud.comfy.org)",
     comfyCloudBaseUrl: "URL base",
     comfyCloudBaseUrlHint: "Predeterminado: https://cloud.comfy.org (o URL de un Comfy API Deployment).",
+    comfyCloudSendPartnerKey: "Enviar API key a Partner Nodes (api_key_comfy_org)",
+    comfyCloudSendPartnerKeyHint: "Requerido por Partner Nodes de pago (Gemini, OpenAI, Seedream, etc.) en cloud.comfy.org. Consume créditos de tu cuenta Comfy.org.",
+    comfyCloudCustomHostKeyWarning: "Aviso: la URL configurada no es https://cloud.comfy.org. Tu API key se enviará en extra_data a este host personalizado.",
+    studioPartnerKeyLabel: "Clave Partner Nodes (api_key_comfy_org)",
+    studioPartnerKeyInherit: "Heredar de Ajustes",
+    studioPartnerKeyEnabled: "Enviar siempre",
+    studioPartnerKeyDisabled: "No enviar nunca",
     comfyCloudTestConn: "Probar conexión",
     comfyCloudTesting: "Probando…",
     comfyCloudConnected: "Conectado",
@@ -3358,6 +3386,13 @@ export const translations: Record<Language, Translations> = {
     comfyCloudTitle: "Comfy Cloud (cloud.comfy.org)",
     comfyCloudBaseUrl: "URL base",
     comfyCloudBaseUrlHint: "Padrão: https://cloud.comfy.org (ou URL de um Comfy API Deployment).",
+    comfyCloudSendPartnerKey: "Enviar chave para Partner Nodes (api_key_comfy_org)",
+    comfyCloudSendPartnerKeyHint: "Necessário para Partner Nodes pagos (Gemini, OpenAI, Seedream, etc.) em cloud.comfy.org. Consome créditos da sua conta Comfy.org.",
+    comfyCloudCustomHostKeyWarning: "Aviso: a URL configurada não é https://cloud.comfy.org. Sua chave de API será enviada em extra_data para este host customizado.",
+    studioPartnerKeyLabel: "Chave Partner Nodes (api_key_comfy_org)",
+    studioPartnerKeyInherit: "Herdar de Settings",
+    studioPartnerKeyEnabled: "Sempre enviar",
+    studioPartnerKeyDisabled: "Nunca enviar",
     comfyCloudTestConn: "Testar conexão",
     comfyCloudTesting: "Testando…",
     comfyCloudConnected: "Conectado",

@@ -1986,13 +1986,32 @@ export default function App() {
     try {
       const params: Record<string, unknown> = {};
       const images: string[] = [];
+      const mediaSlots: Record<string, string[]> = {};
       let video: string | undefined;
+      let audio: string | undefined;
       for (const p of workflow.parameters || []) {
         const v = values[p.key];
         if (p.type === "images") {
-          images.push(...(imageSlots[p.key] ?? []));
+          const slotImgs = imageSlots[p.key] ?? [];
+          images.push(...slotImgs);
+          if (slotImgs.length > 0) {
+            mediaSlots[p.key] = slotImgs;
+          }
         } else if (p.type === "video") {
-          video = String(v ?? "") || undefined;
+          const vid = String(v ?? "").trim();
+          if (vid) {
+            if (!video) video = vid;
+            mediaSlots[p.key] = [vid];
+          }
+        } else if (p.type === "audio") {
+          const aud = String(v ?? "").trim();
+          if (aud) {
+            if (!audio) audio = aud;
+            mediaSlots[p.key] = [aud];
+            if (workflow.provider !== "comfy_cloud") {
+              params[p.key] = aud;
+            }
+          }
         } else if (v !== undefined) {
           params[p.key] = v;
         }
@@ -2011,7 +2030,10 @@ export default function App() {
       if (preset && PRESETS_NEEDING_IMG2.has(preset) && images.length < 2) {
         throw new Error(`Il preset "${preset}" richiede 2 immagini (carica anche image2).`);
       }
-      await client.executeWorkflow(workflow.id, params, images, video, count);
+      await client.executeWorkflow(workflow.id, params, images, video, count, {
+        audio,
+        mediaSlots,
+      });
       await syncActiveJobs();
       setHistoryRefreshToken((n) => n + 1);
     } catch (e) {
