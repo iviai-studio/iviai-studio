@@ -35,6 +35,7 @@ from forgehub_backend.param_roles import (
     effective_role,
     first_with_role,
     is_seed_name,
+    node_addresses,
     runpod_media_only_plan,
 )
 from forgehub_backend.config import (
@@ -762,6 +763,20 @@ async def list_workflows() -> WorkflowListResponse:
     return WorkflowListResponse(workflows=catalog.list_workflows())
 
 
+@app.get("/runpod/object-info")
+async def runpod_object_info_route(endpoint_id: str = "", node_class: str = ""):
+    from forgehub_backend.runpod_client import RunPodClient
+
+    client = RunPodClient(endpoint_id=endpoint_id or SETTINGS.runpod_endpoint_id)
+    try:
+        info = await client.get_object_info(node_class or None)
+        return {"object_info": info}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    finally:
+        await client.close()
+
+
 @app.post("/workflows/inspect")
 async def inspect_workflow_route(body: dict[str, Any]):
     from forgehub_backend.workflow_inspector import inspect_workflow
@@ -910,12 +925,16 @@ async def clone_workflow_route(workflow_id: str, body: dict[str, Any] | None = N
     payload = body or {}
     catalog = _get_catalog()
     try:
-        workflow, cloned_meta = catalog.clone_workflow(
+        workflow, cloned_meta, report = catalog.clone_workflow_with_report(
             workflow_id,
             new_name=str(payload.get("name") or ""),
             new_id=str(payload.get("id") or ""),
         )
-        return {"workflow": workflow, "meta": cloned_meta.model_dump()}
+        return {
+            "workflow": workflow,
+            "meta": cloned_meta.model_dump(),
+            "migration_report": report,
+        }
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
@@ -1057,21 +1076,31 @@ def _split_parameters(request: ExecuteRequest, meta: WorkflowMeta) -> tuple[dict
     node_params: dict[str, Any] = {}
     prompt_parts: list[str] = []
     prepend_parts: list[str] = []
-    targets = {p.get("key"): p.get("target", "job") for p in meta.parameters if isinstance(p, dict)}
-    prepends = {p.get("key") for p in meta.parameters if isinstance(p, dict) and p.get("prepend")}
+    params_by_key = {p.get("key"): p for p in meta.parameters if isinstance(p, dict) and p.get("key")}
+    targets = {k: p.get("target", "job") for k, p in params_by_key.items()}
+    prepends = {k for k, p in params_by_key.items() if p.get("prepend")}
     for key, value in request.parameters.items():
+        param_def = params_by_key.get(key)
         target = targets.get(key)
-        if target == "job":
-            job_params[key] = value
-        elif target == "prompt":
+        addrs = node_addresses(param_def) if param_def else []
+        if target == "prompt":
             if str(value) not in ("", "None"):
                 (prepend_parts if key in prepends else prompt_parts).append(
                     re.sub(r"^\[[^\]]*\]\s*-\s*", "", str(value))
                 )
-        elif target and target.startswith("node:"):
-            node_params[target[5:]] = value
         elif target and target.startswith(BYPASS_TARGET_PREFIX):
             job_params[f"enable_{target[len(BYPASS_TARGET_PREFIX):]}"] = value
+        elif addrs and not (
+            param_def.get("option_patches")
+            or param_def.get("splits")
+            or param_def.get("json_splits")
+        ):
+            for addr in addrs:
+                node_params[addr] = value
+        elif target == "job":
+            job_params[key] = value
+        elif target and target.startswith("node:"):
+            node_params[target[5:]] = value
         elif ":" in key and meta.schema_version < 2:
             # Legacy v1 fallback only; v2 metas must declare an explicit target.
             node_params[key] = value
@@ -1080,11 +1109,10 @@ def _split_parameters(request: ExecuteRequest, meta: WorkflowMeta) -> tuple[dict
     if prepend_parts or prompt_parts:
         primary = first_with_role(meta.parameters, ROLE_PRIMARY_PROMPT, meta.bypass_groups.keys())
         prompt_key = str((primary or {}).get("key") or "prompt")
-        prompt_target = str(targets.get(prompt_key) or "")
-        prompt_node_key = prompt_target[5:] if prompt_target.startswith("node:") else None
+        prompt_addrs = node_addresses(primary) if primary else []
         base_prompt = (
-            node_params.get(prompt_node_key, "")
-            if prompt_node_key
+            node_params.get(prompt_addrs[0], "")
+            if prompt_addrs
             else job_params.get(prompt_key, "")
         )
         parts = [*prepend_parts]
@@ -1093,8 +1121,9 @@ def _split_parameters(request: ExecuteRequest, meta: WorkflowMeta) -> tuple[dict
         if prompt_parts:
             parts.append("\n".join(prompt_parts))
         merged_prompt = "\n\n".join(parts)
-        if prompt_node_key:
-            node_params[prompt_node_key] = merged_prompt
+        if prompt_addrs:
+            for addr in prompt_addrs:
+                node_params[addr] = merged_prompt
         else:
             job_params[prompt_key] = merged_prompt
     return job_params, node_params
@@ -1309,6 +1338,139 @@ async def ai_generate_wildcards_route(request: WildcardAiGenerateRequest):
         raise HTTPException(status_code=503, detail=f"AI generation failed: {exc}")
 
 
+def _workflow_input_value(workflow: dict[str, Any], addr: str) -> Any:
+    nid, sep, widget = addr.rpartition(":")
+    if not sep or not widget:
+        return None
+    node = workflow.get(nid)
+    if not isinstance(node, dict):
+        return None
+    inputs = node.get("inputs")
+    return inputs.get(widget) if isinstance(inputs, dict) else None
+
+
+def _apply_declarative_v2_params(
+    workflow: dict[str, Any],
+    meta: WorkflowMeta,
+    job_params: dict[str, Any],
+    node_params: dict[str, Any],
+) -> None:
+    """Resolve declarative V2 parameter transforms (option_patches, invert, scale, format, json_field, json_splits)."""
+    for p in meta.parameters:
+        if not isinstance(p, dict):
+            continue
+        pkey = p.get("key")
+        addrs = node_addresses(p)
+
+        option_patches = p.get("option_patches")
+        if isinstance(option_patches, dict) and option_patches:
+            raw_val = None
+            if pkey and pkey in job_params:
+                raw_val = job_params.pop(pkey)
+            elif addrs and addrs[0] in node_params:
+                raw_val = node_params.get(addrs[0])
+            if raw_val is not None:
+                raw_str = str(raw_val)
+                stripped = re.sub(r"^\[[^\]]*\]\s*-\s*", "", raw_str).strip()
+                preset = option_patches.get(raw_str) or option_patches.get(stripped)
+                if isinstance(preset, dict):
+                    for k, v in (preset.get("nodes") or {}).items():
+                        addr = str(k)[5:] if str(k).startswith("node:") else str(k)
+                        if ":" in addr:
+                            node_params[addr] = v
+                    for g, state in (preset.get("bypass_groups") or {}).items():
+                        job_params[f"enable_{g}"] = state
+
+        if p.get("invert") or p.get("scale") is not None or p.get("format"):
+            for addr in addrs:
+                if addr not in node_params:
+                    continue
+                val = node_params[addr]
+                if p.get("invert"):
+                    truthy = val if isinstance(val, bool) else str(val).strip().lower() not in ("false", "off", "0", "")
+                    val = not truthy
+                if p.get("scale") is not None:
+                    try:
+                        scaled = float(val) * float(p["scale"])
+                        val = int(round(scaled)) if (p.get("cast") == "int" or float(scaled).is_integer()) else scaled
+                    except (TypeError, ValueError):
+                        pass
+                if p.get("format"):
+                    val = str(p["format"]).replace("{v}", str(val))
+                node_params[addr] = val
+
+        json_field = p.get("json_field")
+        if json_field:
+            for addr in addrs:
+                if addr not in node_params:
+                    continue
+                base_raw = _workflow_input_value(workflow, addr)
+                try:
+                    state = json.loads(base_raw) if isinstance(base_raw, str) and base_raw.strip() else {}
+                except Exception:
+                    state = {}
+                if not isinstance(state, dict):
+                    state = {}
+                state[str(json_field)] = node_params[addr]
+                node_params[addr] = json.dumps(state)
+
+        json_splits = p.get("json_splits")
+        if isinstance(json_splits, list) and json_splits:
+            raw_split_val = None
+            if pkey and pkey in job_params:
+                raw_split_val = job_params.pop(pkey)
+            elif addrs and addrs[0] in node_params:
+                raw_split_val = node_params.pop(addrs[0])
+            if raw_split_val is not None:
+                m = re.match(r"^(\d+)\s*[xX*]\s*(\d+)", str(raw_split_val))
+                if m:
+                    w, h = int(m.group(1)), int(m.group(2))
+                    max_edge = max(w, h)
+                    for idx, raw_spec in enumerate(json_splits):
+                        spec = str(raw_spec).strip()
+                        if spec.startswith("node:"):
+                            spec = spec[5:]
+                        force_str = False
+                        if spec.endswith(":str"):
+                            force_str = True
+                            spec = spec[:-4]
+                        mode = None
+                        for suffix in (":w", ":h", ":max"):
+                            if spec.endswith(suffix):
+                                mode = suffix[1:]
+                                spec = spec[:-len(suffix)]
+                                break
+                        if mode == "w":
+                            num_val = w
+                        elif mode == "h":
+                            num_val = h
+                        elif mode == "max":
+                            num_val = max_edge
+                        elif idx == 0:
+                            num_val = w
+                        elif idx == 1:
+                            num_val = h
+                        else:
+                            num_val = max_edge
+
+                        if "#" in spec:
+                            addr, field_name = spec.split("#", 1)
+                            cur_raw = node_params.get(addr)
+                            if cur_raw is None:
+                                cur_raw = _workflow_input_value(workflow, addr)
+                            try:
+                                state = json.loads(cur_raw) if isinstance(cur_raw, str) and cur_raw.strip() else {}
+                            except Exception:
+                                state = {}
+                            if not isinstance(state, dict):
+                                state = {}
+                            existing_val = state.get(field_name)
+                            state[field_name] = str(num_val) if (force_str or isinstance(existing_val, str)) else num_val
+                            node_params[addr] = json.dumps(state)
+                        elif ":" in spec:
+                            node_params[spec] = str(num_val) if force_str else num_val
+
+
 def _is_seed_param(pkey: str | None, node_key: str | None) -> bool:
     return is_seed_name(pkey, node_key)
 
@@ -1355,11 +1517,10 @@ async def _submit_single_job(
     )
     if enhance_engine == "prompt_assist" and not enhance_disabled:
         prompt_param = first_with_role(meta.parameters, ROLE_PRIMARY_PROMPT, bypass_group_names)
-        prompt_target = str((prompt_param or {}).get("target") or "")
-        prompt_node_key = prompt_target[5:] if prompt_target.startswith("node:") else None
+        prompt_addrs = node_addresses(prompt_param) if prompt_param else []
         prompt_job_key = str((prompt_param or {}).get("key") or "prompt")
         prompt_text = str(
-            (node_params.get(prompt_node_key) if prompt_node_key else job_params.get(prompt_job_key)) or ""
+            (node_params.get(prompt_addrs[0]) if prompt_addrs else job_params.get(prompt_job_key)) or ""
         ).strip()
         if prompt_text:
             if _chat_unavailable():
@@ -1385,8 +1546,9 @@ async def _submit_single_job(
             pre_texts["Prompt Assist (LLM)"] = res.prompt
             if res.warning:
                 pre_texts["Prompt Assist (note)"] = res.warning
-            if prompt_node_key:
-                node_params[prompt_node_key] = res.prompt
+            if prompt_addrs:
+                for addr in prompt_addrs:
+                    node_params[addr] = res.prompt
             else:
                 job_params[prompt_job_key] = res.prompt
         if has_enhance_param:
@@ -1433,6 +1595,8 @@ async def _submit_single_job(
                 except (TypeError, ValueError):
                     pass
 
+    _apply_declarative_v2_params(workflow, meta, job_params, node_params)
+
     resolved_seeds: dict[str, int] = {}
     for p in meta.parameters:
         if not isinstance(p, dict):
@@ -1440,23 +1604,40 @@ async def _submit_single_job(
         pkey = p.get("key")
         if effective_role(p, bypass_group_names) != ROLE_RANDOM_SEED:
             continue
-        node_key = _param_node_key(p, meta)
-        if not node_key or node_key not in node_params:
+        seed_addrs = [a for a in node_addresses(p) if a in node_params]
+        if not seed_addrs:
+            nk = _param_node_key(p, meta)
+            if nk and nk in node_params:
+                seed_addrs = [nk]
+        if not seed_addrs:
             continue
         try:
-            seed_val = int(float(node_params[node_key]))
+            seed_val = int(float(node_params[seed_addrs[0]]))
         except (TypeError, ValueError):
             continue
         if seed_val < 0:
             rand_seed = secrets.randbelow(2**53)
-            node_params[node_key] = rand_seed
+            for addr in seed_addrs:
+                node_params[addr] = rand_seed
             if pkey:
                 resolved_seeds[str(pkey)] = rand_seed
-    bypass = [
-        nid for group, ids in meta.bypass_groups.items()
-        if str(job_params.pop(f"enable_{group}", "on")).lower() in ("off", "false", "0")
-        for nid in ids
-    ]
+    bypass: list[str] = []
+    for group, ids in meta.bypass_groups.items():
+        if str(job_params.pop(f"enable_{group}", "on")).lower() in ("off", "false", "0"):
+            bypass.extend(ids)
+            for dest, spec in (meta.bypass_group_overrides.get(group) or {}).items():
+                addr = str(dest)[5:] if str(dest).startswith("node:") else str(dest)
+                if ":" not in addr:
+                    continue
+                if isinstance(spec, dict) and "divide" in spec:
+                    cur = node_params.get(addr)
+                    if cur is None:
+                        cur = _workflow_input_value(workflow, addr)
+                    if isinstance(cur, (int, float)) and not isinstance(cur, bool):
+                        div = spec["divide"]
+                        node_params[addr] = int(cur // div) if isinstance(cur, int) else (cur / div)
+                else:
+                    node_params[addr] = spec
     job_input: dict[str, Any] = {**request.extra_data, **job_params}
     if bypass:
         job_input["bypass_nodes"] = bypass

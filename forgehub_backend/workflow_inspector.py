@@ -1024,6 +1024,14 @@ def inspect_workflow(
                         and "negative" not in title.lower()
                     )
                     or (
+                        class_type == "WildcardProcessor"
+                        and widget == "text"
+                    )
+                    or (
+                        "QwenVL" in class_type
+                        and widget == "prompt"
+                    )
+                    or (
                         class_type in ("PrimitiveString", "PrimitiveStringMultiline")
                         and widget == "value"
                         and "prompt" in title.lower()
@@ -1033,6 +1041,8 @@ def inspect_workflow(
                 ):
                     param["key"] = "prompt"
                     param["label"] = "Prompt"
+                    if class_type == "WildcardProcessor" and "populated_text" in inputs and not isinstance(inputs.get("populated_text"), list):
+                        param["targets"] = [f"node:{node_id}:text", f"node:{node_id}:populated_text"]
                     param["target"] = f"node:{node_id}:{widget}"
                     param["widget"] = "wildcard_textarea"
                     param["section"] = "Prompt"
@@ -1165,6 +1175,15 @@ def merge_meta_on_update(
     object_info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Merge an existing WorkflowMeta against an updated workflow graph, flagging orphaned params."""
+    if old_meta.schema_version < SCHEMA_VERSION:
+        from forgehub_backend.workflow_v1_transpiler import transpile_v1_to_v2
+
+        transpiled, _ = transpile_v1_to_v2(
+            new_graph,
+            old_meta.model_dump(exclude_none=True),
+            object_info=object_info,
+        )
+        old_meta = WorkflowMeta(**transpiled)
     inspected = inspect_workflow(
         new_graph,
         object_info=object_info,
@@ -1522,10 +1541,26 @@ def validate_workflow_meta(
         elif target == "job":
             is_special_job = (
                 bool(splits)
+                or bool(p.get("json_splits"))
+                or bool(p.get("option_patches"))
                 or p_type in ("images", "video", "audio")
                 or key in ("images", "video", "audio", "enhance")
                 or (key.startswith("enable_") and key[7:] in bypass_groups)
             )
+            if (
+                effective_role(p, group_names) == ROLE_PRIMARY_PROMPT
+                and key != "prompt"
+                and not p.get("option_patches")
+            ):
+                issues.append({
+                    "severity": "warning",
+                    "code": "renamed_job_prompt",
+                    "message": f"Primary prompt '{key}' uses target 'job'; renaming key from 'prompt' breaks legacy workers. Bind it to a node.",
+                    "param_index": idx,
+                    "param_key": key,
+                    "fixable": False,
+                    "fix": None,
+                })
             if provider == "comfy_cloud" and not is_special_job:
                 issues.append({
                     "severity": "warning",

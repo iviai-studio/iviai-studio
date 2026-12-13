@@ -149,3 +149,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 | **Qwen 2.1 Edit (Empty `images_2`)** | Submitting 1 image caused model to use Comfy.org's default 2nd-image shirt | Unfilled `LoadImage` (`475`) kept template's default asset in submitted graph | `unfed_media_nodes` + `_prune_nodes` remove empty loader and disconnect its inputs per job |
 | **Qwen 2.1 Edit (`custom_size`)** | Subgraph `custom_size` toggle wasn't imported by Studio | `custom_size` became `ComfySwitchNode.switch`, outside `_RECOMMENDED_WIDGET_NAMES` and missing label | `_ui_to_api_with_promoted` propagates labels and marks promoted/`ComfySwitchNode` widgets `recommended` |
 | **Qwen 2.1 Edit 2 (10 images + orphan `502`)** | Single `images` field (`max: 10`) only bound `470:image`, sent templates in others, failed on orphan `502` | Schema v2 only accepted 1 `target` and `executor.py` didn't prune excess `targets` or orphan `LoadImage` | Ordered `targets` in schema v2, semantic auto-grouping in `workflow_inspector.py`, and pruning of `targets[len(vals):]` + orphan `LoadImage` in `executor.py` |
+
+---
+
+## ADR-013: V1 → V2 Transpiler, Declarative V2 Primitives, and Sibling `runpod-forgehub` Worker
+
+- **Date:** 2026-12-13
+- **Status:** Accepted
+- **Context:** Cloning official V1 RunPod workflows kept `prompt` and other legacy `target: "job"` parameters unbound in Workflow Studio's left panel, forcing fallback to `runpod-minimax-h3`'s legacy `_patch()` heuristics. Meanwhile, the long-term goal is a V2-only, model-agnostic RunPod worker (`runpod-forgehub` sibling repo) that still accepts re-imported upstream V1 workflows.
+- **Decision:**
+  1. Extend V2 `WorkflowParameter` (`invert`, `format`, `scale`, `json_field`, `json_splits`, `option_patches`, multi-target `targets` for any type) and `WorkflowMeta` (`bypass_group_overrides`) so ForgeHub resolves all graph edits before submission.
+  2. Implement `workflow_v1_transpiler.py` (`transpile_v1_to_v2`) invoked on `clone_workflow` and `merge_meta_on_update`, converting 15/17 official ComfyUI RunPod workflows to V2-pure (`runpod_media_only_plan == True`) and flagging the 2 Director workflows (`MiniMaxH3-Director-Legacy`, `LTX25-Director`) as pending Phase B.
+  3. Create `runpod-forgehub` as a clean sibling repository (V2-only `prompt_graph`, `MODEL_PROFILES`, `object_info` introspection) while keeping `runpod-minimax-h3` frozen as legacy.
+- **Consequences:** Cloned RunPod workflows show `prompt` and all parameters bound in Workflow Studio's left panel, run in `V2 Pure (media_only)` mode, and remain compatible with upstream V1 updates.

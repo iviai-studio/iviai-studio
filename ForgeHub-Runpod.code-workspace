@@ -1,6 +1,9 @@
 {
 	"folders": [
 		{
+			"path": "../runpod-forgehub"
+		},
+		{
 			"path": "../runpod-minimax-h3"
 		},
 		{

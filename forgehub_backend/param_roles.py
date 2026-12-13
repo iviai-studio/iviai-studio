@@ -277,8 +277,15 @@ def runpod_media_only_plan(meta: Any) -> tuple[bool, dict[str, list[str]]]:
             continue
         if role == ROLE_RESOLUTION_SPLIT and p.get("splits") and all(_is_node_dest(d) for d in p["splits"]):
             continue
+        raw_jsplits = p.get("json_splits")
+        if isinstance(raw_jsplits, list) and raw_jsplits and all(
+            _is_node_dest(str(d).split("#", 1)[0].split(":max", 1)[0]) for d in raw_jsplits
+        ):
+            continue
+        if isinstance(p.get("option_patches"), dict) and p["option_patches"]:
+            continue
         return False, {}
     primary = first_with_role(params, ROLE_PRIMARY_PROMPT, groups)
-    if primary is not None and not str(primary.get("target") or "").startswith("node:"):
+    if primary is not None and not node_addresses(primary):
         return False, {}
     return True, media_targets

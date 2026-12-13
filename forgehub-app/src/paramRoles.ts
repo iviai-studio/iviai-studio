@@ -1,5 +1,5 @@
 // Mirror of forgehub_backend/param_roles.py. Keep both in sync.
-import type { ParamRole, WorkflowParam } from "./api";
+import type { ParamRole, Workflow, WorkflowParam } from "./api";
 
 export const SCHEMA_VERSION = 2;
 
@@ -107,4 +107,33 @@ export function migrateParamsToV2(params: WorkflowParam[], bypassGroups: string[
     q.role = effectiveRole(q, bypassGroups);
     return q;
   });
+}
+
+export type RunpodExecMode = "v2_pure" | "director_phase_b" | "legacy_v1";
+
+export function runpodExecutionMode(
+  meta: Workflow | null,
+  nodes: Array<{ class_type?: string }>,
+): RunpodExecMode | null {
+  if (!meta || meta.provider === "comfy_cloud" || meta.public_endpoint) return null;
+  if (nodes.some((n) => n.class_type === "MiniMaxH3DirectorCS" || n.class_type === "LTXDirector")) {
+    return "director_phase_b";
+  }
+  const params = meta.parameters || [];
+  const groups = Object.keys(meta.bypass_groups || {});
+  const graphRoles = new Set(["bypass_toggle", "prompt_modifier", "media_image", "media_video", "media_audio"]);
+  for (const p of params) {
+    const target = String(p.target || "job");
+    const role = effectiveRole(p, groups);
+    if (nodeAddresses(p).length > 0 || target.startsWith("bypass_group:") || graphRoles.has(role)) {
+      continue;
+    }
+    if (p.splits && p.splits.length > 0 && p.splits.every((d) => String(d).includes(":"))) continue;
+    if (p.json_splits && p.json_splits.length > 0 && p.json_splits.every((d) => String(d).split("#")[0].includes(":"))) continue;
+    if (p.option_patches && Object.keys(p.option_patches).length > 0) continue;
+    return "legacy_v1";
+  }
+  const primary = firstWithRole(params, "primary_prompt", groups);
+  if (primary && nodeAddresses(primary).length === 0) return "legacy_v1";
+  return "v2_pure";
 }

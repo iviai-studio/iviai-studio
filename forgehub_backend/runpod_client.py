@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import urllib.parse
 from typing import Any
 
 import aiohttp
@@ -401,6 +402,35 @@ class RunPodClient:
 
     async def cancel(self, job_id: str) -> dict[str, Any]:
         return await self._request("POST", f"/cancel/{job_id}")
+
+    def _is_serverless(self) -> bool:
+        return self.base_url.startswith("https://api.runpod.ai/")
+
+    async def health(self) -> dict[str, Any]:
+        """Query worker health (GET /health on Pod, POST /runsync action=health on Serverless)."""
+        if not self._is_serverless():
+            return await self._request("GET", "/health")
+        res = await self._request("POST", "/runsync", json={"input": {"action": "health"}})
+        out = res.get("output")
+        return out if isinstance(out, dict) else res
+
+    async def get_object_info(self, node_class: str | None = None) -> dict[str, Any]:
+        """Query ComfyUI /object_info via Pod HTTP or Serverless runsync action."""
+        if not self._is_serverless():
+            path = f"/object_info/{urllib.parse.quote(node_class, safe='')}" if node_class else "/object_info"
+            return await self._request("GET", path)
+        inp: dict[str, Any] = {"action": "object_info"}
+        if node_class:
+            inp["node_class"] = node_class
+        res = await self._request("POST", "/runsync", json={"input": inp})
+        if res.get("status") == "FAILED" or res.get("error"):
+            raise RuntimeError(f"RunPod object_info failed: {res.get('error') or res}")
+        out = res.get("output")
+        if isinstance(out, dict) and isinstance(out.get("object_info"), dict):
+            return out["object_info"]
+        if isinstance(out, dict):
+            return out
+        raise RuntimeError(f"RunPod object_info returned unexpected payload: {res}")
 
     async def wait_for_completion(
         self,

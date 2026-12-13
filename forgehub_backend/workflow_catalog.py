@@ -340,13 +340,14 @@ class WorkflowCatalog:
         path.with_suffix(".meta.json").unlink(missing_ok=True)
         return meta
 
-    def clone_workflow(
+    def clone_workflow_with_report(
         self,
         source_id: str,
         *,
         new_name: str = "",
         new_id: str = "",
-    ) -> tuple[dict[str, Any], WorkflowMeta]:
+        object_info: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], WorkflowMeta, dict[str, Any]]:
         found = self.get_workflow(source_id)
         if found is None:
             raise FileNotFoundError(f"Workflow '{source_id}' not found")
@@ -364,7 +365,20 @@ class WorkflowCatalog:
             while self.find_workflow_path(slug) is not None:
                 slug = f"{base_slug}-{idx}"
                 idx += 1
-        cloned_meta = src_meta.model_copy(update={
+
+        report: dict[str, Any] = {
+            "requires_phase_b": False,
+            "ready_for_v2_worker": True,
+            "migrated": [],
+            "unmapped": [],
+        }
+        base_meta_dict = src_meta.model_dump(exclude_none=True)
+        if src_meta.schema_version < 2:
+            from forgehub_backend.workflow_v1_transpiler import transpile_v1_to_v2
+
+            base_meta_dict, report = transpile_v1_to_v2(workflow, base_meta_dict, object_info=object_info)
+
+        cloned_meta = WorkflowMeta(**base_meta_dict).model_copy(update={
             "id": slug,
             "name": new_name.strip() or f"{src_meta.name} (Custom)",
             "is_custom": True,
@@ -372,4 +386,18 @@ class WorkflowCatalog:
             "remote_source_path": "",
         })
         _, saved_meta = self.save_custom_workflow(workflow, cloned_meta, overwrite=True)
+        return workflow, saved_meta, report
+
+    def clone_workflow(
+        self,
+        source_id: str,
+        *,
+        new_name: str = "",
+        new_id: str = "",
+    ) -> tuple[dict[str, Any], WorkflowMeta]:
+        workflow, saved_meta, _ = self.clone_workflow_with_report(
+            source_id,
+            new_name=new_name,
+            new_id=new_id,
+        )
         return workflow, saved_meta

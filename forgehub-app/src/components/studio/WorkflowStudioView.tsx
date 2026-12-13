@@ -39,7 +39,7 @@ import type {
   WorkflowValidationResult,
 } from "../../api";
 import { useT } from "../../i18n";
-import { PARAM_ROLES, SCHEMA_VERSION, effectiveRole, migrateParamsToV2, nodeAddress, nodeAddresses } from "../../paramRoles";
+import { PARAM_ROLES, SCHEMA_VERSION, effectiveRole, migrateParamsToV2, nodeAddress, nodeAddresses, runpodExecutionMode } from "../../paramRoles";
 import ModeSwitcher, { AppMode } from "../ModeSwitcher";
 import RecipeForm from "../RecipeForm";
 import { Badge, Button, Label, Select, TextArea, TextInput } from "../ui";
@@ -834,7 +834,18 @@ export default function WorkflowStudioView({
       await onWorkflowsChanged();
       setSourceTab("custom");
       await loadExistingInStudio(res.meta.id);
-      setStatusMsg(`Cloned to ${res.meta.id}`);
+      const rep = res.migration_report;
+      if (rep?.requires_phase_b) {
+        setWarnings((prev) => [...prev, rep.reason || "Director workflow requires Phase B (Timeline Builder)."]);
+        setStatusMsg(`Cloned ${res.meta.id} (Director — Phase B pending)`);
+      } else if (rep?.migrated?.length) {
+        if (rep.unmapped?.length) {
+          setWarnings((prev) => [...prev, `Unmapped V1 job param(s): ${rep.unmapped!.join(", ")}`]);
+        }
+        setStatusMsg(`Cloned & transpiled to V2 (${rep.migrated.length} param(s) bound to graph)`);
+      } else {
+        setStatusMsg(`Cloned to ${res.meta.id}`);
+      }
     } catch (e) {
       setErrorMsg(String(e));
     } finally {
@@ -1330,22 +1341,40 @@ export default function WorkflowStudioView({
   };
 
   const setAsPrimaryPrompt = (idx: number) => {
+    const curParams = draftMeta?.parameters || [];
+    const dropIndices = new Set<number>();
+    curParams.forEach((item, i) => {
+      if (i !== idx && (item.key === "prompt" || item.role === "primary_prompt") && !paramTargetPair(item)) {
+        dropIndices.add(i);
+      }
+    });
+    if (dropIndices.size > 0) {
+      setParamUids((u) => u.filter((_, i) => !dropIndices.has(i)));
+    }
     updateMeta((prev) => {
-      const next = [...(prev.parameters || [])].map((item, i) => {
+      const next: WorkflowParam[] = [];
+      let newIdx = idx;
+      (prev.parameters || []).forEach((item, i) => {
+        if (dropIndices.has(i)) {
+          if (i < idx) newIdx -= 1;
+          return;
+        }
         if (i !== idx && (item.key === "prompt" || item.role === "primary_prompt")) {
           const pair = paramTargetPair(item);
-          return {
+          next.push({
             ...item,
             key: pair ? `${pair.nodeId}:${pair.widget}` : "prompt_prev",
             target: pair ? `node:${pair.nodeId}:${pair.widget}` : item.target,
             role: "none" as ParamRole,
-          };
+          });
+          return;
         }
-        return item;
+        next.push(item);
       });
-      const cur = next[idx];
+      const cur = next[newIdx];
+      if (!cur) return { ...prev, parameters: next };
       const pair = paramTargetPair(cur);
-      next[idx] = {
+      next[newIdx] = {
         ...cur,
         key: "prompt",
         role: "primary_prompt" as ParamRole,
@@ -1627,6 +1656,8 @@ export default function WorkflowStudioView({
       ),
     [nodes],
   );
+
+  const execMode = useMemo(() => runpodExecutionMode(draftMeta, nodes), [draftMeta, nodes]);
 
   const deleteTargetWf = confirmDeleteId
     ? workflows.find((w) => w.id === confirmDeleteId)
@@ -1913,6 +1944,15 @@ export default function WorkflowStudioView({
               <Badge tone={draftMeta.provider === "comfy_cloud" ? "accent" : "success"}>
                 {draftMeta.provider === "comfy_cloud" ? "Comfy Cloud" : "RunPod Custom"}
               </Badge>
+            )}
+            {execMode === "v2_pure" && (
+              <Badge tone="success">V2 Pure (media_only)</Badge>
+            )}
+            {execMode === "director_phase_b" && (
+              <Badge tone="warning">Director (Phase B)</Badge>
+            )}
+            {execMode === "legacy_v1" && (
+              <Badge tone="warning">Legacy V1 (_patch)</Badge>
             )}
             {draftMeta && hasUnsavedChanges && (
               <span className="rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
@@ -3139,7 +3179,7 @@ export default function WorkflowStudioView({
                               >
                                 {p.target || "job"}
                               </div>
-                              {nodeAddress(p) && bindingChoices.length > 0 && (
+                              {(nodeAddress(p) || !p.target || p.target === "job") && bindingChoices.length > 0 && (
                                 <Select
                                   value=""
                                   onChange={(e) => {

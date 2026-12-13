@@ -27,6 +27,12 @@ export interface WorkflowParam {
   splits?: string[];
   cast?: "int" | "float" | string;
   parent?: string;
+  invert?: boolean;
+  format?: string;
+  scale?: number;
+  json_field?: string;
+  json_splits?: string[];
+  option_patches?: Record<string, Record<string, unknown>>;
 }
 
 export type RemoteMediaCleanup = "off" | "outputs" | "all";
@@ -46,6 +52,7 @@ export interface Workflow {
   endpoint_id?: string;
   endpoint_name?: string;
   bypass_groups?: Record<string, string[]>;
+  bypass_group_overrides?: Record<string, Record<string, unknown>>;
   provider?: "runpod" | "comfy_cloud";
   comfy_cloud_url?: string;
   remote_source_path?: string;
@@ -54,6 +61,14 @@ export interface Workflow {
   schema_version?: number; // 2 = explicit roles (custom/Studio workflows are always 2)
   send_comfy_org_key?: boolean | null; // null/undefined = inherit Settings.comfy_cloud_send_partner_key
   remote_media_cleanup?: RemoteMediaCleanup | null; // null/undefined = inherit Settings.comfy_cloud_remote_cleanup
+}
+
+export interface MigrationReport {
+  requires_phase_b?: boolean;
+  ready_for_v2_worker?: boolean;
+  reason?: string;
+  migrated?: string[];
+  unmapped?: string[];
 }
 
 export interface ComfyCloudRemoteWorkflow {
@@ -1071,8 +1086,8 @@ export class ForgeHubClient {
   async cloneWorkflow(
     workflowId: string,
     body?: { name?: string; id?: string },
-  ): Promise<{ workflow: Record<string, unknown>; meta: Workflow }> {
-    return this.request<{ workflow: Record<string, unknown>; meta: Workflow }>(
+  ): Promise<{ workflow: Record<string, unknown>; meta: Workflow; migration_report?: MigrationReport }> {
+    return this.request<{ workflow: Record<string, unknown>; meta: Workflow; migration_report?: MigrationReport }>(
       `/workflows/${encodeURIComponent(workflowId)}/clone`,
       {
         method: "POST",

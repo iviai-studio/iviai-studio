@@ -22,6 +22,12 @@ class WorkflowParameter(BaseModel):
     options: list[str] = Field(default_factory=list)
     max: int | None = None
     default: Any = None
+    invert: bool | None = None
+    format: str | None = None
+    scale: float | None = None
+    json_field: str | None = None
+    json_splits: list[str] = Field(default_factory=list)
+    option_patches: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class WorkflowMeta(BaseModel):
@@ -42,6 +48,7 @@ class WorkflowMeta(BaseModel):
     price_hint: str = ""  # static per-use price shown in UI (PEs bill fixed prices, not GPU time)
     order: int | None = None  # sort weight inside the sidebar group (lower first)
     bypass_groups: dict[str, list[str]] = Field(default_factory=dict)  # group name → node ids removed when enable_<name>="off"
+    bypass_group_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)  # group name → {node:<id>:<widget>: val | {"divide": n}} when disabled
     provider: Literal["runpod", "comfy_cloud"] = "runpod"
     comfy_cloud_url: str = ""
     remote_source_path: str = ""

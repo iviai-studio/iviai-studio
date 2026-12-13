@@ -110,6 +110,14 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Acceptance Criteria:**
   - [ ] Design storage location and UI flow for generating Network Volume provisioning scripts/configs from ForgeHub.
 
+### [P2] Phase B: Director Timeline Builder (`MiniMaxH3-Director-Legacy`, `LTX25-Director`)
+- **Type:** Feature
+- **Status:** Open
+- **Context:** `workflow_v1_transpiler.py` migrates 15/17 official ComfyUI RunPod workflows to V2-pure (`runpod-forgehub` compatible) and flags `MiniMaxH3-Director-Legacy` and `LTX25-Director` as `requires_phase_b: true` because they build a procedural `timeline_data` JSON payload and call `/minimax_director/*` routes inside the legacy worker.
+- **Acceptance Criteria:**
+  - [ ] Build `timeline_data` in ForgeHub's backend (using ForgeHub's Prompt Assist / LLM for character analysis and per-segment enhancement) and inject it into `node:<id>:timeline_data` before submitting to `runpod-forgehub`.
+  - [ ] Add a dedicated `director_timeline` role or storyboard UI so Director workflows run on V2-only workers without worker-side heuristics.
+
 ---
 
 ## Completed (Recent)
