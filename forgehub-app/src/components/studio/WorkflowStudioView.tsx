@@ -451,7 +451,7 @@ export default function WorkflowStudioView({
   const customWorkflows = useMemo(
     () =>
       workflows.filter((w) => {
-        if (!w.is_custom) return false;
+        if (!w.is_custom || w.public_endpoint) return false;
         if (customFilter !== "all" && (w.provider || "runpod") !== customFilter) return false;
         if (!sourceQuery.trim()) return true;
         return `${w.name} ${w.category} ${w.id}`.toLowerCase().includes(sourceQuery.trim().toLowerCase());
@@ -462,7 +462,7 @@ export default function WorkflowStudioView({
   const officialRunpodWorkflows = useMemo(
     () =>
       workflows.filter((w) => {
-        if (w.is_custom || w.provider === "comfy_cloud") return false;
+        if (w.is_custom || w.provider === "comfy_cloud" || w.public_endpoint) return false;
         if (!sourceQuery.trim()) return true;
         return `${w.name} ${w.category} ${w.id}`.toLowerCase().includes(sourceQuery.trim().toLowerCase());
       }),

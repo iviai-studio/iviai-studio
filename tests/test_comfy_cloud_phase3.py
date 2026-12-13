@@ -1664,3 +1664,44 @@ async def test_comfy_cloud_multi_target_prunes_unused_and_orphan_loaders(monkeyp
     assert "images.image_4" not in result["459:474"]["inputs"]
     assert "images.image5" not in result["459:485"]["inputs"]
     assert "images.image6" not in result["459:485"]["inputs"]
+
+
+def test_public_endpoint_cannot_be_cloned_or_edited_in_studio(tmp_path: Path):
+    official_dir = tmp_path / "official"
+    custom_dir = tmp_path / "custom"
+    official_dir.mkdir()
+    custom_dir.mkdir()
+
+    (official_dir / "FluxDev-T2I.json").write_text("{}", encoding="utf-8")
+    (official_dir / "FluxDev-T2I.meta.json").write_text(
+        json.dumps(
+            {
+                "id": "flux-dev-t2i",
+                "name": "Flux Dev T2I",
+                "category": "RunPod Cloud",
+                "endpoint_id": "black-forest-labs-flux-1-dev",
+                "public_endpoint": True,
+                "outputs": ["image"],
+                "parameters": [{"key": "prompt", "label": "Prompt", "type": "text", "target": "job"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    catalog = WorkflowCatalog(directory=official_dir, custom_directory=custom_dir)
+
+    with pytest.raises(ValueError, match="Public Endpoint"):
+        catalog.clone_workflow("flux-dev-t2i")
+
+    # Even if a legacy custom copy exists on disk, updating it via Studio is blocked.
+    legacy_meta = WorkflowMeta(
+        id="flux-dev-t2i-custom",
+        name="Flux Dev Custom",
+        endpoint_id="black-forest-labs-flux-1-dev",
+        public_endpoint=True,
+        is_custom=True,
+    )
+    catalog.save_custom_workflow({}, legacy_meta, overwrite=True)
+
+    with pytest.raises(ValueError, match="Public Endpoint"):
+        catalog.update_custom_workflow("flux-dev-t2i-custom", legacy_meta)

@@ -50,6 +50,7 @@ flowchart TD
 - **Empty & Orphaned Media Loaders on Comfy Cloud:** Workflows imported from Comfy.org often contain `LoadImage` nodes pre-filled with template assets. Leaving a media slot empty prunes that node (and orphaned `LoadImage` nodes with no downstream consumer) from the per-job graph copy without mutating the saved `.json`.
 - **Multi-Target Dynamic Images (`targets`):** A single `images` parameter can bind to an ordered `targets` list (`["node:<id>:<widget>", ...]`). When fewer images than `targets` are submitted, unused trailing slots (`targets[len(vals):]`) are pruned per job. `validate_workflow_meta` warns if `max` exceeds `len(targets)`.
 - **Subgraph Promoted Widgets & `COMFY_DYNAMICCOMBO_V3`:** Nested Subgraphs and `ComfySwitchNode` promoted widgets are flattened with `:`-prefixed node IDs (e.g., `459:458`) and `.`-delimited dynamic combo sub-widgets.
+- **RunPod Public Endpoints (`public_endpoint: true`):** Node-less `{}` stub workflows targeting managed RunPod Public Endpoints (`https://api.runpod.ai/v2/<endpoint_id>`) have no ComfyUI graph and are excluded from Workflow Studio cloning and editing.
 
 ## Domain Glossary
 

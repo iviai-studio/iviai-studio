@@ -25,6 +25,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 - **Qwen enhancer preset names** — the Qwen Image 2.1 T2I/Edit metas referenced stale preset names (`Qwen Image T2I`, `Pony→Natural`, `QWEN › Storyboard` as default) that no longer exist in the node's preset list, failing prompt validation when the enhancer was on. Defaults now use `QWEN › Txt2img` / `QWEN › Edit`.
 - **UTF-8 mojibake in Workflow Studio** — fixed 4 double-encoded glyphs (`—`, `·`, `…`, `→`) in `WorkflowStudioView.tsx`.
 - **Workflow Studio `bypass_group:` validation & `setAsPrimaryPrompt`** — `validate_workflow_meta` now recognizes `bypass_group:<name>` targets without false-positive `unknown_target` warnings, and `setAsPrimaryPrompt` removes old unbound `target: "job"` prompts instead of leaving an orphan `prompt_prev`.
+- **Exclude RunPod Public Endpoints from Workflow Studio** — hid `Clone to Custom` and `Edit in Studio` actions and filtered `public_endpoint: true` workflows out of Workflow Studio's `Clone RunPod` and `Custom` lists, with backend guards in `WorkflowCatalog.clone_workflow_with_report` and `WorkflowCatalog.update_custom_workflow`.
 
 ## [0.2.10] — Unreleased
 

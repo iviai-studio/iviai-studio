@@ -2284,7 +2284,7 @@ export default function App() {
               <div className="truncate text-[15px] font-bold tracking-tight">
                 {workflow ? workflow.name : "Select a workflow"}
               </div>
-              {workflow?.is_custom && (
+              {workflow?.is_custom && !workflow.public_endpoint && (
                 <button
                   type="button"
                   onClick={() => openInStudio(workflow.id)}
@@ -2293,7 +2293,7 @@ export default function App() {
                   <Wrench size={11} /> {t.studioEditMeta}
                 </button>
               )}
-              {workflow && !workflow.is_custom && workflow.provider !== "comfy_cloud" && (
+              {workflow && !workflow.is_custom && workflow.provider !== "comfy_cloud" && !workflow.public_endpoint && (
                 <button
                   type="button"
                   onClick={() => void cloneAndOpenInStudio(workflow.id)}

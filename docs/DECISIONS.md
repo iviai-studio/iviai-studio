@@ -175,3 +175,14 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. Update `workflow_v1_transpiler.py` so all 17/17 official ComfyUI RunPod workflows transpile to V2-pure (`runpod_media_only_plan == True`, 0 errors/warnings).
   3. Add `DirectorStoryboardEditor.tsx` to `RecipeForm.tsx` with a Visual/Raw toggle for scene-by-scene editing (add, reorder, delete, LTX per-scene duration and keyframes).
 - **Consequences:** Director workflows run on V2-only workers (`runpod-forgehub`) without worker-side heuristics, and users get a dedicated visual storyboard editor.
+
+---
+
+## ADR-015: Exclude RunPod Public Endpoint Workflows from Workflow Studio
+
+- **Date:** 2026-12-13
+- **Status:** Accepted
+- **Context:** RunPod Public Endpoint workflows (`public_endpoint: true`, e.g., `FluxDev-T2I.json`, `NanoBanana2-Edit.json`) use empty `{}` workflow stubs and fixed `target: "job"` contracts against RunPod's managed serverless endpoints (`https://api.runpod.ai/v2/<endpoint_id>`), with no ComfyUI graph or user Pod. Allowing them to be cloned or edited in Workflow Studio created misleading custom entries with no graph nodes to inspect or bind.
+- **Decision:** Exclude `public_endpoint: true` workflows from Workflow Studio's header actions (`studioCloneToCustom`, `studioEditMeta`) and source lists (`officialRunpodWorkflows`, `customWorkflows`), and reject `public_endpoint` cloning/editing with `ValueError` (HTTP `400`) in `WorkflowCatalog.clone_workflow_with_report` and `WorkflowCatalog.update_custom_workflow`.
+- **Alternatives Considered:** Keeping them visible in Studio as metadata-only forms.
+- **Consequences:** Workflow Studio remains focused on graph-backed ComfyUI workflows (RunPod and Comfy Cloud), while Public Endpoint workflows stay read-only in the catalog.

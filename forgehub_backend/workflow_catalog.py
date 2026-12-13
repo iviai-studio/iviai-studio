@@ -314,9 +314,11 @@ class WorkflowCatalog:
         found = self.find_workflow_path(workflow_id)
         if found is None:
             raise FileNotFoundError(f"Workflow '{workflow_id}' not found")
-        path, existing_wf, _, is_custom = found
+        path, existing_wf, existing_meta, is_custom = found
         if not is_custom:
             raise PermissionError("Official RunPod workflows are read-only; clone to custom first.")
+        if existing_meta.public_endpoint or meta.public_endpoint:
+            raise ValueError("RunPod Public Endpoint workflows cannot be edited in Workflow Studio")
         target_wf = workflow if workflow is not None else existing_wf
         updated_meta = _as_v2(meta).model_copy(update={
             "id": workflow_id,
@@ -352,6 +354,8 @@ class WorkflowCatalog:
         if found is None:
             raise FileNotFoundError(f"Workflow '{source_id}' not found")
         workflow, src_meta = found
+        if src_meta.public_endpoint:
+            raise ValueError("RunPod Public Endpoint workflows cannot be cloned or edited in Workflow Studio")
         if new_id.strip():
             slug = _slugify(new_id)
             if not slug:
