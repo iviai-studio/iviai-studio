@@ -23,7 +23,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ComfyCloudRemoteWorkflow,
   ForgeHubClient,
@@ -175,22 +175,217 @@ export default function WorkflowStudioView({
   const [paramUids, setParamUids] = useState<string[]>([]);
   const [expandedAdvancedUids, setExpandedAdvancedUids] = useState<Set<string>>(() => new Set());
   const [dragParamIdx, setDragParamIdx] = useState<number | null>(null);
-  const [dragOverParamIdx, setDragOverParamIdx] = useState<number | null>(null);
+  const [dragTarget, setDragTarget] = useState<{ idx: number; position: "before" | "after" } | null>(null);
   const dragAllowedIdxRef = useRef<number | null>(null);
+  const pendingMoveAnchorRef = useRef<{ uid: string; prevTop: number } | null>(null);
 
-  // Validation state
+  // Validation & 3-pane synchronized selection state
   const [validationResult, setValidationResult] = useState<WorkflowValidationResult | null>(null);
   const [pendingSaveOpenAfter, setPendingSaveOpenAfter] = useState<boolean | null>(null);
-  const [highlightedParamIdx, setHighlightedParamIdx] = useState<number | null>(null);
+  const [selection, setSelection] = useState<{
+    source: "node" | "param" | "preview" | "validation";
+    paramKey: string | null;
+    nodeIds: string[];
+    widgetAddrs: string[];
+    primaryAddr?: string | null;
+    seq: number;
+  } | null>(null);
+  const selectionSeqRef = useRef(0);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const nodesScrollRef = useRef<HTMLDivElement | null>(null);
+  const paramsScrollRef = useRef<HTMLDivElement | null>(null);
+  const nodeCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const widgetRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const resetParamUidsFor = (params?: WorkflowParam[] | null) => {
     setParamUids((params || []).map(() => nextUid()));
     setExpandedAdvancedUids(new Set());
     setValidationResult(null);
     setPendingSaveOpenAfter(null);
-    setHighlightedParamIdx(null);
+    setSelection(null);
   };
+
+  const scrollElementIntoContainer = (
+    container: HTMLElement | null,
+    target: HTMLElement | null,
+  ) => {
+    if (!container || !target) return;
+    const cRect = container.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    const top =
+      container.scrollTop + (tRect.top - cRect.top) - container.clientHeight / 2 + tRect.height / 2;
+    container.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  };
+
+  const paramGraphLinks = (
+    p: WorkflowParam,
+    bypassGroups: Record<string, string[]> = {},
+  ): { widgetAddrs: string[]; nodeIds: string[] } => {
+    const widgetAddrs: string[] = [];
+    const seenAddrs = new Set<string>();
+    const nodeIds: string[] = [];
+    const seenNodes = new Set<string>();
+
+    const pushAddr = (raw: string) => {
+      const s = raw.trim();
+      const addr = s.startsWith("node:") ? s.slice(5).trim() : s;
+      const idx = addr.lastIndexOf(":");
+      if (idx > 0) {
+        if (!seenAddrs.has(addr)) {
+          seenAddrs.add(addr);
+          widgetAddrs.push(addr);
+        }
+        const nid = addr.slice(0, idx);
+        if (nid && !seenNodes.has(nid)) {
+          seenNodes.add(nid);
+          nodeIds.push(nid);
+        }
+      }
+    };
+
+    for (const addr of nodeAddresses(p)) pushAddr(addr);
+    for (const sp of p.splits || []) pushAddr(sp);
+
+    const tgt = String(p.target || "");
+    if (tgt.startsWith("bypass_group:")) {
+      const gName = tgt.slice("bypass_group:".length);
+      for (const nid of bypassGroups[gName] || []) {
+        const s = String(nid);
+        if (s && !seenNodes.has(s)) {
+          seenNodes.add(s);
+          nodeIds.push(s);
+        }
+      }
+    } else if (p.key.startsWith("enable_") && bypassGroups[p.key.slice(7)]) {
+      for (const nid of bypassGroups[p.key.slice(7)] || []) {
+        const s = String(nid);
+        if (s && !seenNodes.has(s)) {
+          seenNodes.add(s);
+          nodeIds.push(s);
+        }
+      }
+    }
+
+    return { widgetAddrs, nodeIds };
+  };
+
+  const selectFromParam = (
+    p: WorkflowParam,
+    source: "node" | "param" | "preview" | "validation",
+    primaryAddr?: string | null,
+  ) => {
+    const { widgetAddrs, nodeIds } = paramGraphLinks(p, draftMeta?.bypass_groups || {});
+    setSelection((prev) => {
+      if (
+        prev &&
+        prev.source === source &&
+        prev.paramKey === p.key &&
+        (prev.primaryAddr ?? null) === (primaryAddr ?? null)
+      ) {
+        return prev;
+      }
+      selectionSeqRef.current += 1;
+      return {
+        source,
+        paramKey: p.key,
+        nodeIds,
+        widgetAddrs,
+        primaryAddr: primaryAddr ?? null,
+        seq: selectionSeqRef.current,
+      };
+    });
+  };
+
+  const selectFromWidget = (nodeId: string, widget: string) => {
+    const addr = `${nodeId}:${widget}`;
+    const groups = draftMeta?.bypass_groups || {};
+    const match = (draftMeta?.parameters || []).find((p) =>
+      paramGraphLinks(p, groups).widgetAddrs.includes(addr),
+    );
+    if (match) {
+      selectFromParam(match, "node", addr);
+      return;
+    }
+    selectionSeqRef.current += 1;
+    setSelection({
+      source: "node",
+      paramKey: null,
+      nodeIds: [nodeId],
+      widgetAddrs: [addr],
+      primaryAddr: addr,
+      seq: selectionSeqRef.current,
+    });
+  };
+
+  const selectFromNode = (nodeId: string) => {
+    const groups = draftMeta?.bypass_groups || {};
+    const match = (draftMeta?.parameters || []).find((p) =>
+      paramGraphLinks(p, groups).nodeIds.includes(nodeId),
+    );
+    if (match) {
+      selectFromParam(match, "node");
+      return;
+    }
+    selectionSeqRef.current += 1;
+    setSelection({
+      source: "node",
+      paramKey: null,
+      nodeIds: [nodeId],
+      widgetAddrs: [],
+      primaryAddr: null,
+      seq: selectionSeqRef.current,
+    });
+  };
+
+  const selectFromPreview = (paramKey: string) => {
+    const match = (draftMeta?.parameters || []).find((p) => p.key === paramKey);
+    if (match) {
+      selectFromParam(match, "preview");
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelection(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!selection) return;
+    if (selection.source !== "node") {
+      const targetAddr = selection.primaryAddr || selection.widgetAddrs[0] || null;
+      const targetNodeId = selection.nodeIds[0] || null;
+      if (nodeQuery.trim() && (targetAddr || targetNodeId)) {
+        const visibleHasNode = targetNodeId
+          ? filteredNodes.some((n) => n.node_id === targetNodeId)
+          : false;
+        if (!visibleHasNode) {
+          setNodeQuery("");
+        }
+      }
+      const timer = window.setTimeout(() => {
+        const el =
+          (targetAddr ? widgetRowRefs.current[targetAddr] : null) ||
+          (targetNodeId ? nodeCardRefs.current[targetNodeId] : null);
+        scrollElementIntoContainer(nodesScrollRef.current, el);
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }
+  }, [selection]);
+
+  useEffect(() => {
+    if (!selection || selection.source === "param" || !selection.paramKey) return;
+    const idx = (draftMeta?.parameters || []).findIndex((p) => p.key === selection.paramKey);
+    if (idx < 0) return;
+    const uid = paramUids[idx];
+    if (!uid) return;
+    const timer = window.setTimeout(() => {
+      scrollElementIntoContainer(paramsScrollRef.current, cardRefs.current[uid] ?? null);
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [selection]);
 
   const toggleAdvancedUid = (uid: string) => {
     setExpandedAdvancedUids((prev) => {
@@ -427,7 +622,7 @@ export default function WorkflowStudioView({
       setWarnings(res.warnings || []);
       setJsonText(JSON.stringify(res.merged_meta, null, 2));
       seedPreviewFromMeta(res.merged_meta);
-      setStatusMsg("Synced remote graph â€” review changes and click Save.");
+      setStatusMsg("Synced remote graph — review changes and click Save.");
     } catch (e) {
       setErrorMsg(String(e));
     } finally {
@@ -547,7 +742,6 @@ export default function WorkflowStudioView({
     if (editorMode === "json") {
       switchEditorMode("visual");
     }
-    const uid = paramUids[paramIndex] || `fallback_${paramIndex}`;
     if (openAdvanced && paramUids[paramIndex]) {
       setExpandedAdvancedUids((prev) => {
         const next = new Set(prev);
@@ -555,13 +749,10 @@ export default function WorkflowStudioView({
         return next;
       });
     }
-    setHighlightedParamIdx(paramIndex);
-    setTimeout(() => {
-      cardRefs.current[uid]?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 50);
-    setTimeout(() => {
-      setHighlightedParamIdx((cur) => (cur === paramIndex ? null : cur));
-    }, 2200);
+    const targetParam = (draftMeta?.parameters || [])[paramIndex];
+    if (targetParam) {
+      selectFromParam(targetParam, "validation");
+    }
   };
 
   const handleSave = async (openAfter = false, skipValidation = false) => {
@@ -751,6 +942,7 @@ export default function WorkflowStudioView({
         }
         nextParam.role = effectiveRole(nextParam, Object.keys(prev.bypass_groups || {}));
         list.push(nextParam);
+        selectFromParam(nextParam, "node", addr);
       }
       return { ...prev, parameters: list };
     });
@@ -804,8 +996,38 @@ export default function WorkflowStudioView({
   };
 
   const moveParam = (idx: number, delta: -1 | 1) => {
+    const uid = paramUids[idx];
+    const el = uid ? cardRefs.current[uid] : null;
+    const container = paramsScrollRef.current;
+    if (uid && el && container) {
+      pendingMoveAnchorRef.current = {
+        uid,
+        prevTop: el.getBoundingClientRect().top - container.getBoundingClientRect().top,
+      };
+    }
+    const p = (draftMeta?.parameters || [])[idx];
+    if (p) selectFromParam(p, "param");
     reorderParam(idx, idx + delta);
   };
+
+  useLayoutEffect(() => {
+    const anchor = pendingMoveAnchorRef.current;
+    pendingMoveAnchorRef.current = null;
+    if (!anchor) return;
+    const container = paramsScrollRef.current;
+    const el = cardRefs.current[anchor.uid];
+    if (!container || !el) return;
+    const newTop = el.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    container.scrollTop += newTop - anchor.prevTop;
+    // Safety visibility check in case scrollTop hit bounds
+    const rect = el.getBoundingClientRect();
+    const cRect = container.getBoundingClientRect();
+    if (rect.bottom > cRect.bottom) {
+      container.scrollTop += rect.bottom - cRect.bottom + 12;
+    } else if (rect.top < cRect.top) {
+      container.scrollTop -= cRect.top - rect.top + 12;
+    }
+  }, [draftMeta?.parameters]);
 
   const removeParamAt = (idx: number) => {
     const removedUid = paramUids[idx];
@@ -1117,7 +1339,7 @@ export default function WorkflowStudioView({
       nodes.flatMap((n) =>
         n.widgets.map((w) => ({
           value: `node:${n.node_id}:${w.widget}`,
-          label: `${n.title || n.class_type} (#${n.node_id}) Â· ${w.widget}`,
+          label: `${n.title || n.class_type} (#${n.node_id}) · ${w.widget}`,
         })),
       ),
     [nodes],
@@ -1630,17 +1852,30 @@ export default function WorkflowStudioView({
                 <input
                   value={nodeQuery}
                   onChange={(e) => setNodeQuery(e.target.value)}
-                  placeholder="Filter nodes / widgetsâ€¦"
+                  placeholder="Filter nodes / widgets…"
                   className="w-full rounded-lg border border-border bg-bg-elev px-2.5 py-1 text-[11.5px] text-text outline-none focus:border-accent/70"
                 />
               </div>
-              <div className="flex-1 space-y-2 overflow-y-auto p-3">
-                {filteredNodes.map((node) => (
+              <div ref={nodesScrollRef} className="flex-1 space-y-2 overflow-y-auto p-3">
+                {filteredNodes.map((node) => {
+                  const isNodeSelected = Boolean(selection?.nodeIds.includes(node.node_id));
+                  return (
                   <div
                     key={node.node_id}
-                    className="rounded-lg border border-border/70 bg-panel/60 p-2.5"
+                    ref={(el) => {
+                      nodeCardRefs.current[node.node_id] = el;
+                    }}
+                    className={clsx(
+                      "rounded-lg border p-2.5 transition",
+                      isNodeSelected
+                        ? "border-accent/70 bg-accent/5 ring-1 ring-accent/40"
+                        : "border-border/70 bg-panel/60",
+                    )}
                   >
-                    <div className="flex items-center justify-between gap-1.5">
+                    <div
+                      onClick={() => selectFromNode(node.node_id)}
+                      className="flex cursor-pointer items-center justify-between gap-1.5"
+                    >
                       <span className="truncate text-[12px] font-semibold text-text">
                         {node.title}
                       </span>
@@ -1648,25 +1883,40 @@ export default function WorkflowStudioView({
                         #{node.node_id}
                       </span>
                     </div>
-                    <div className="mb-2 truncate font-mono text-[10px] text-faint">
+                    <div
+                      onClick={() => selectFromNode(node.node_id)}
+                      className="mb-2 cursor-pointer truncate font-mono text-[10px] text-faint"
+                    >
                       {node.class_type}
                     </div>
                     <div className="space-y-1">
                       {node.widgets.map((w) => {
                         const checked = isWidgetSelected(w);
+                        const addr = `${w.node_id}:${w.widget}`;
+                        const isWidgetHighlighted = Boolean(selection?.widgetAddrs.includes(addr));
                         const displayName = w.promoted ? w.label : w.widget;
                         const hasDistinctRaw =
                           w.promoted &&
                           w.label.toLowerCase() !== w.widget.replace(/_/g, " ").toLowerCase();
                         return (
-                          <label
+                          <div
                             key={w.key}
+                            ref={(el) => {
+                              widgetRowRefs.current[addr] = el;
+                            }}
+                            onClick={() => selectFromWidget(w.node_id, w.widget)}
                             title={hasDistinctRaw ? `${w.label} (${w.widget})` : w.label}
-                            className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11.5px] hover:bg-panel-hover"
+                            className={clsx(
+                              "flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11.5px] transition",
+                              isWidgetHighlighted
+                                ? "bg-accent/15 ring-1 ring-accent/50"
+                                : "hover:bg-panel-hover",
+                            )}
                           >
                             <input
                               type="checkbox"
                               checked={checked}
+                              onClick={(e) => e.stopPropagation()}
                               onChange={() => toggleWidget(w)}
                               className="h-3.5 w-3.5 rounded border-border-strong accent-accent"
                             />
@@ -1689,12 +1939,13 @@ export default function WorkflowStudioView({
                             <span className="shrink-0 font-mono text-[9.5px] text-faint">
                               {w.type}
                             </span>
-                          </label>
+                          </div>
                         );
                       })}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 
@@ -1744,7 +1995,21 @@ export default function WorkflowStudioView({
                   <option key={pref} value={pref} />
                 ))}
               </datalist>
-              <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              <div
+                ref={paramsScrollRef}
+                onDragOver={(e) => {
+                  if (dragParamIdx === null) return;
+                  const container = paramsScrollRef.current;
+                  if (!container) return;
+                  const cRect = container.getBoundingClientRect();
+                  if (e.clientY - cRect.top < 48) {
+                    container.scrollTop -= 12;
+                  } else if (cRect.bottom - e.clientY < 48) {
+                    container.scrollTop += 12;
+                  }
+                }}
+                className="flex-1 space-y-4 overflow-y-auto p-4"
+              >
                 <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-panel/50 p-3.5">
                   <div>
                     <Label>Name</Label>
@@ -2046,37 +2311,68 @@ export default function WorkflowStudioView({
                         if (dragParamIdx === null) return;
                         e.preventDefault();
                         e.dataTransfer.dropEffect = "move";
-                        if (dragOverParamIdx !== idx) setDragOverParamIdx(idx);
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const position: "before" | "after" =
+                          e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+                        const isNoOp =
+                          idx === dragParamIdx ||
+                          (position === "after" && idx === dragParamIdx - 1) ||
+                          (position === "before" && idx === dragParamIdx + 1);
+                        if (isNoOp) {
+                          if (dragTarget !== null) setDragTarget(null);
+                        } else if (dragTarget?.idx !== idx || dragTarget?.position !== position) {
+                          setDragTarget({ idx, position });
+                        }
                       }}
                       onDrop={(e) => {
                         e.preventDefault();
-                        if (dragParamIdx !== null && dragParamIdx !== idx) {
-                          reorderParam(dragParamIdx, idx);
+                        if (dragParamIdx !== null && dragTarget) {
+                          const rawTo = dragTarget.position === "before" ? dragTarget.idx : dragTarget.idx + 1;
+                          const finalIdx = dragParamIdx < rawTo ? rawTo - 1 : rawTo;
+                          if (finalIdx !== dragParamIdx) {
+                            const moved = (draftMeta?.parameters || [])[dragParamIdx];
+                            reorderParam(dragParamIdx, finalIdx);
+                            if (moved) selectFromParam(moved, "param");
+                          }
                         }
                         setDragParamIdx(null);
-                        setDragOverParamIdx(null);
+                        setDragTarget(null);
                         dragAllowedIdxRef.current = null;
                       }}
                       onDragEnd={() => {
                         setDragParamIdx(null);
-                        setDragOverParamIdx(null);
+                        setDragTarget(null);
                         dragAllowedIdxRef.current = null;
                       }}
+                      onMouseDownCapture={() => selectFromParam(p, "param")}
+                      onFocusCapture={() => selectFromParam(p, "param")}
                       className={clsx(
-                        "space-y-2 rounded-xl border bg-panel/60 p-3 transition",
+                        "relative space-y-2 rounded-xl border bg-panel/60 p-3 transition",
                         dragParamIdx === idx
-                          ? "border-accent/60 opacity-50"
-                          : dragOverParamIdx === idx && dragParamIdx !== null
-                            ? "border-accent ring-1 ring-accent/50"
-                            : highlightedParamIdx === idx
-                              ? "border-accent ring-2 ring-accent/60"
-                              : hasCardError
-                                ? "border-danger/60"
-                                : hasCardWarn
-                                  ? "border-warning/60"
-                                  : "border-border",
+                          ? "border-dashed border-accent/60 opacity-40"
+                          : selection?.paramKey === p.key
+                            ? "border-accent ring-2 ring-accent/60"
+                            : hasCardError
+                              ? "border-danger/60"
+                              : hasCardWarn
+                                ? "border-warning/60"
+                                : "border-border",
                       )}
                     >
+                      {dragParamIdx !== null && dragTarget?.idx === idx && dragTarget.position === "before" && (
+                        <div className="pointer-events-none absolute -top-[7px] left-1 right-1 z-20 flex items-center">
+                          <span className="h-2 w-2 rounded-full bg-accent" />
+                          <span className="h-[3px] flex-1 rounded-full bg-accent shadow-[0_0_8px_rgba(124,92,255,0.75)]" />
+                          <span className="h-2 w-2 rounded-full bg-accent" />
+                        </div>
+                      )}
+                      {dragParamIdx !== null && dragTarget?.idx === idx && dragTarget.position === "after" && (
+                        <div className="pointer-events-none absolute -bottom-[7px] left-1 right-1 z-20 flex items-center">
+                          <span className="h-2 w-2 rounded-full bg-accent" />
+                          <span className="h-[3px] flex-1 rounded-full bg-accent shadow-[0_0_8px_rgba(124,92,255,0.75)]" />
+                          <span className="h-2 w-2 rounded-full bg-accent" />
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">
                           <span
@@ -2092,7 +2388,7 @@ export default function WorkflowStudioView({
                             <GripVertical size={13} />
                           </span>
                           <span className="truncate font-mono text-[11px] text-accent-hover">
-                            {p.key} â†’ {p.target || "job"}
+                            {p.key} → {p.target || "job"}
                           </span>
                           {(hasCardError || hasCardWarn) && (
                             <span
@@ -2313,7 +2609,11 @@ export default function WorkflowStudioView({
                                     return (
                                       <div
                                         key={`${tVal}-${tIdx}`}
-                                        className="flex items-center gap-1.5 rounded-md border border-border bg-panel px-2 py-1 text-[11px]"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          selectFromParam(p, "param", tVal.replace(/^node:/, ""));
+                                        }}
+                                        className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-panel px-2 py-1 text-[11px] hover:border-accent/60"
                                       >
                                         <span className="rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-accent-hover">
                                           #{tIdx + 1}
@@ -2564,6 +2864,13 @@ export default function WorkflowStudioView({
                   setImageSlots={setPreviewImages}
                   wildcardsVersion={wildcardsVersion}
                   onError={setErrorMsg}
+                  selectedParamKey={selection?.paramKey ?? null}
+                  onSelectParam={selectFromPreview}
+                  scrollToParam={
+                    selection && selection.source !== "preview" && selection.paramKey
+                      ? { key: selection.paramKey, seq: selection.seq }
+                      : null
+                  }
                 />
               </div>
             </section>

@@ -422,6 +422,9 @@ interface Props {
   onOpenLlmSettings?: () => void;
   onOpenWildcards?: (prefix?: string) => void;
   onSaveSelectionAsWildcard?: (selectedText: string, prefix?: string) => void;
+  selectedParamKey?: string | null;
+  onSelectParam?: (paramKey: string) => void;
+  scrollToParam?: { key: string; seq: number } | null;
 }
 
 export default function RecipeForm({
@@ -444,6 +447,9 @@ export default function RecipeForm({
   onOpenLlmSettings,
   onOpenWildcards,
   onSaveSelectionAsWildcard,
+  selectedParamKey = null,
+  onSelectParam,
+  scrollToParam = null,
 }: Props) {
   const t = useT();
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -779,18 +785,78 @@ export default function RecipeForm({
 
   // Tuning params declared with "parent": "<toggleKey>" appear only while that
   // toggle is "on", in a compact two-column panel under the toggle row.
+  const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    const key = scrollToParam?.key;
+    if (!key) return;
+    let el = fieldRefs.current[key];
+    if (!el) {
+      const p = parameters.find((item) => item.key === key);
+      if (p?.parent) {
+        el = fieldRefs.current[p.parent];
+      }
+    }
+    if (!el) return;
+    let container: HTMLElement | null = el.parentElement;
+    while (container) {
+      const style = window.getComputedStyle(container);
+      if (
+        (style.overflowY === "auto" || style.overflowY === "scroll") &&
+        container.scrollHeight > container.clientHeight
+      ) {
+        break;
+      }
+      container = container.parentElement;
+    }
+    if (container) {
+      const cRect = container.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      const targetTop =
+        container.scrollTop + (eRect.top - cRect.top) - container.clientHeight / 2 + eRect.height / 2;
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+    } else {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [scrollToParam, parameters]);
+
+  const wrapField = (paramKey: string, content: React.ReactNode, extraClass = "") => {
+    const isSelected = Boolean(selectedParamKey && selectedParamKey === paramKey);
+    return (
+      <div
+        key={paramKey}
+        ref={(el) => {
+          fieldRefs.current[paramKey] = el;
+        }}
+        onMouseDownCapture={onSelectParam ? () => onSelectParam(paramKey) : undefined}
+        onFocusCapture={onSelectParam ? () => onSelectParam(paramKey) : undefined}
+        className={`${extraClass} ${
+          isSelected
+            ? "rounded-lg bg-accent/5 p-1 -m-1 ring-2 ring-accent/60 transition"
+            : "transition"
+        }`.trim()}
+      >
+        {content}
+      </div>
+    );
+  };
+
   const childPanel = (parentKey: string) => {
     const kids = parameters.filter((p) => p.parent === parentKey);
     const pv = values[parentKey];
     if (!kids.length || (pv !== "on" && pv !== true)) return null;
     return (
       <div className="grid grid-cols-2 gap-3 rounded-lg border border-border/60 bg-bg-elev/30 p-3">
-        {kids.map((k) => (
-          <div key={k.key} className={isCompact(k) ? "" : "col-span-2"}>
-            <Label>{k.label || k.key}</Label>
-            {renderField(k)}
-          </div>
-        ))}
+        {kids.map((k) =>
+          wrapField(
+            k.key,
+            <>
+              <Label>{k.label || k.key}</Label>
+              {renderField(k)}
+            </>,
+            isCompact(k) ? "" : "col-span-2",
+          ),
+        )}
       </div>
     );
   };
@@ -858,40 +924,43 @@ export default function RecipeForm({
       if (p.parent) continue; // shown inside its parent's childPanel
       if (effectiveRole(p) === "enhancer_toggle") {
         rows.push(
-          <div key={p.key} className="space-y-1.5">
-            <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-border bg-bg-elev/40 p-1">
-              {(
-                [
-                  { id: "off", label: t.enhancerModeOff },
-                  { id: "qwenvl", label: t.enhancerModeQwenvl },
-                  { id: "prompt_assist", label: t.enhancerModeLlm },
-                ] as const
-              ).map((opt) => {
-                const active = enhancerMode === opt.id;
-                const locked = opt.id === "prompt_assist" && !chatEnabled;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setEnhancerMode(opt.id)}
-                    title={locked ? t.enhancerModeLlmUnavailable : opt.label}
-                    className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-all ${
-                      active
-                        ? "border border-accent/60 bg-accent/15 text-accent shadow-[0_0_10px_rgb(124_92_255/0.15)]"
-                        : locked
-                        ? "border border-transparent text-faint hover:border-border hover:text-muted"
-                        : "border border-transparent text-muted hover:bg-panel-hover hover:text-text"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-            {!chatEnabled && (
-              <div className="text-[10px] text-faint">{t.enhancerModeLlmUnavailable}</div>
-            )}
-          </div>,
+          wrapField(
+            p.key,
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-border bg-bg-elev/40 p-1">
+                {(
+                  [
+                    { id: "off", label: t.enhancerModeOff },
+                    { id: "qwenvl", label: t.enhancerModeQwenvl },
+                    { id: "prompt_assist", label: t.enhancerModeLlm },
+                  ] as const
+                ).map((opt) => {
+                  const active = enhancerMode === opt.id;
+                  const locked = opt.id === "prompt_assist" && !chatEnabled;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setEnhancerMode(opt.id)}
+                      title={locked ? t.enhancerModeLlmUnavailable : opt.label}
+                      className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-all ${
+                        active
+                          ? "border border-accent/60 bg-accent/15 text-accent shadow-[0_0_10px_rgb(124_92_255/0.15)]"
+                          : locked
+                          ? "border border-transparent text-faint hover:border-border hover:text-muted"
+                          : "border border-transparent text-muted hover:bg-panel-hover hover:text-text"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {!chatEnabled && (
+                <div className="text-[10px] text-faint">{t.enhancerModeLlmUnavailable}</div>
+              )}
+            </div>,
+          ),
         );
         const panel = childPanel(p.key);
         if (panel) rows.push(panel);
@@ -904,16 +973,19 @@ export default function RecipeForm({
         }
         rows.push(
           <div key={p.key} className={`grid gap-3 ${toggles.length > 1 ? "grid-cols-2" : ""}`}>
-            {toggles.map((t) => (
-              <div key={t.key} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elev/40 px-3 py-2.5">
-                <span className="text-[12px] text-muted leading-tight">{t.label || t.key}</span>
-                {renderField(t)}
-              </div>
-            ))}
+            {toggles.map((tg) =>
+              wrapField(
+                tg.key,
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elev/40 px-3 py-2.5">
+                  <span className="text-[12px] text-muted leading-tight">{tg.label || tg.key}</span>
+                  {renderField(tg)}
+                </div>,
+              ),
+            )}
           </div>,
         );
-        for (const t of toggles) {
-          const panel = childPanel(t.key);
+        for (const tg of toggles) {
+          const panel = childPanel(tg.key);
           if (panel) rows.push(panel);
         }
         continue;
@@ -925,21 +997,27 @@ export default function RecipeForm({
         }
         rows.push(
           <div key={p.key} className={`grid gap-3 ${group.length > 1 ? "grid-cols-2" : ""}`}>
-            {group.map((g) => (
-              <div key={g.key}>
-                <Label>{g.label || g.key}</Label>
-                {renderField(g)}
-              </div>
-            ))}
+            {group.map((g) =>
+              wrapField(
+                g.key,
+                <>
+                  <Label>{g.label || g.key}</Label>
+                  {renderField(g)}
+                </>,
+              ),
+            )}
           </div>,
         );
         continue;
       }
       rows.push(
-        <div key={p.key}>
-          <Label>{p.label || p.key}</Label>
-          {renderField(p)}
-        </div>,
+        wrapField(
+          p.key,
+          <>
+            <Label>{p.label || p.key}</Label>
+            {renderField(p)}
+          </>,
+        ),
       );
     }
     return rows;
