@@ -1,0 +1,151 @@
+# Decision Log
+
+Consolidated Architecture and Business Decision Records (ADRs) for **Workflow Studio** and **Comfy Cloud (`cloud.comfy.org`)** integration, plus field findings from live testing.
+
+---
+
+## ADR-001: Official RunPod Workflows Are Immutable
+
+- **Date:** 2026-12-11
+- **Status:** Accepted
+- **Context:** Upstream workflow updates (`workflow_sync.py`) overwrite `ForgeHub/workflows/`. Allowing direct edits to official workflows would cause merge conflicts or lost user customizations.
+- **Decision:** Keep `ForgeHub/workflows/` strictly read-only (return `403` on edit/delete attempts) and do not use a `workflow_overrides/` directory. RunPod customizations are created by cloning into `data/storage/custom_workflows/runpod/`.
+- **Alternatives Considered:** Maintaining a `workflow_overrides/` patch directory on top of official workflows.
+- **Consequences:** Upstream `workflow_sync.py` stays clean and conflict-free; custom RunPod workflows are self-contained and isolated from official updates.
+
+---
+
+## ADR-002: Definitive Separation Between `Key` (UI/State) and `Target` (Graph)
+
+- **Date:** 2026-12-11
+- **Status:** Accepted
+- **Context:** Legacy `.meta.json` files relied on `target: "node"` with `key` encoding `<node_id>:<widget>`, so renaming `key` for UI behavior silently broke graph patching.
+- **Decision:** Every inspected widget is created with `target: "node:<node_id>:<widget>"`, never `"node"`. Because subgraph `node_id`s contain colons (e.g., `459:458`), all parsing must use `rsplit(":", 1)`.
+- **Alternatives Considered:** Keeping `target: "node"` and restricting `key` renaming in the Studio.
+- **Consequences:** Users can freely rename `key` (e.g., `58:15:noise_seed` → `seed`) without breaking graph patching; all backend/frontend target parsers must use `rsplit(":", 1)`.
+
+---
+
+## ADR-003: Explicit `widget` Rendering with Smart Fallback
+
+- **Date:** 2026-12-11
+- **Status:** Accepted
+- **Context:** Comfy.org workflows use arbitrary widget names (e.g., `79:aspect_ratio`), whereas legacy `RecipeForm.tsx` inferred UI controls from fixed `key` names (`image_size`, `prompt`).
+- **Decision:** Introduce explicit `widget` values in `.meta.json` (`aspect_ratio`, `searchable_select`, `toggle`, `chips`, `textarea`, `wildcard_textarea`), automatically assigning `searchable_select` to lists with more than 50 items (e.g., `unet_name`, `lora_name`).
+- **Alternatives Considered:** Relying solely on `key` naming conventions.
+- **Consequences:** Arbitrary Comfy.org widget names render with rich controls while preserving fallback compatibility for legacy v1 metas.
+
+---
+
+## ADR-004: Selective `Primitive*` Node Synthesis in Subgraphs
+
+- **Date:** 2026-12-11
+- **Status:** Accepted
+- **Context:** Synthesizing `Primitive*` nodes for every unlinked Subgraph input broke strict ComfyUI `COMBO` validations (`unet_name`, `scheduler`) and cluttered forms. Conversely, omitting them broke fan-out cases like `Qwen 2.1 T2I` where one `prompt` feeds both `TextGenerateV2.prompt` and `ComfySwitchNode.on_false`.
+- **Decision:** During UI-to-API conversion, synthesize `Primitive*` nodes only when an unlinked Subgraph input (or `PrimitiveNode`) feeds **2+ consumers** or a **`forceInput`/`*`** input, and **never** for `COMBO` inputs. Inject single-consumer regular/COMBO values directly into the target node.
+- **Alternatives Considered:** Synthesizing `Primitive*` for all Subgraph inputs, or never synthesizing them.
+- **Consequences:** `COMBO` inputs validate cleanly and fan-out parameters stay unified under a single form field.
+
+---
+
+## ADR-005: Backend Resolution of `Seed (-1 = random)`
+
+- **Date:** 2026-12-11
+- **Status:** Accepted
+- **Context:** ComfyUI's `control_after_generate: "randomize"` runs only in the ComfyUI web frontend, while Comfy.org API v2 requires non-negative integers (`>= 0`).
+- **Decision:** Import seed widgets with `default: -1`. In `_submit_single_job()`, replace any negative integer on seed targets with `secrets.randbelow(2**53)` before submission and record the resolved seed in `parameters_expanded`.
+- **Alternatives Considered:** Randomizing seeds in the React frontend before calling `/execute`.
+- **Consequences:** Batch runs (`repeat_count > 1`) and API callers get fresh per-job random seeds consistently, with exact seeds logged for reproducibility.
+
+---
+
+## ADR-006: Stable React Card Identity via `paramUids`
+
+- **Date:** 2026-12-11
+- **Status:** Accepted
+- **Context:** Using `key={p.key}` on parameter cards in `WorkflowStudioView.tsx` unmounted the card and collapsed the *Advanced* drawer on every keystroke while editing `Key`.
+- **Decision:** Never key parameter cards by `p.key`. Maintain `paramUids` and `expandedAdvancedUids` in lockstep with `draftMeta.parameters`, and restrict drag-and-drop to the `GripVertical` handle.
+- **Alternatives Considered:** Debouncing `p.key` edits.
+- **Consequences:** Smooth inline `Key` editing without focus loss or drawer collapse.
+
+---
+
+## ADR-007: Schema `v2` (`key` / `role` / `target` / `widget`) and RunPod `patch_mode: "media_only"`
+
+- **Date:** 2026-12-12
+- **Status:** Accepted
+- **Context:** In v1, `key` overloaded 4 responsibilities (form ID, legacy node address, UI trigger, runtime trigger), causing collisions when multiple `random_seed` or renamed prompt nodes existed. Free-text `target` editing in Studio also risked typos, and RunPod's `handler.py` always ran legacy `_patch()` heuristics even on graph-resolved custom workflows.
+- **Decision:** Keep `key` strictly as the unique technical ID, introduce explicit `role` (`param_roles.py` / `paramRoles.ts`), make `target` read-only in Studio (editable only via the binding picker), and restrict Studio to `schema_version: 2` with idempotent v1→v2 auto-migration. For graph-resolved custom RunPod v2 workflows, send `patch_mode: "media_only"` (and optional `media_targets`) to `runpod-minimax-h3` (`workflow-v2` branch), skipping legacy `_patch()`.
+- **Alternatives Considered:** Introducing a separate `id` field alongside `key`, or rewriting official v1 workflows to v2.
+- **Consequences:** Eliminates key/role collisions, prevents accidental `target` corruption, and preserves 100% backward compatibility with official v1 RunPod workflows.
+
+---
+
+## ADR-008: Per-Job Pruning of Empty Media Nodes on Comfy Cloud (`_prune_nodes`)
+
+- **Date:** 2026-12-12
+- **Status:** Accepted
+- **Context:** Workflows imported from Comfy.org often have `LoadImage` nodes pre-filled with server example filenames. Leaving a slot empty caused Comfy.org to silently use the template's default image.
+- **Decision:** When an exposed media parameter (`node:<id>:<widget>`) is submitted empty on `provider == "comfy_cloud"`, record its `node_id` in `unfed_media_nodes` and prune the node (plus downstream nodes whose inputs become empty) on the in-memory job copy before media upload.
+- **Alternatives Considered:** Clearing `LoadImage` filenames in the saved `.json` on import.
+- **Consequences:** Omitted optional image slots are not substituted with template defaults, while the saved `.json` remains intact for future runs that use all slots.
+
+---
+
+## ADR-009: Preserving Subgraph Promoted Widgets and `ComfySwitchNode` Labels
+
+- **Date:** 2026-12-12
+- **Status:** Accepted
+- **Context:** Promoted Subgraph UI controls (e.g., `custom_size` on `ComfySwitchNode.switch`, `refine_prompt`, `resolution`, `thinking`) lost their friendly labels during `ui_to_api` conversion and were excluded from Studio's recommended selection.
+- **Decision:** Track promoted widgets via Subgraph inputs and `proxyWidgets` in `_ui_to_api_with_promoted()`, write the friendly label to `_meta.title` on `ComfySwitchNode`, and mark them `recommended = True` and `promoted = True` in `inspect_workflow()`.
+- **Alternatives Considered:** Manually adding `ComfySwitchNode` widget names to `_RECOMMENDED_WIDGET_NAMES`.
+- **Consequences:** Promoted Subgraph toggles appear with readable labels and are auto-selected in Studio.
+
+---
+
+## ADR-010: Best-Effort Remote Media Cleanup on Comfy Cloud After Confirmed Download
+
+- **Date:** 2026-12-12
+- **Status:** Accepted
+- **Context:** Uploaded input assets and generated outputs accumulate on `cloud.comfy.org` storage. Deleting them prematurely risks data loss if download fails or ForgeHub restarts mid-job.
+- **Decision:** Expose a `off` / `outputs` / `all` policy globally (`Settings.comfy_cloud_remote_cleanup`) and per workflow (`WorkflowMeta.remote_media_cleanup`), persisting `_remote_cleanup` and `_remote_input_asset_ids` in SQLite (`JobStore`). Execute `DELETE /api/v2/assets/{id}` in best-effort mode only after confirming local file write (`size > 0`), clearing `remote_url` and setting `remote_deleted = True`.
+- **Alternatives Considered:** Deleting remote assets immediately after polling `succeeded`, or not persisting cleanup state across restarts.
+- **Consequences:** Saves cloud storage and improves privacy without risking data loss or failing completed jobs.
+
+---
+
+## ADR-011: Ordered Multi-Target (`targets`) for Dynamic Images & Orphan `LoadImage` Pruning
+
+- **Date:** 2026-12-12
+- **Status:** Accepted
+- **Context:** Multi-image workflows (e.g., 10-image `Qwen 2.1 Edit 2`) needed a single dynamic `images` form field, while disconnected `LoadImage` nodes (e.g., node `502`) could steal positional uploads or fail Comfy Cloud asset validation.
+- **Decision:** Extend `WorkflowParameter` in schema v2 with `targets: list[str]` (ordered `"node:<id>:<widget>"` slots). Auto-group connected `LoadImage` nodes sharing a consumer in `inspect_workflow()` (sorted by numeric input suffix), and prune both unused trailing slots (`targets[len(vals):]`) and orphaned `LoadImage` nodes (`_connected_node_ids`) in `executor.py`.
+- **Alternatives Considered:** Exposing 10 separate single-image parameters in the form.
+- **Consequences:** Users can upload `1..N` images from one clean field; unused slots and orphan loaders are safely pruned per job, and `media_targets` stays compatible with RunPod `media_only`.
+
+---
+
+## ADR-012: Workflow Studio UX & Editing Safety
+
+- **Date:** 2026-12-13
+- **Status:** Accepted
+- **Context:** Editing complex `.meta.json` files risked accidental data loss on tab/workflow switches or global shortcuts (`Ctrl+1..3`), and reordering cards could jump the viewport.
+- **Decision:** Implement 3-pane synchronized selection with isolated smooth auto-scroll, `useLayoutEffect` viewport anchoring on `↑`/`↓` moves, before/after drag-and-drop insertion indicators, snapshot-based `isDirty` detection (`savedSnapshot`), `Revert` button with confirmation, unified 3-option leave guard (`guardUnsavedChanges` + `studioModeGuardRef` in `App.tsx` + `beforeunload`), in-memory Undo/Redo (30 states via `draftMetaRef`), and debounced `localStorage` crash-recovery drafts.
+- **Alternatives Considered:** Tracking a manual `isDirty` boolean without snapshot comparison or recovery drafts.
+- **Consequences:** Eliminates accidental edit loss and makes navigating between graph nodes, parameters, and live preview immediate.
+
+---
+
+## Field Findings & Lessons Learned (`cloud.comfy.org`)
+
+| Tested Case | Observed Symptom | Root Cause | Applied Fix |
+| :--- | :--- | :--- | :--- |
+| **Minimax H3 T2I** | Subgraphs produced empty/incomplete graph; `aspect_ratio` didn't show rectangles | `ui_to_api` didn't flatten `definitions.subgraphs`; `aspect_ratio` depended on `key === "image_size"` | Recursive Subgraph flattening + automatic/explicit `widget: "aspect_ratio"` and `searchable_select` |
+| **Qwen 2.1 T2I (Auth)** | Import worked, but `/execute` returned `401 Unauthorized` | v1 accepts `X-API-Key`, but v2 `/api/v2/jobs` requires `Authorization: Bearer <key>` | `auth_headers()` sends both `X-API-Key` and `Authorization: Bearer` |
+| **Qwen 2.1 T2I (Payload)** | `422 invalid_workflow: 'prompt' field must be an object` | `openapi-v2.yaml` requires `{"workflow": ...}` on `POST /api/v2/jobs` (not `{"prompt": ...}`) | `submit_job` updated to `json={"workflow": prompt_graph}` |
+| **Qwen 2.1 T2I (`TextGenerateV2`)** | `422 mtp: 20 is not a valid value` | `sampling_mode` is `COMFY_DYNAMICCOMBO_V3` with 7 sub-widgets in `widgets_values` | Recursive `COMFY_DYNAMICCOMBO_V3` consumption with `.` prefix |
+| **Qwen 2.1 T2I (Ignored Prompt)** | Generated image ignored typed prompt | `459:474 (ComfySwitchNode)` with `switch=false` read `on_false`, lost in Subgraph conversion | Synthesize `PrimitiveStringMultiline` wired to `459:471.prompt` and `459:474.on_false` |
+| **SeedVR2 7B Upscale** | `422 invalid_body: content_type is required and must be sent before the file field` | `POST /api/v2/assets` streams multipart and requires `content_type` + `file_path` **before** `file`, plus `core/ASSET` ref | Reordered `upload_asset` fields + `_build_comfy_asset_ref` emitting `core/ASSET` |
+| **Qwen 2.1 Edit (Empty `images_2`)** | Submitting 1 image caused model to use Comfy.org's default 2nd-image shirt | Unfilled `LoadImage` (`475`) kept template's default asset in submitted graph | `unfed_media_nodes` + `_prune_nodes` remove empty loader and disconnect its inputs per job |
+| **Qwen 2.1 Edit (`custom_size`)** | Subgraph `custom_size` toggle wasn't imported by Studio | `custom_size` became `ComfySwitchNode.switch`, outside `_RECOMMENDED_WIDGET_NAMES` and missing label | `_ui_to_api_with_promoted` propagates labels and marks promoted/`ComfySwitchNode` widgets `recommended` |
+| **Qwen 2.1 Edit 2 (10 images + orphan `502`)** | Single `images` field (`max: 10`) only bound `470:image`, sent templates in others, failed on orphan `502` | Schema v2 only accepted 1 `target` and `executor.py` didn't prune excess `targets` or orphan `LoadImage` | Ordered `targets` in schema v2, semantic auto-grouping in `workflow_inspector.py`, and pruning of `targets[len(vals):]` + orphan `LoadImage` in `executor.py` |

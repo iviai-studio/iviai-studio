@@ -109,6 +109,10 @@ The active jobs bar shows per-job phases (`queued`, `generating`, `downloading` 
 - `FORGEHUB_CHAT_LLM_URL` / `FORGEHUB_CHAT_LLM_MODEL` / `FORGEHUB_CHAT_LLM_KEY` — optional prompt assist (OpenAI-compatible)
 - `FORGEHUB_CHAT_BASE_URL` — optional QwenVL-Mod `/qwenvl/chat` endpoint
 - `FORGEHUB_FRONTEND_DIR` — frontend dist served from `/`
+- `COMFY_CLOUD_API_KEY` — API key for Comfy Cloud (`cloud.comfy.org` v1 & v2)
+- `COMFY_CLOUD_BASE_URL` — Comfy Cloud base URL (default `https://cloud.comfy.org`)
+- `COMFY_CLOUD_SEND_PARTNER_KEY` — global opt-in (`true`/`false`, default `false`) to send `extra_data.api_key_comfy_org` for Partner Nodes
+- `COMFY_CLOUD_REMOTE_CLEANUP` — remote asset cleanup policy (`off` | `outputs` | `all`, default `off`)
 
 See `.env.example` for the full set.
 
@@ -167,3 +171,11 @@ A meta can point at any [RunPod Public Endpoint](https://docs.runpod.io/public-e
 - The job output is normalized from the endpoint's shape (`output.result`, `output.image_url`, `output.audio_url` — URL or base64) and `output.cost` is shown as the real job price.
 - Bundled PE workflows: **Nano Banana 2 Edit**, **Z-Image Turbo**, **Flux Schnell**, **Flux Dev**, **Seedream 4.0** (image), **Chatterbox Turbo**, **Minimax Speech 02 HD** (audio).
 - Chat/prompt-assist can also run on RunPod LLMs — Settings → Prompt Assist → *RunPod · Qwen3 32B* or *RunPod · Moonshot Kimi* reuses your RunPod API key automatically.
+
+## 📚 Documentation
+
+- [Technical Architecture](docs/ARCHITECTURE.md) — system overview, module map, HTTP routes, `.meta.json` v2 schema, Comfy Cloud & RunPod contracts, architectural invariants, and verification commands *(primary handoff doc)*.
+- [Development Backlog](docs/BACKLOG.md) — self-contained open items (`P1`–`P3`), pending verifications, and recent deliverables *(primary handoff doc)*.
+- [Business & Domain](docs/BUSINESS.md) — product overview, core business rules (`BR-001`–`BR-009`), user flows, and domain glossary.
+- [Decision Log](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-012`) and field findings from `cloud.comfy.org`.
+- [Changelog](CHANGELOG.md) — release history and unreleased `feat/workflow-studio` changes.

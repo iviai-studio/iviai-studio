@@ -1,0 +1,121 @@
+# Development Backlog
+
+Self-contained pending items, technical debt, and next steps so any future prompt can resume work without prior chat history.
+
+## Open Items
+
+### [P1] Manual Verification of Recent Studio v2 Features
+- **Type:** Improvement
+- **Status:** Open
+- **Context:** Two recently implemented `feat/workflow-studio` features were marked for manual E2E verification in `Workflow-Studio-Tests.md`:
+  1. Multi-target dynamic images (`targets`, e.g., `max: 10` on `Qwen 2.1 Edit 2`) — single `images` parameter binding and partial-slot submission on Comfy Cloud and RunPod `media_only`.
+  2. Studio Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`) and `localStorage` crash/refresh recovery banner (`forgehub.studioRecovery.<id>`).
+- **Acceptance Criteria:**
+  - [ ] Verify submitting 1, N, and `max` images through a single multi-target `images` parameter on Comfy Cloud without leaking template defaults.
+  - [ ] Verify Undo/Redo across parameter edits/reorders and confirm the recovery banner restores/clears drafts properly after a forced refresh.
+
+### [P1] Output Viewer Stale Thumbnail Cache After Delete & Regenerate
+- **Type:** Bug
+- **Status:** Open
+- **Context:** Reported during Workflow Studio testing: after physically deleting a media file (image/video) in the Output viewer and generating a new output, the Output viewer displays the deleted image's thumbnail until a hard browser refresh (`Ctrl+F5`). Likely caused by filename reuse combined with browser caching without cache-busting query params.
+- **Acceptance Criteria:**
+  - [ ] Identify where output URLs/thumbnails are served and cached (`forgehub_backend/files.py` / `forgehub-app/src/components/OutputThumb.tsx` or gallery).
+  - [ ] Ensure deleted-then-regenerated outputs immediately display the new thumbnail without requiring `Ctrl+F5`.
+
+### [P1] RunPod Live Preview & Mid-Flight Download (`MiniMaxH3 I2VA` / `T2I` + Provider-Agnostic Base)
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Allow users to view and download intermediate video/image previews for `MiniMaxH3-Turbo-I2VA.json` and `MiniMaxH3-Image-Txt2Img.json` **while the RunPod job is still running** (Serverless or Pod), enabling early cancellation of unwanted generations.
+  - **Architecture:** Do **not** spawn a 2nd concurrent job (RunPod Serverless `/run` will not route to the busy worker and would cause GPU contention/OOM). Instead, the running job captures intermediate previews via `ModelPreviewOverrideKJ` (`ComfyUI-KJNodes`, already in `runpod-minimax-h3/Dockerfile`) + `taeh3.safetensors` (`models/vae_approx/`, ~22.7 MB from `madebyollin/taehv`) over local ComfyUI WebSocket (`kj_preview_override`), encoding MP4/WebP or JPEG asynchronously (~0.1s/step) and publishing via `runpod.serverless.progress_update` / `_pod_progress_fn`.
+  - **Provider-Agnostic Base:** `JobLivePreview`, `data/storage/previews/{job_id}/`, `GET /jobs/{job_id}/preview`, `ActiveJobsBar.tsx`, and `LivePreviewModal.tsx` must be provider-agnostic so Comfy Cloud SSE (`/api/v2/jobs/{id}/events`) can reuse them.
+  - **Multi-Repo Scope:**
+    1. `runpod-minimax-h3`: `models-manifest.txt` (`vae_approx/taeh3.safetensors`), `handler.py` (`--preview-method taesd` fallback, `_configure_live_preview(prompt, inputs)` for both `_patch` and `_patch_media_only`, `aiohttp` WS in `_queue_and_wait()`, `_ProgressReporter` with keep-latest queue of size 1, monotonic `seq`, ~1s throttle, mandatory drain before final return, hybrid transport `<= 512 KB` inline `preview.b64` / `> 512 KB` S3 or Pod `/files/{job_id}/...`), `pod_server.py` (`_pod_progress_fn` + `POD_FILES_DIR` cleanup), Docker rebuild.
+    2. `ForgeHub/workflows/`: insert `ModelPreviewOverrideKJ` in `MiniMaxH3-Turbo-I2VA.json` (between `105:193` and `105:16`, keeping `105:9` wired to `105:193`) and `MiniMaxH3-Image-Txt2Img.json` (between `23:30` and `23:7`); add `supports_live_preview: true`, `live_preview`, and `preview_audio` to their `.meta.json`.
+    3. `forgehub_backend/`: `models.py` (`JobLivePreview`, `WorkflowMeta.supports_live_preview`), `executor.py` (ingest `output._type == "live_preview"` on `IN_PROGRESS` when `seq > last_seq`, atomic write to `storage/previews/{job_id}/latest.{ext}`, ~2s adaptive polling, cleanup), `main.py` & `files.py` (`GET /jobs/{job_id}/preview?download=1` with `Cache-Control: no-store`, include `storage/previews` in storage cleanup).
+    4. `forgehub-app/`: `api.ts`, `ActiveJobsBar.tsx`, `LivePreviewModal.tsx` (double-buffered `<video>`/`<img>`, early `job.texts`, Download & Cancel actions), `App.tsx`, `i18n.ts` (4 locales).
+- **Acceptance Criteria:**
+  - [ ] **Phase A (`runpod-minimax-h3`):** Unit tests pass for WS (`kj_preview_override`, `executing`, `executed`, binary fallback), missing `taeh3` fallback, `live_preview=false` bypass, `_patch_media_only` + preview, and `pod_server.py` `/status/{id}`.
+  - [ ] **Phase B (`ForgeHub/workflows/`):** `validate_workflow_meta` passes with 0 errors/warnings; Pod/Serverless execution validated (including v2 Studio clones).
+  - [ ] **Phase C (`forgehub_backend/`):** `pytest` covers `live_preview` ingestion, `GET /jobs/{id}/preview?download=1`, job completion/cancellation cleanup, and storage cleanup.
+  - [ ] **Phase D (`forgehub-app/`):** `npm.cmd run build` (`tsc --noEmit`) clean + live E2E RunPod test (T2I & I2VA) with mid-flight preview, download, and early cancellation.
+
+### [P2] Visual Diff on Comfy.org Workflow Sync
+- **Type:** Feature
+- **Status:** Open
+- **Context:** `POST /comfy-cloud/workflows/{workflow_id}/sync` returns preserved parameters, updated options, orphaned parameters, and newly recommended widgets, but the Studio UI lacks a side-by-side visual diff.
+- **Acceptance Criteria:**
+  - [ ] Display preserved, updated, orphaned, and newly recommended parameters side-by-side in Studio with one-click checkboxes to add new parameters.
+
+### [P2] Real-Time Progress via Comfy Cloud SSE (`/api/v2/jobs/{id}/events`)
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Comfy Cloud monitoring currently polls `GET /api/v2/jobs/{id}` without consuming the SSE stream `GET /api/v2/jobs/{id}/events` for per-node/step progress.
+- **Acceptance Criteria:**
+  - [ ] Consume `/api/v2/jobs/{id}/events` and surface step/node progress using the provider-agnostic `JobLivePreview` contract and UI.
+
+### [P2] Multi-Output Extraction & Studio Output Mapping
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Users may want to recover and display multiple heterogeneous outputs (audio, video, image, and text) from a single workflow rather than a single output type.
+- **Acceptance Criteria:**
+  - [ ] Audit how multiple outputs are currently collected in `executor.py` and rendered in the gallery/lightbox.
+  - [ ] Design and implement configurable output mapping in Workflow Studio `.meta.json` if needed.
+
+### [P2] Random Seed Convention UX (`0` vs `-1` / Negative Integer Input)
+- **Type:** Improvement
+- **Status:** Open
+- **Context:** Currently `-1` means random seed, which can conflict with numeric UI inputs or user expectations if negative integers are restricted.
+- **Acceptance Criteria:**
+  - [ ] Evaluate switching the random seed sentinel from `-1` to `0` or ensuring integer inputs in `RecipeForm.tsx` / `WorkflowStudioView.tsx` cleanly support negative values.
+
+### [P3] ComfyUI V3 Dynamic Slot / Autogrow Controls (`COMFY_DYNAMICSLOT_V3` / `COMFY_AUTOGROW_V3`)
+- **Type:** Improvement
+- **Status:** Open
+- **Context:** Variable-length list inputs on ComfyUI V3 autogrow nodes do not yet have dedicated visual controls in `.meta.json` / `RecipeForm.tsx`.
+- **Acceptance Criteria:**
+  - [ ] Support inspecting and rendering variable-length `COMFY_DYNAMICSLOT_V3` / `COMFY_AUTOGROW_V3` inputs in Studio and `RecipeForm`.
+
+### [P3] Export / Import Shareable Workflow Bundle (`.zip`)
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Allow sharing custom workflows cleanly across ForgeHub installations.
+- **Acceptance Criteria:**
+  - [ ] Export `<workflow>.json` + `<workflow>.meta.json` + referenced wildcards into a `.zip` bundle and support importing it in Studio.
+
+### [P3] Starter Templates in Workflow Studio
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Speed up creating new workflows from scratch in Workflow Studio.
+- **Acceptance Criteria:**
+  - [ ] Add a *"New from template"* action (T2I, I2I, T2V) pre-populated with standard sections and keys.
+
+### [P3] Extract Workflow Notes (`Note` / `MarkdownNote`)
+- **Type:** Feature
+- **Status:** Open
+- **Context:** `Note` and `MarkdownNote` UI nodes are currently skipped in `_SKIP_UI_NODE_TYPES` during UI-to-API conversion (`workflow_inspector.py`).
+- **Acceptance Criteria:**
+  - [ ] Extract `widgets_values[0]` from `Note` / `MarkdownNote` nodes during inspection, store them in `.meta.json` (e.g., `notes`), and display them in the job submission UI.
+
+### [P3] Vertical Right-Panel Mode Switcher Navigation
+- **Type:** Improvement
+- **Status:** Open
+- **Context:** Move the mode switcher options (`Workflow`, `Output`, `Video Editor`, `Workflow Studio`) to a vertical bar on the right panel.
+- **Acceptance Criteria:**
+  - [ ] Relocate `ModeSwitcher` to a vertical right-hand bar without breaking `studioModeGuardRef` or `Ctrl+1..3` shortcuts.
+
+### [P3] RunPod Network Volume Provisioning & Self-Configuring Image Helper
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Provide a ForgeHub UI/script generator to prepare a shared RunPod Network Volume (models, custom nodes, config) so a single unified RunPod image can auto-configure itself from that manifest.
+- **Acceptance Criteria:**
+  - [ ] Design storage location and UI flow for generating Network Volume provisioning scripts/configs from ForgeHub.
+
+---
+
+## Completed (Recent)
+
+- **Workflow Studio & Comfy Cloud (`cloud.comfy.org`) Integration:** Comfy Cloud v1/v2 client, `ui_to_api` with nested Subgraphs/`Reroute`/`COMFY_DYNAMICCOMBO_V3`/selective `Primitive*`, full 3-pane Studio UI, validation engine + auto-fix, `Seed (-1 = random)`, `Prompt Assist`, and authenticated output downloads.
+- **Schema v2 (`key` / `role` / `target` / `widget`) & RunPod `patch_mode: "media_only"`:** Semantic roles (`param_roles.py` / `paramRoles.ts`), read-only `target` in Studio, automatic v1→v2 migration, and `media_only` execution on `runpod-minimax-h3`.
+- **Partner Nodes (`extra_data.api_key_comfy_org`) & Target-Directed Media Patching:** Two-level opt-in, in-memory-only key injection, `api_node` validator hint, `media_slots`/`media_bindings` routing (including audio & subgraph IDs).
+- **Ordered Multi-Target Dynamic Images (`targets`), Empty/Orphan `LoadImage` Pruning & Remote Cleanup:** Single-field `1..N` image binding, per-job `_prune_nodes()`, and best-effort `DELETE /api/v2/assets/{id}` after confirmed local write.
+- **Studio UX & Editing Safety:** 3-pane synchronized selection/auto-scroll, `useLayoutEffect` card anchoring, DnD insertion indicators, snapshot `isDirty`, `Revert`, 3-option leave guard, 30-step Undo/Redo, and `localStorage` crash recovery.
