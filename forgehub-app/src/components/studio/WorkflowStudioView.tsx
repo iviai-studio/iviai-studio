@@ -15,6 +15,7 @@ import {
   Info,
   Play,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   ShieldCheck,
@@ -54,6 +55,7 @@ interface Props {
   onClearInitialWorkflow?: () => void;
   onWorkflowsChanged: (selectId?: string, openInWorkflowsMode?: boolean) => Promise<void> | void;
   onOpenComfyCloudSettings: () => void;
+  registerModeGuard?: (fn: ((next: AppMode) => boolean) | null) => void;
 }
 
 const PARAM_TYPES = ["text", "int", "float", "bool", "select", "images", "video", "audio"];
@@ -117,6 +119,7 @@ export default function WorkflowStudioView({
   onClearInitialWorkflow,
   onWorkflowsChanged,
   onOpenComfyCloudSettings,
+  registerModeGuard,
 }: Props) {
   const t = useT();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -182,6 +185,16 @@ export default function WorkflowStudioView({
   // Validation & 3-pane synchronized selection state
   const [validationResult, setValidationResult] = useState<WorkflowValidationResult | null>(null);
   const [pendingSaveOpenAfter, setPendingSaveOpenAfter] = useState<boolean | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<{
+    metaJson: string;
+    apiGraphJson: string;
+    meta: Workflow;
+    apiGraph: Record<string, unknown>;
+    nodes: InspectedNode[];
+  } | null>(null);
+  const [confirmRevertOpen, setConfirmRevertOpen] = useState(false);
+  const [unsavedLeaveOpen, setUnsavedLeaveOpen] = useState(false);
+  const pendingLeaveActionRef = useRef<(() => void | Promise<void>) | null>(null);
   const [selection, setSelection] = useState<{
     source: "node" | "param" | "preview" | "validation";
     paramKey: string | null;
@@ -475,6 +488,103 @@ export default function WorkflowStudioView({
     setPreviewImages({});
   };
 
+  const captureSnapshot = (
+    meta: Workflow,
+    graph: Record<string, unknown>,
+    inspectedNodes: InspectedNode[],
+  ) => {
+    const metaCopy = JSON.parse(JSON.stringify(meta)) as Workflow;
+    const graphCopy = JSON.parse(JSON.stringify(graph)) as Record<string, unknown>;
+    const nodesCopy = JSON.parse(JSON.stringify(inspectedNodes)) as InspectedNode[];
+    setSavedSnapshot({
+      metaJson: JSON.stringify(metaCopy),
+      apiGraphJson: JSON.stringify(graphCopy),
+      meta: metaCopy,
+      apiGraph: graphCopy,
+      nodes: nodesCopy,
+    });
+  };
+
+  const isDirty = useMemo(() => {
+    if (!draftMeta || !apiGraph) return false;
+    if (!savedSnapshot) return true;
+    if (JSON.stringify(apiGraph) !== savedSnapshot.apiGraphJson) return true;
+    if (editorMode === "json") {
+      try {
+        return JSON.stringify(JSON.parse(jsonText)) !== savedSnapshot.metaJson;
+      } catch {
+        return true;
+      }
+    }
+    return JSON.stringify(draftMeta) !== savedSnapshot.metaJson;
+  }, [draftMeta, apiGraph, savedSnapshot, editorMode, jsonText]);
+
+  const canRevert = Boolean(draftMeta && apiGraph && savedSnapshot && isDirty);
+  const hasUnsavedChanges = Boolean(draftMeta && apiGraph && (isDirty || isNewWorkflow));
+  const hasUnsavedChangesRef = useRef(false);
+  hasUnsavedChangesRef.current = hasUnsavedChanges;
+
+  const handleRevert = () => {
+    if (!savedSnapshot) return;
+    const restoredMeta = JSON.parse(savedSnapshot.metaJson) as Workflow;
+    const restoredGraph = JSON.parse(savedSnapshot.apiGraphJson) as Record<string, unknown>;
+    const restoredNodes = JSON.parse(JSON.stringify(savedSnapshot.nodes)) as InspectedNode[];
+    setDraftMeta(restoredMeta);
+    setApiGraph(restoredGraph);
+    setNodes(restoredNodes);
+    resetParamUidsFor(restoredMeta.parameters);
+    setJsonText(JSON.stringify(restoredMeta, null, 2));
+    setJsonError("");
+    setWarnings([]);
+    setOrphanedParams([]);
+    setValidationResult(null);
+    setPendingSaveOpenAfter(null);
+    seedPreviewFromMeta(restoredMeta);
+    setConfirmRevertOpen(false);
+    setStatusMsg("Reverted unsaved changes.");
+  };
+
+  const guardUnsavedChanges = (nextAction: () => void | Promise<void>) => {
+    if (!hasUnsavedChangesRef.current) {
+      void nextAction();
+      return;
+    }
+    pendingLeaveActionRef.current = nextAction;
+    setUnsavedLeaveOpen(true);
+  };
+
+  useEffect(() => {
+    if (!registerModeGuard) return;
+    registerModeGuard((nextMode: AppMode) => {
+      if (!hasUnsavedChangesRef.current) return true;
+      guardUnsavedChanges(() => onModeChange(nextMode));
+      return false;
+    });
+    return () => registerModeGuard(null);
+  }, [registerModeGuard, onModeChange]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+        if (!draftMeta || !apiGraph || busy) return;
+        e.preventDefault();
+        void handleSave(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   const loadExistingInStudio = async (workflowId: string) => {
     setBusy(true);
     setErrorMsg("");
@@ -494,6 +604,7 @@ export default function WorkflowStudioView({
       setJsonError("");
       setEditorMode("visual");
       seedPreviewFromMeta(meta);
+      captureSnapshot(meta, res.api_graph, res.nodes);
     } catch (e) {
       setErrorMsg(String(e));
     } finally {
@@ -548,6 +659,7 @@ export default function WorkflowStudioView({
       setJsonError("");
       setEditorMode("visual");
       seedPreviewFromMeta(res.draft_meta);
+      captureSnapshot(res.draft_meta, res.api_graph, res.nodes);
       setStatusMsg(`Downloaded ${path}`);
     } catch (e) {
       setErrorMsg(String(e));
@@ -599,6 +711,7 @@ export default function WorkflowStudioView({
       setJsonError("");
       setEditorMode("visual");
       seedPreviewFromMeta(res.draft_meta);
+      captureSnapshot(res.draft_meta, res.api_graph, res.nodes);
       setStatusMsg(`Loaded ${file.name}`);
     } catch (e) {
       setErrorMsg(String(e));
@@ -755,8 +868,8 @@ export default function WorkflowStudioView({
     }
   };
 
-  const handleSave = async (openAfter = false, skipValidation = false) => {
-    if (!draftMeta || !apiGraph) return;
+  const handleSave = async (openAfter = false, skipValidation = false): Promise<boolean> => {
+    if (!draftMeta || !apiGraph) return false;
     let metaToSave = draftMeta;
     if (editorMode === "json") {
       try {
@@ -765,7 +878,7 @@ export default function WorkflowStudioView({
         setJsonError("");
       } catch (e) {
         setJsonError(String(e));
-        return;
+        return false;
       }
     }
 
@@ -778,7 +891,7 @@ export default function WorkflowStudioView({
         if (res && (res.has_errors || res.has_warnings)) {
           setPendingSaveOpenAfter(openAfter);
           setBusy(false);
-          return;
+          return false;
         }
       }
       setPendingSaveOpenAfter(null);
@@ -799,13 +912,16 @@ export default function WorkflowStudioView({
       setIsNewWorkflow(false);
       setDraftMeta(saved);
       setJsonText(JSON.stringify(saved, null, 2));
+      captureSnapshot(saved, apiGraph, nodes);
       setStatusMsg(`Saved '${saved.name}'`);
       await onWorkflowsChanged(saved.id, openAfter);
       if (sourceTab === "comfy") {
         void fetchRemoteList();
       }
+      return true;
     } catch (e) {
       setErrorMsg(String(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -822,6 +938,7 @@ export default function WorkflowStudioView({
         setDraftMeta(null);
         setApiGraph(null);
         setNodes([]);
+        setSavedSnapshot(null);
         setValidationResult(null);
         setPendingSaveOpenAfter(null);
       }
@@ -1356,7 +1473,9 @@ export default function WorkflowStudioView({
         <div className="border-b border-border px-4 py-4">
           <ModeSwitcher
             mode={mode}
-            onChange={onModeChange}
+            onChange={(next) => {
+              if (next !== mode) guardUnsavedChanges(() => onModeChange(next));
+            }}
             favoritesCount={favoritesCount}
             editorCount={editorCount}
           />
@@ -1429,7 +1548,9 @@ export default function WorkflowStudioView({
                 >
                   <button
                     type="button"
-                    onClick={() => void loadExistingInStudio(w.id)}
+                    onClick={() => {
+                      if (w.id !== editingId) guardUnsavedChanges(() => loadExistingInStudio(w.id));
+                    }}
                     className="min-w-0 flex-1 text-left"
                   >
                     <div className="flex items-center gap-1.5">
@@ -1475,7 +1596,7 @@ export default function WorkflowStudioView({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleCloneRunpod(w.id)}
+                    onClick={() => guardUnsavedChanges(() => handleCloneRunpod(w.id))}
                     className="flex shrink-0 items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 py-1 text-[10.5px] font-semibold text-accent-hover hover:bg-accent/20 disabled:opacity-50"
                   >
                     <Copy size={11} /> Clone
@@ -1528,7 +1649,7 @@ export default function WorkflowStudioView({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void handleDownloadRemote(rw.path)}
+                      onClick={() => guardUnsavedChanges(() => handleDownloadRemote(rw.path))}
                       className="flex flex-1 items-center justify-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 py-1 text-[10.5px] font-semibold text-accent-hover hover:bg-accent/20 disabled:opacity-50"
                     >
                       <Download size={11} /> {t.studioDownloadAndEdit}
@@ -1537,7 +1658,11 @@ export default function WorkflowStudioView({
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void loadExistingInStudio(rw.local_workflow_id!)}
+                        onClick={() => {
+                          if (rw.local_workflow_id && rw.local_workflow_id !== editingId) {
+                            guardUnsavedChanges(() => loadExistingInStudio(rw.local_workflow_id!));
+                          }
+                        }}
                         className="rounded-md border border-border bg-bg-elev px-2 py-1 text-[10.5px] text-muted hover:text-text"
                       >
                         Edit
@@ -1577,7 +1702,7 @@ export default function WorkflowStudioView({
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) void handleImportJsonFile(f);
+                  if (f) guardUnsavedChanges(() => handleImportJsonFile(f));
                   e.target.value = "";
                 }}
               />
@@ -1591,7 +1716,7 @@ export default function WorkflowStudioView({
                   e.preventDefault();
                   setImportDrag(false);
                   const f = e.dataTransfer.files?.[0];
-                  if (f) void handleImportJsonFile(f);
+                  if (f) guardUnsavedChanges(() => handleImportJsonFile(f));
                 }}
                 onClick={() => fileInputRef.current?.click()}
                 className={clsx(
@@ -1623,6 +1748,11 @@ export default function WorkflowStudioView({
                 {draftMeta.provider === "comfy_cloud" ? "Comfy Cloud" : "RunPod Custom"}
               </Badge>
             )}
+            {draftMeta && hasUnsavedChanges && (
+              <span className="rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                ● {t.studioUnsavedBadge}
+              </span>
+            )}
           </div>
 
           {draftMeta && (
@@ -1651,12 +1781,21 @@ export default function WorkflowStudioView({
               </div>
 
               {!isNewWorkflow && draftMeta.remote_source_path && (
-                <Button variant="ghost" disabled={busy} onClick={() => void handleSyncFromComfy()}>
+                <Button variant="ghost" disabled={busy} onClick={() => guardUnsavedChanges(() => handleSyncFromComfy())}>
                   <RefreshCw size={12} className="mr-1.5 inline" />
                   {t.studioSync}
                 </Button>
               )}
 
+              <Button
+                variant="ghost"
+                disabled={busy || !canRevert}
+                onClick={() => setConfirmRevertOpen(true)}
+                title={t.studioRevertDesc}
+              >
+                <RotateCcw size={12} className="mr-1.5 inline" />
+                {t.studioRevert}
+              </Button>
               <Button variant="ghost" disabled={busy} onClick={() => void runValidation()}>
                 <ShieldCheck size={12} className="mr-1.5 inline" />
                 {t.studioValidate}
@@ -2877,6 +3016,90 @@ export default function WorkflowStudioView({
           </div>
         )}
       </main>
+
+      {/* Revert Confirmation Modal */}
+      {confirmRevertOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => setConfirmRevertOpen(false)}
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-2xl border border-border-strong bg-panel p-5 shadow-[var(--shadow-pop)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-[14px] font-bold text-text">{t.studioRevertTitle}</div>
+            <p className="text-[12.5px] leading-relaxed text-muted">{t.studioRevertDesc}</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setConfirmRevertOpen(false)}>
+                {t.cancel}
+              </Button>
+              <Button variant="danger" onClick={handleRevert}>
+                {t.studioRevertConfirm}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unsaved Changes Leave Guard Modal (3 options) */}
+      {unsavedLeaveOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => {
+            setUnsavedLeaveOpen(false);
+            pendingLeaveActionRef.current = null;
+          }}
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-2xl border border-border-strong bg-panel p-5 shadow-[var(--shadow-pop)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-[14px] font-bold text-text">{t.studioUnsavedLeaveTitle}</div>
+            <p className="text-[12.5px] leading-relaxed text-muted">{t.studioUnsavedLeaveDesc}</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setUnsavedLeaveOpen(false);
+                  pendingLeaveActionRef.current = null;
+                }}
+              >
+                {t.studioKeepEditing}
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setUnsavedLeaveOpen(false);
+                  const action = pendingLeaveActionRef.current;
+                  pendingLeaveActionRef.current = null;
+                  hasUnsavedChangesRef.current = false;
+                  if (action) void action();
+                }}
+              >
+                {t.studioDiscardChanges}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={async () => {
+                  setUnsavedLeaveOpen(false);
+                  const ok = await handleSave(false);
+                  if (ok) {
+                    const action = pendingLeaveActionRef.current;
+                    pendingLeaveActionRef.current = null;
+                    hasUnsavedChangesRef.current = false;
+                    if (action) void action();
+                  } else {
+                    pendingLeaveActionRef.current = null;
+                  }
+                }}
+              >
+                {t.studioSaveAndContinue}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Custom Workflow Confirmation Modal */}
       {confirmDeleteId && deleteTargetWf && (

@@ -523,10 +523,22 @@ export default function App() {
   const [appMode, setAppModeState] = useState<AppMode>("workflows");
   const appModeRef = useRef<AppMode>("workflows");
   appModeRef.current = appMode;
-  const setAppMode = useCallback((next: AppMode) => {
+  const studioModeGuardRef = useRef<((next: AppMode) => boolean) | null>(null);
+  const forceSetAppMode = useCallback((next: AppMode) => {
     if (next === "outputs") setGalleryOpen(false);
     setAppModeState(next);
   }, []);
+  const setAppMode = useCallback((next: AppMode) => {
+    if (
+      appModeRef.current === "studio" &&
+      next !== "studio" &&
+      studioModeGuardRef.current &&
+      !studioModeGuardRef.current(next)
+    ) {
+      return;
+    }
+    forceSetAppMode(next);
+  }, [forceSetAppMode]);
   const [libraryFilters, setLibraryFilters] = useState<LibraryFilters>(DEFAULT_LIBRARY_FILTERS);
   const [libraryFacets, setLibraryFacets] = useState<LibraryFacetsResponse | null>(null);
   const [editorSources, setEditorSources] = useState<OutputFile[]>([]);
@@ -2106,7 +2118,10 @@ export default function App() {
       {appMode === "studio" ? (
         <WorkflowStudioView
           mode={appMode}
-          onModeChange={setAppMode}
+          onModeChange={forceSetAppMode}
+          registerModeGuard={(fn) => {
+            studioModeGuardRef.current = fn;
+          }}
           favoritesCount={libraryFacets?.favorites}
           editorCount={editorSources.length}
           client={client}

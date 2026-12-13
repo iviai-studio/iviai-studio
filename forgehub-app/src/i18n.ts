@@ -538,6 +538,16 @@ export interface Translations {
   studioConsolidateImages: string;
   studioUnusedNode: string;
   studioSlotLabel: string;
+  studioUnsavedBadge: string;
+  studioRevert: string;
+  studioRevertTitle: string;
+  studioRevertDesc: string;
+  studioRevertConfirm: string;
+  studioUnsavedLeaveTitle: string;
+  studioUnsavedLeaveDesc: string;
+  studioSaveAndContinue: string;
+  studioDiscardChanges: string;
+  studioKeepEditing: string;
   studioParentToggle: string;
   studioAdvancedParam: string;
   studioPrependPrompt: string;
@@ -1347,6 +1357,16 @@ export const translations: Record<Language, Translations> = {
     studioConsolidateImages: "Consolidate into 1 multi-image field",
     studioUnusedNode: "unused",
     studioSlotLabel: "Slot",
+    studioUnsavedBadge: "Unsaved",
+    studioRevert: "Revert",
+    studioRevertTitle: "Revert unsaved changes?",
+    studioRevertDesc: "All unsaved edits to this workflow will be discarded and restored to the last saved state.",
+    studioRevertConfirm: "Revert changes",
+    studioUnsavedLeaveTitle: "Unsaved changes",
+    studioUnsavedLeaveDesc: "You have unsaved changes in this workflow. What would you like to do?",
+    studioSaveAndContinue: "Save changes",
+    studioDiscardChanges: "Discard changes",
+    studioKeepEditing: "Keep editing",
     studioParentToggle: "Parent toggle (optional)",
     studioAdvancedParam: "Advanced (key / target / cast / splits)",
     studioPrependPrompt: "Prepend before main prompt",
@@ -2152,6 +2172,16 @@ export const translations: Record<Language, Translations> = {
     studioConsolidateImages: "Consolida in 1 campo multi-immagine",
     studioUnusedNode: "inutilizzato",
     studioSlotLabel: "Slot",
+    studioUnsavedBadge: "Non salvato",
+    studioRevert: "Ripristina",
+    studioRevertTitle: "Ripristinare le modifiche non salvate?",
+    studioRevertDesc: "Tutte le modifiche non salvate a questo workflow verranno scartate e ripristinate all'ultimo stato salvato.",
+    studioRevertConfirm: "Ripristina modifiche",
+    studioUnsavedLeaveTitle: "Modifiche non salvate",
+    studioUnsavedLeaveDesc: "Hai modifiche non salvate in questo workflow. Cosa vuoi fare?",
+    studioSaveAndContinue: "Salva modifiche",
+    studioDiscardChanges: "Scarta modifiche",
+    studioKeepEditing: "Continua a modificare",
     studioParentToggle: "Toggle padre (opzionale)",
     studioAdvancedParam: "Avanzate (key / target / cast / splits)",
     studioPrependPrompt: "Anteponi al prompt principale",
@@ -2957,6 +2987,16 @@ export const translations: Record<Language, Translations> = {
     studioConsolidateImages: "Consolidar en 1 campo multi-imagen",
     studioUnusedNode: "sin uso",
     studioSlotLabel: "Ranura",
+    studioUnsavedBadge: "Sin guardar",
+    studioRevert: "Revertir",
+    studioRevertTitle: "¿Revertir los cambios sin guardar?",
+    studioRevertDesc: "Se descartarán todos los cambios sin guardar de este workflow y se restaurará el último estado guardado.",
+    studioRevertConfirm: "Revertir cambios",
+    studioUnsavedLeaveTitle: "Cambios sin guardar",
+    studioUnsavedLeaveDesc: "Tienes cambios sin guardar en este workflow. ¿Qué te gustaría hacer?",
+    studioSaveAndContinue: "Guardar cambios",
+    studioDiscardChanges: "Descartar cambios",
+    studioKeepEditing: "Seguir editando",
     studioParentToggle: "Toggle padre (opcional)",
     studioAdvancedParam: "Avanzado (key / target / cast / splits)",
     studioPrependPrompt: "Anteponer al prompt principal",
@@ -3762,6 +3802,16 @@ export const translations: Record<Language, Translations> = {
     studioConsolidateImages: "Consolidar em 1 campo multi-imagem",
     studioUnusedNode: "sem uso",
     studioSlotLabel: "Slot",
+    studioUnsavedBadge: "Não salvo",
+    studioRevert: "Reverter",
+    studioRevertTitle: "Reverter alterações não salvas?",
+    studioRevertDesc: "Todas as edições não salvas neste workflow serão descartadas e restauradas para o último estado salvo.",
+    studioRevertConfirm: "Reverter alterações",
+    studioUnsavedLeaveTitle: "Alterações não salvas",
+    studioUnsavedLeaveDesc: "Você possui alterações não salvas neste workflow. O que deseja fazer?",
+    studioSaveAndContinue: "Salvar alterações",
+    studioDiscardChanges: "Descartar alterações",
+    studioKeepEditing: "Continuar editando",
     studioParentToggle: "Toggle pai (opcional)",
     studioAdvancedParam: "Avançado (key / target / cast / splits)",
     studioPrependPrompt: "Inserir antes do prompt principal",
