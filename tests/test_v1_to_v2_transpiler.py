@@ -55,6 +55,7 @@ def test_transpile_all_official_comfy_workflows(name, graph, raw_meta):
 
     validation = validate_workflow_meta(graph, meta_obj)
     assert validation["has_errors"] is False, validation["issues"]
+    assert validation["has_warnings"] is False, validation["issues"]
 
     primary = first_with_role(
         v2_meta["parameters"],

@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from forgehub_backend.models import WorkflowMeta
 from forgehub_backend.param_roles import (
+    BYPASS_TARGET_PREFIX,
     ROLE_BYPASS_TOGGLE,
     ROLE_ENHANCER_TOGGLE,
     ROLE_PRIMARY_PROMPT,
@@ -1631,6 +1632,17 @@ def validate_workflow_meta(
                     "severity": "warning",
                     "code": "missing_primary_prompt",
                     "message": f"Parameter '{key}' targets 'prompt', but no parameter has key 'prompt' to receive it.",
+                    "param_index": idx,
+                    "param_key": key,
+                    "fixable": False,
+                    "fix": None,
+                })
+        elif target.startswith(BYPASS_TARGET_PREFIX):
+            if not target[len(BYPASS_TARGET_PREFIX):].strip():
+                issues.append({
+                    "severity": "error",
+                    "code": "invalid_bypass_target",
+                    "message": f"Parameter '{key}' has empty bypass group target '{target}'.",
                     "param_index": idx,
                     "param_key": key,
                     "fixable": False,
