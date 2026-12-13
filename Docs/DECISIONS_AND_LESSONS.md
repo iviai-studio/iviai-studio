@@ -47,6 +47,14 @@ Este documento registra as decisões de design tomadas na construção do **Work
 - **Decisão:** Expor política `off` / `outputs` / `all` globalmente (`Settings.comfy_cloud_remote_cleanup`) e por workflow (`WorkflowMeta.remote_media_cleanup`), persistindo `_remote_cleanup` e `_remote_input_asset_ids` no `JobStore` (SQLite). Executar `DELETE /api/v2/assets/{id}` em modo *best-effort* somente após confirmação de gravação local (`size > 0`), limpando `remote_url` e marcando `remote_deleted = True`.
 - **Motivo:** Permite economizar armazenamento e aumentar privacidade no `cloud.comfy.org` sem risco de perda de dados caso o download falhe ou o ForgeHub seja reiniciado durante a execução.
 
+### ADR-11 — Multi-target ordenado (`targets`) para imagens dinâmicas e poda de `LoadImage` órfãos
+- **Decisão:** Estender `WorkflowParameter` no schema `v2` com `targets: list[str]` (lista ordenada de `"node:<id>:<widget>"`), agrupando automaticamente `LoadImage` conectados que compartilham consumidor em `inspect_workflow` (ordenados por sufixo numérico da entrada consumida) e podando tanto slots não preenchidos (`targets[len(vals):]`) quanto nós `LoadImage` órfãos (`_connected_node_ids`) no `executor.py`.
+- **Motivo:** Permite enviar de `1` a `N` imagens a partir de um único campo dinâmico no formulário sem poluir a UI, evita que nós `LoadImage` desconectados (ex.: nó `502`) roubem uploads ou quebrem validação de assets no Comfy Cloud, e mantém compatibilidade com `media_targets` do RunPod `media_only`.
+
+### ADR-12 — UX e segurança de edição no Workflow Studio
+- **Decisão:** Implementar seleção sincronizada + auto-scroll isolado nos 3 painéis, ancoragem de viewport via `useLayoutEffect` nas setas ↑/↓, linha de inserção antes/depois no Drag & Drop, detecção de alterações por snapshot (`savedSnapshot`), botão `Reverter` com confirmação, guarda unificada de saída (`guardUnsavedChanges` + `studioModeGuardRef` em `App.tsx` + `beforeunload`), pilha Undo/Redo em memória (30 estados, `draftMetaRef`) e rascunho de recuperação local em `localStorage`.
+- **Motivo:** Elimina perda acidental de edições ao trocar de aba/workflow ou usar atalhos globais, permite experimentar mudanças sem risco e torna a navegação entre grafo, parâmetros e preview imediata.
+
 ---
 
 ## Lições Aprendidas em Testes Reais (`cloud.comfy.org`)
@@ -61,3 +69,4 @@ Este documento registra as decisões de design tomadas na construção do **Work
 | **SeedVR2 7B Upscale** | `422 invalid_body: content_type is required and must be sent before the file field` | `POST /api/v2/assets` faz streaming e exige `content_type` e `file_path` **antes** de `file`, além de referência `core/ASSET` no grafo | `upload_asset` reordenado + `_build_comfy_asset_ref` gerando `core/ASSET` |
 | **Qwen 2.1 Edit (`images_2` vazio)** | Enviar apenas 1 imagem fazia o modelo usar a camisa padrão da 2ª imagem do Comfy.org | `LoadImage` (`475`) não preenchido mantinha o valor padrão do template no grafo submetido | `unfed_media_nodes` + `_prune_nodes` removem o loader vazio e desconectam suas entradas no job |
 | **Qwen 2.1 Edit (`custom_size`)** | Toggle `custom_size` do Subgraph não era importado pelo Workflow Studio | `custom_size` vira `ComfySwitchNode.switch`, fora de `_RECOMMENDED_WIDGET_NAMES` e sem rótulo do Subgraph | `_ui_to_api_with_promoted` propaga rótulos e marca widgets promovidos / `ComfySwitchNode` como `recommended` |
+| **Qwen 2.1 Edit 2 (10 imagens + nó órfão `502`)** | Campo único `images` (`max: 10`) só vinculava `470:image`, enviava templates nos demais e falhava com nó `502` desconectado | Schema `v2` só aceitava 1 `target` e `executor.py` não podava `targets` excedentes nem `LoadImage` órfãos | `targets` ordenado no schema `v2`, auto-agrupamento semântico em `workflow_inspector.py`, e poda de `targets[len(vals):]` + `LoadImage` órfãos em `executor.py` |

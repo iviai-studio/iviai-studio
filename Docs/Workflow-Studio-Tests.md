@@ -19,12 +19,8 @@
 - (OK) O uso das setas para movimentar os parâmetros do painel central deve garantir que após o movimento, o parâmetro que acabou de ser movimento fique selecionado e visível em tela para dar continuidade ao movimento sem precisar buscar o parâmetro que acabou de ser movimentado e, dando sequencia ao movimento se necessário, com maior facilidade.
 - (testar undo/redo e salvamento de emergência) Botão para reversão / recarga dos dados workflow antes das edições nele realizadas (pedir confirmação). Ao tentar sair de um workflow já modificado, perguntar se deseja salvar as alterações, cancelar as alterações (perdendo-as) ou retornar para tela a fim de continuar com a edição do workflow.
 
-## Bugs antigos:
-
-- Output viewer:
-    - Após exclusão física da imagem pelo visaulizador de outputs, e respectiva geração de nova imagem em sequência por um workflow, o visualizador de outputs exibe thumbnail da imagem anterior. Após realização de CTRL+F5 no navegador, o problema é resolvido e é possível visualizar o thumbnail da nova imagem gerada. Provavelmente o nome do arquivo deve estar sendo reaproveitado, e o cache do navegador exibe erradamente o thumbnail da imagem antiga.
-
-## Melhorias gerais fora do workflow studio detectadas durante o desenvolvimento do Workflow Studio
+## Melhorias e erros fora do workflow studio detectadas durante o desenvolvimento do Workflow Studio
 
 - Deslocar as opções de Workflow, Output, Editor de Videos, Workflow Studio para uma barra vertical no painel direito
 - Melhoria da publicação do runpod para ter uma interface de criação / preparação do network drive com os modelos, nós e tudo mais necessário para execução limpa de uma só imagem do runpod habilitada para funcionar diretamente com o network drive preparado para servir a todos os workflows. O ForgeHub pode gerar o script / configuração para importação no Network drive / imagem do runpod que se autoconfiguraria a partir desse arquivo. Onde armazenar?
+- No visualizador de Output, após exclusão física da mídia (imagem/video) e, em sequencia, geração de nova imagem por um workflow, o visualizador de outputs exibe thumbnail da imagem anteriormente apagada. Após realização de CTRL+F5 no navegador, o problema é resolvido e é possível visualizar o thumbnail da nova imagem gerada. Provavelmente o nome do arquivo deve estar sendo reaproveitado, e o cache do navegador exibindo erradamente o thumbnail da imagem antiga.

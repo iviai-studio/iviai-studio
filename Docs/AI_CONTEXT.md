@@ -19,12 +19,12 @@ The **Workflow Studio** enables users to:
 | File | Responsibility |
 |---|---|
 | `comfy_cloud_client.py` | Async HTTP client for Comfy v1 (`/api/user`, `/api/userdata`, `/api/object_info`) and v2 (`/api/v2/assets`, `/api/v2/jobs`, `delete_asset()`). |
-| `param_roles.py` | Schema v2 semantic roles (`VALID_ROLES`), `effective_role()` with v1 legacy fallback, idempotent `migrate_meta_dict_to_v2()`, and `runpod_media_only_plan()`. |
-| `workflow_inspector.py` | `ui_to_api()` / `_ui_to_api_with_promoted()` (subgraph flattening, promoted widget tracking, `COMFY_DYNAMICCOMBO_V3`, selective `Primitive*` synthesis), `inspect_workflow()` (emits v2), `merge_meta_on_update()`, `validate_workflow_meta()` (role-aware). |
+| `param_roles.py` | Schema v2 semantic roles (`VALID_ROLES`), `effective_role()` with v1 legacy fallback, `node_addresses()` / `collect_media_params_multi()` (ordered `targets`), idempotent `migrate_meta_dict_to_v2()`, and `runpod_media_only_plan()`. |
+| `workflow_inspector.py` | `ui_to_api()` / `_ui_to_api_with_promoted()` (subgraph flattening, promoted widget tracking, `COMFY_DYNAMICCOMBO_V3`, selective `Primitive*` synthesis), `_analyze_image_loaders()` (semantic multi-`LoadImage` auto-grouping & orphan detection), `inspect_workflow()` (emits v2), `merge_meta_on_update()`, `validate_workflow_meta()` (role-aware & multi-target). |
 | `workflow_catalog.py` | Discovers official `workflows/`, `storage/custom_workflows/runpod/`, and `storage/custom_workflows/comfy-cloud/`. Blocks editing/deleting official RunPod workflows (`403`). Auto-migrates custom workflows to `schema_version: 2` on load/save. |
-| `executor.py` | Dispatches jobs to `comfy_cloud` or `runpod` (with `patch_mode: "media_only"` for graph-resolved custom v2), prunes unfed media loaders (`_prune_nodes`), uploads input media (`_upload_and_patch_comfy_cloud_media` + `core/ASSET`), patches graph parameters (`_apply_parameters`), bypasses nodes (`_bypass_nodes`), polls status (`_normalize_comfy_cloud_status`), downloads outputs with auth headers, and performs best-effort remote asset cleanup after confirmed download. |
-| `main.py` | HTTP routes (`/comfy-cloud/*`, `/workflows/inspect`, `/workflows/validate`, `/workflows/custom*`, `/workflows/{id}/clone`), role-driven `_split_parameters()`, `Prompt Assist`, multi-`random_seed` (`-1`), `unfed_media_nodes`, `remote_media_cleanup` resolution, and `patch_mode: "media_only"` in `_submit_single_job()`. |
-| `models.py` | `WorkflowParameter` (`role`), `WorkflowMeta` (`schema_version`, `provider`, `comfy_cloud_url`, `remote_source_path`, `base_workflow_id`, `is_custom`, `remote_media_cleanup`), `OutputFile` / `JobOutput` (`remote_deleted`), `JobRecord` (`provider`), `BatchRecord` (`provider`). |
+| `executor.py` | Dispatches jobs to `comfy_cloud` or `runpod` (with `patch_mode: "media_only"` for graph-resolved custom v2), prunes unfed & orphaned media loaders (`_prune_nodes`, `_connected_node_ids`), uploads input media (`_upload_and_patch_comfy_cloud_media` + `core/ASSET`), patches graph parameters (`_apply_parameters`), bypasses nodes (`_bypass_nodes`), polls status (`_normalize_comfy_cloud_status`), downloads outputs with auth headers, and performs best-effort remote asset cleanup after confirmed download. |
+| `main.py` | HTTP routes (`/comfy-cloud/*`, `/workflows/inspect`, `/workflows/validate`, `/workflows/custom*`, `/workflows/{id}/clone`), role-driven `_split_parameters()`, `Prompt Assist`, multi-`random_seed` (`-1`), multi-target `media_bindings` + `unfed_media_nodes`, `remote_media_cleanup` resolution, and `patch_mode: "media_only"` in `_submit_single_job()`. |
+| `models.py` | `WorkflowParameter` (`role`, `targets`), `WorkflowMeta` (`schema_version`, `provider`, `comfy_cloud_url`, `remote_source_path`, `base_workflow_id`, `is_custom`, `remote_media_cleanup`), `OutputFile` / `JobOutput` (`remote_deleted`), `JobRecord` (`provider`), `BatchRecord` (`provider`). |
 | `config.py` | `SETTINGS.comfy_cloud_api_key`, `SETTINGS.comfy_cloud_base_url`, `SETTINGS.comfy_cloud_remote_cleanup`, `custom_runpod_workflows_dir`, `custom_comfy_cloud_workflows_dir`. |
 | `job_store.py` | SQLite persistence of `provider` on jobs and batches. |
 | `files.py` | Authenticated output file downloads (`headers` passed to `aiohttp`). |
@@ -32,11 +32,11 @@ The **Workflow Studio** enables users to:
 ### Frontend (`forgehub-app/src/`)
 | File | Responsibility |
 |---|---|
-| `components/studio/WorkflowStudioView.tsx` | 3-column Studio UI (v2 only): Sources (`Custom`, `Clone RunPod`, `Comfy.org`, `Import JSON`), Form & Parameters (`.meta`) editor + Visual/JSON toggle + Validation/Auto-fix + explicit `role` selector + read-only `target` with binding picker + drag-and-drop cards, and Live `<RecipeForm />` Preview. |
-| `paramRoles.ts` | Client-side mirror of `param_roles.py` (`effectiveRole`, `firstWithRole`, `primaryPromptKey`, `migrateParamsToV2`). |
-| `components/RecipeForm.tsx` | Dynamic form renderer driven by `widget` + `role` (`aspect_ratio`, `searchable_select`, `wildcard_textarea`, `toggle`, `chips`, `textarea`, `splits`, `parent` visibility, `wildcard_prefix`, `enhancer_toggle` 3-mode selector). |
-| `App.tsx` | Integrates `"studio"` mode, refreshes catalog after Studio saves, merges missing defaults on active workflow updates without wiping user edits. |
-| `api.ts` | TypeScript interfaces (`WorkflowParam`, `Workflow`, `InspectWorkflowResult`, `WorkflowValidationResult`, etc.) and client methods (`validateWorkflow`, `syncComfyCloudWorkflow`, etc.). |
+| `components/studio/WorkflowStudioView.tsx` | 3-column Studio UI (v2 only): Sources (`Custom`, `Clone RunPod`, `Comfy.org`, `Import JSON`), Form & Parameters (`.meta`) editor + Visual/JSON toggle + Validation/Auto-fix + explicit `role` selector + read-only `target` & ordered `targets` multi-image editor + 3-pane synchronized selection/auto-scroll + `useLayoutEffect` ↑/↓ card anchoring + before/after DnD insertion bar + snapshot `isDirty` / `Revert` / 3-option leave guard / Undo-Redo / `localStorage` recovery banner, and Live `<RecipeForm />` Preview. |
+| `paramRoles.ts` | Client-side mirror of `param_roles.py` (`effectiveRole`, `firstWithRole`, `nodeAddresses`, `primaryPromptKey`, `migrateParamsToV2`). |
+| `components/RecipeForm.tsx` | Dynamic form renderer driven by `widget` + `role` (`aspect_ratio`, `searchable_select`, `wildcard_textarea`, `toggle`, `chips`, `textarea`, `splits`, `parent` visibility, `wildcard_prefix`, `enhancer_toggle` 3-mode selector), optional Studio selection/scroll props (`selectedParamKey`, `onSelectParam`, `scrollToParam`), and `#1..#N` multi-image slot badges. |
+| `App.tsx` | Integrates `"studio"` mode, `studioModeGuardRef` intercepting global `Ctrl+1..3` shortcuts when Studio has unsaved changes, refreshes catalog after Studio saves, merges missing defaults on active workflow updates without wiping user edits. |
+| `api.ts` | TypeScript interfaces (`WorkflowParam` incl. `targets`, `InspectedWidget` incl. `connected`/`consumer_hint`, `Workflow`, `InspectWorkflowResult`, `WorkflowValidationResult`, etc.) and client methods (`validateWorkflow`, `syncComfyCloudWorkflow`, etc.). |
 | `components/SettingsDialog.tsx` | Comfy Cloud API Key / URL configuration and connection test. |
 | `components/ModeSwitcher.tsx` & `Sidebar.tsx` | Studio mode tab + `Edit in Studio` / `COMFY` badges. |
 | `i18n.ts` | Translations in `en`, `it`, `es`, `pt` (all keys MUST exist in all 4 locales). |
@@ -56,7 +56,7 @@ The **Workflow Studio** enables users to:
 1. **`Key` / `Role` / `Target` / `Widget` separation (schema `v2`):**
    - `Key` is strictly the unique form/state identifier (`values[key]`). In `v2`, `key` carries no runtime or visual behaviour.
    - `Role` (`param_roles.py` / `paramRoles.ts`) defines runtime behaviour (`none`, `primary_prompt`, `prompt_modifier`, `random_seed`, `enhancer_toggle`, `bypass_toggle`, `media_image`, `media_video`, `media_audio`, `resolution_split`). Official `v1` metas without `role` fall back via `effective_role()`. Custom workflows in the Studio are always migrated to `schema_version: 2`.
-   - `Target` is the physical graph address (`node:<node_id>:<widget>`, `"prompt"`, `"bypass_group:<name>"`, or `"job"`), read-only in the Studio (changeable only via the node/widget binding picker).
+   - `Target` is the physical graph address (`node:<node_id>:<widget>`, `"prompt"`, `"bypass_group:<name>"`, or `"job"`), read-only in the Studio (changeable only via the node/widget binding picker). Multi-image parameters may also declare `targets: list[str]` (ordered `"node:<node_id>:<widget>"` slots).
    - `Widget` controls UI presentation only.
    - `node_id` can contain colons when flattened from subgraphs (e.g. `"58:15"`, `"459:in_0"`). **ALWAYS use `rsplit(":", 1)`**, never `split(":", 1)`.
 2. **Official RunPod workflows are immutable:**
@@ -76,8 +76,12 @@ The **Workflow Studio** enables users to:
 6. **React card identity in `WorkflowStudioView.tsx`:**
    - Never key parameter cards by `p.key`. Use `paramUids` and `expandedAdvancedUids` kept in lockstep with `draftMeta.parameters`.
 7. **Comfy Cloud empty media pruning & remote cleanup:**
-   - Empty exposed `node:<id>:<widget>` media parameters are pruned per-job via `unfed_media_nodes` + `_prune_nodes()` without mutating stored workflow JSONs.
+   - Empty exposed `node:<id>:<widget>` media parameters (and unused slots in `targets[len(vals):]`) are pruned per-job via `unfed_media_nodes` + `_prune_nodes()` without mutating stored workflow JSONs. Orphaned `LoadImage` nodes with no downstream consumer (`_connected_node_ids`) are also pruned and skipped during `target == "job"` fallback.
    - Remote `DELETE /api/v2/assets/{id}` cleanup (`off` / `outputs` / `all`) MUST only run after confirmed local file write (`stat.st_size > 0`) and MUST remain best-effort (never failing the job). `_remote_cleanup` and `_remote_input_asset_ids` are persisted in `jobs.inputs_json` for restart resilience.
+8. **Studio editing safety (`WorkflowStudioView.tsx` + `App.tsx`):**
+   - `isDirty` is computed against `savedSnapshot` (not a manual boolean). `handleSave()` returns `Promise<boolean>` and captures a fresh snapshot before `onWorkflowsChanged()` navigates away.
+   - Undo/Redo (`draftMetaRef` + `pushUndoSnapshot`) computes `next` outside React state updaters so StrictMode never double-pushes history.
+   - `studioModeGuardRef` in `App.tsx` intercepts `Ctrl+1..3` mode switches when `hasUnsavedChanges` is true; `localStorage` recovery drafts (`forgehub.studioRecovery.<id>`) are cleared on Save, Revert, Discard, or Delete.
 
 ---
 

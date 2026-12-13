@@ -8,11 +8,17 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 - **Comfy Cloud remote media cleanup** — configurable globally in **Settings → Comfy Cloud** (`comfy_cloud_remote_cleanup`) and per-workflow in **Workflow Studio** (`remote_media_cleanup`: inherit / `off` / `outputs` / `all`). Deletes remote `/api/v2/assets/{id}` records only after local download is confirmed (`size > 0`), persists cleanup state across restarts in SQLite, and marks `remote_deleted` / clears `remote_url`.
 - **Drag & drop media uploads** — image, video and audio parameters now accept files dropped directly onto the field (multi-file for image slots, MIME-filtered, accent highlight while dragging). Same upload pipeline as the file picker.
+- **Ordered multi-target dynamic images (`targets`) in schema v2** — single `images` parameter bound to an ordered `targets` list (`["node:<id>:<widget>", ...]`), semantic auto-grouping on import, ordered target slot editor + auto-bind + consolidate in Workflow Studio, `#1..#N` badges in `RecipeForm`, automatic pruning of unused & orphaned `LoadImage` nodes on Comfy Cloud, and ordered `media_targets` expansion on RunPod `media_only`.
+- **Workflow Studio 3-pane synchronized selection & smooth auto-scroll** — bidirectional highlight and isolated smooth scroll across `GRAPH NODES`, `FORM & PARAMETERS`, and `LIVE PREVIEW` without jumping the source pane.
+- **Workflow Studio card movement UX** — `useLayoutEffect` viewport anchoring for ↑/↓ arrow buttons, top/bottom drag-and-drop insertion line hiding no-op slots, and gentle edge auto-scroll.
+- **Workflow Studio editing safety (Phase 1 & 2)** — snapshot-based `isDirty` + `● Unsaved` badge, `Ctrl+S` shortcut, `Revert` button with confirmation, unified 3-option leave guard across sidebar/Clone/Import/Sync/`ModeSwitcher`/`Ctrl+1..3`/`beforeunload`, in-memory Undo/Redo up to 30 snapshots (`Ctrl+Z`/`Ctrl+Shift+Z`/`Ctrl+Y`), and debounced `localStorage` crash/refresh recovery drafts with recovery banner.
+- **Windows launcher (`forgehub.bat`) auto-rebuild & browser focus** — detects frontend source changes newer than `dist/index.html`, cache-busts opened URL with `?v=<ticks>`, and brings browser window to foreground via Win32.
 
 ### Fixed
 - **Comfy Cloud empty media slot pruning** — when an exposed media parameter (`node:<id>:<widget>`) is left empty on submission, its loader node is pruned from the job graph (`_prune_nodes`) along with downstream links and emptied cascade nodes, preventing Comfy.org from reusing template default assets (while leaving the saved workflow untouched for future multi-image runs).
 - **Subgraph promoted widgets & `ComfySwitchNode` in Workflow Studio** — `ui_to_api` now tracks widgets promoted via Subgraph inputs and `proxyWidgets` (`_ui_to_api_with_promoted`), preserves readable `_meta.title` labels on `ComfySwitchNode` (e.g. `custom_size`, `refine_prompt`), marks them as `recommended` with `UI` badges in the Studio node inspector, and allows filtering by friendly label.
 - **Qwen enhancer preset names** — the Qwen Image 2.1 T2I/Edit metas referenced stale preset names (`Qwen Image T2I`, `Pony→Natural`, `QWEN › Storyboard` as default) that no longer exist in the node's preset list, failing prompt validation when the enhancer was on. Defaults now use `QWEN › Txt2img` / `QWEN › Edit`.
+- **UTF-8 mojibake in Workflow Studio** — fixed 4 double-encoded glyphs (`—`, `·`, `…`, `→`) in `WorkflowStudioView.tsx`.
 
 ## [0.2.10] — Unreleased
 

@@ -59,7 +59,9 @@ ForgeHub/
 ### Campos e Modificadores de Parâmetro (`WorkflowParam`)
 - **Identidade & Roteamento:**
   - `key`: identificador no formulário (com suporte a chaves especiais: `prompt`, `enhance`, `images`, `image_size`, `seed`, `enable_<grupo>`).
+  - `role` *(v2)*: papel semântico explícito (`none`, `primary_prompt`, `prompt_modifier`, `random_seed`, `enhancer_toggle`, `bypass_toggle`, `media_image`, `media_video`, `media_audio`, `resolution_split`).
   - `target`: `"node:<node_id>:<widget>"`, `"prompt"` (concatenado ao prompt principal) ou `"job"` (controle virtual / `splits` / mídia).
+  - `targets` *(opcional, v2)*: lista ordenada de endereços `"node:<node_id>:<widget>"` para parâmetros dinâmicos multi-imagem (ex.: `["node:470:image", "node:475:image", ...]`).
   - `prepend` *(bool)*: quando `target == "prompt"`, insere o texto antes do prompt principal.
 - **Apresentação (`RecipeForm.tsx`):**
   - `type`: `"text"` | `"int"` | `"float"` | `"bool"` | `"select"` | `"images"` | `"video"` | `"audio"`.
@@ -105,5 +107,5 @@ ForgeHub/
 
 Verifica 18+ condições antes de salvar/executar, classificadas em `error`, `warning` e `info`:
 - **Erros (`error`):** `empty_key`, `duplicate_key`, `invalid_node_target`, `missing_node`, `missing_widget`, `connected_input_link`, `invalid_split_target`.
-- **Avisos (`warning`):** `broken_node_target`, `ignored_job_param`, `missing_primary_prompt`, `unknown_target`, `type_mismatch`, `invalid_split_option`, `empty_select_options`, `default_not_in_options`, `empty_bypass_group`, `missing_bypass_node` *(auto-fix)*, `orphan_bypass_toggle`, `enhance_without_prompt`, `missing_media_loader`, `empty_outputs`.
+- **Avisos (`warning`):** `broken_node_target`, `ignored_job_param`, `missing_primary_prompt`, `unknown_target`, `type_mismatch`, `invalid_split_option`, `empty_select_options`, `default_not_in_options`, `empty_bypass_group`, `missing_bypass_node` *(auto-fix)*, `orphan_bypass_toggle`, `enhance_without_prompt`, `missing_media_loader`, `duplicate_media_target`, `max_exceeds_targets` *(auto-fix: `clamp_max_to_targets`)*, `disconnected_media_loader`, `ambiguous_media_target` *(auto-fix: `bind_all_image_loaders`)*, `empty_outputs`.
 - **Sugestões (`info`):** `legacy_node_target` *(auto-fix: promove `target: "node"` para `node:<id>:<widget>`)*.
