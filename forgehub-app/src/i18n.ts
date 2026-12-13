@@ -211,6 +211,14 @@ export interface Translations {
   studioPartnerKeyInherit: string;
   studioPartnerKeyEnabled: string;
   studioPartnerKeyDisabled: string;
+  comfyCloudRemoteCleanup: string;
+  comfyCloudRemoteCleanupHint: string;
+  remoteCleanupOff: string;
+  remoteCleanupOutputs: string;
+  remoteCleanupAll: string;
+  studioRemoteCleanupLabel: string;
+  studioRemoteCleanupInherit: string;
+  studioRemoteCleanupHint: string;
   comfyCloudTestConn: string;
   comfyCloudTesting: string;
   comfyCloudConnected: string;
@@ -524,6 +532,12 @@ export interface Translations {
   studioSearchOptionsPlaceholder: string;
   studioWildcardPrefix: string;
   studioMaxImages: string;
+  studioImageTargets: string;
+  studioAddImageTarget: string;
+  studioAutoBindImages: string;
+  studioConsolidateImages: string;
+  studioUnusedNode: string;
+  studioSlotLabel: string;
   studioParentToggle: string;
   studioAdvancedParam: string;
   studioPrependPrompt: string;
@@ -1020,6 +1034,14 @@ export const translations: Record<Language, Translations> = {
     studioPartnerKeyInherit: "Inherit from Settings",
     studioPartnerKeyEnabled: "Always send",
     studioPartnerKeyDisabled: "Never send",
+    comfyCloudRemoteCleanup: "Remote media cleanup after download",
+    comfyCloudRemoteCleanupHint: "Automatically delete remote assets on Comfy Cloud after local download succeeds.",
+    remoteCleanupOff: "Off (keep remote media)",
+    remoteCleanupOutputs: "Delete remote outputs only",
+    remoteCleanupAll: "Delete remote outputs and uploaded inputs",
+    studioRemoteCleanupLabel: "Remote media cleanup",
+    studioRemoteCleanupInherit: "Inherit from Settings",
+    studioRemoteCleanupHint: "Deletes remote Comfy.org assets only after local download succeeds.",
     comfyCloudTestConn: "Test connection",
     comfyCloudTesting: "Testing…",
     comfyCloudConnected: "Connected",
@@ -1319,6 +1341,12 @@ export const translations: Record<Language, Translations> = {
     studioSearchOptionsPlaceholder: "Search options…",
     studioWildcardPrefix: "Wildcard prefix",
     studioMaxImages: "Max images",
+    studioImageTargets: "Image target slots (ordered)",
+    studioAddImageTarget: "+ Add LoadImage target…",
+    studioAutoBindImages: "Auto-bind connected LoadImages",
+    studioConsolidateImages: "Consolidate into 1 multi-image field",
+    studioUnusedNode: "unused",
+    studioSlotLabel: "Slot",
     studioParentToggle: "Parent toggle (optional)",
     studioAdvancedParam: "Advanced (key / target / cast / splits)",
     studioPrependPrompt: "Prepend before main prompt",
@@ -1811,6 +1839,14 @@ export const translations: Record<Language, Translations> = {
     studioPartnerKeyInherit: "Eredita da Impostazioni",
     studioPartnerKeyEnabled: "Invia sempre",
     studioPartnerKeyDisabled: "Non inviare mai",
+    comfyCloudRemoteCleanup: "Pulizia media remoti dopo il download",
+    comfyCloudRemoteCleanupHint: "Elimina automaticamente gli asset remoti su Comfy Cloud dopo il download locale.",
+    remoteCleanupOff: "Disattivato (mantieni media remoti)",
+    remoteCleanupOutputs: "Elimina solo gli output remoti",
+    remoteCleanupAll: "Elimina output remoti e input caricati",
+    studioRemoteCleanupLabel: "Pulizia media remoti",
+    studioRemoteCleanupInherit: "Eredita da Impostazioni",
+    studioRemoteCleanupHint: "Elimina gli asset remoti su Comfy.org solo dopo il download locale riuscito.",
     comfyCloudTestConn: "Verifica connessione",
     comfyCloudTesting: "Verifica…",
     comfyCloudConnected: "Connesso",
@@ -2110,6 +2146,12 @@ export const translations: Record<Language, Translations> = {
     studioSearchOptionsPlaceholder: "Cerca opzioni…",
     studioWildcardPrefix: "Prefisso wildcard",
     studioMaxImages: "Max immagini",
+    studioImageTargets: "Slot immagine di destinazione (ordinati)",
+    studioAddImageTarget: "+ Aggiungi target LoadImage…",
+    studioAutoBindImages: "Associa LoadImage connessi",
+    studioConsolidateImages: "Consolida in 1 campo multi-immagine",
+    studioUnusedNode: "inutilizzato",
+    studioSlotLabel: "Slot",
     studioParentToggle: "Toggle padre (opzionale)",
     studioAdvancedParam: "Avanzate (key / target / cast / splits)",
     studioPrependPrompt: "Anteponi al prompt principale",
@@ -2602,6 +2644,14 @@ export const translations: Record<Language, Translations> = {
     studioPartnerKeyInherit: "Heredar de Ajustes",
     studioPartnerKeyEnabled: "Enviar siempre",
     studioPartnerKeyDisabled: "No enviar nunca",
+    comfyCloudRemoteCleanup: "Limpieza de medios remotos tras descarga",
+    comfyCloudRemoteCleanupHint: "Elimina automáticamente los assets remotos en Comfy Cloud tras descargarlos localmente.",
+    remoteCleanupOff: "Desactivado (conservar medios remotos)",
+    remoteCleanupOutputs: "Eliminar solo salidas remotas",
+    remoteCleanupAll: "Eliminar salidas remotas y entradas subidas",
+    studioRemoteCleanupLabel: "Limpieza de medios remotos",
+    studioRemoteCleanupInherit: "Heredar de Ajustes",
+    studioRemoteCleanupHint: "Elimina los assets remotos en Comfy.org solo tras completar la descarga local.",
     comfyCloudTestConn: "Probar conexión",
     comfyCloudTesting: "Probando…",
     comfyCloudConnected: "Conectado",
@@ -2901,6 +2951,12 @@ export const translations: Record<Language, Translations> = {
     studioSearchOptionsPlaceholder: "Buscar opciones…",
     studioWildcardPrefix: "Prefijo wildcard",
     studioMaxImages: "Máx. imágenes",
+    studioImageTargets: "Ranuras de imagen destino (ordenadas)",
+    studioAddImageTarget: "+ Añadir destino LoadImage…",
+    studioAutoBindImages: "Auto-vincular LoadImage conectados",
+    studioConsolidateImages: "Consolidar en 1 campo multi-imagen",
+    studioUnusedNode: "sin uso",
+    studioSlotLabel: "Ranura",
     studioParentToggle: "Toggle padre (opcional)",
     studioAdvancedParam: "Avanzado (key / target / cast / splits)",
     studioPrependPrompt: "Anteponer al prompt principal",
@@ -3393,6 +3449,14 @@ export const translations: Record<Language, Translations> = {
     studioPartnerKeyInherit: "Herdar de Settings",
     studioPartnerKeyEnabled: "Sempre enviar",
     studioPartnerKeyDisabled: "Nunca enviar",
+    comfyCloudRemoteCleanup: "Limpeza de mídia remota após download",
+    comfyCloudRemoteCleanupHint: "Exclui automaticamente os assets remotos no Comfy Cloud após o download local.",
+    remoteCleanupOff: "Desativado (manter mídia remota)",
+    remoteCleanupOutputs: "Excluir apenas saídas remotas",
+    remoteCleanupAll: "Excluir saídas remotas e entradas enviadas",
+    studioRemoteCleanupLabel: "Limpeza de mídia remota",
+    studioRemoteCleanupInherit: "Herdar de Settings",
+    studioRemoteCleanupHint: "Exclui os assets remotos no Comfy.org somente após o download local bem-sucedido.",
     comfyCloudTestConn: "Testar conexão",
     comfyCloudTesting: "Testando…",
     comfyCloudConnected: "Conectado",
@@ -3692,6 +3756,12 @@ export const translations: Record<Language, Translations> = {
     studioSearchOptionsPlaceholder: "Buscar opções…",
     studioWildcardPrefix: "Prefixo de wildcard",
     studioMaxImages: "Máx. de imagens",
+    studioImageTargets: "Slots de imagem destino (ordenados)",
+    studioAddImageTarget: "+ Adicionar destino LoadImage…",
+    studioAutoBindImages: "Auto-vincular LoadImages conectados",
+    studioConsolidateImages: "Consolidar em 1 campo multi-imagem",
+    studioUnusedNode: "sem uso",
+    studioSlotLabel: "Slot",
     studioParentToggle: "Toggle pai (opcional)",
     studioAdvancedParam: "Avançado (key / target / cast / splits)",
     studioPrependPrompt: "Inserir antes do prompt principal",

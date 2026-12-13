@@ -164,6 +164,7 @@ def _flatten_graph(
     api_graph: dict[str, Any],
     warnings: list[str],
     depth: int = 0,
+    promoted_out: dict[tuple[str, str], str] | None = None,
 ) -> dict[int, list[Any]]:
     """Recursively flatten a ComfyUI UI graph (and any nested subgraphs) into api_graph.
 
@@ -287,7 +288,7 @@ def _flatten_graph(
         sg_def_inputs = sg_def.get("inputs") or []
         sg_inst_inputs = sg_instance.get("inputs") or []
         widget_pos = 0
-        deferred_literal_inputs: list[tuple[list[tuple[str, int]], Any]] = []
+        deferred_literal_inputs: list[tuple[list[tuple[str, int]], Any, str]] = []
 
         child_input_sources: dict[int, list[Any]] = {}
         total_slots = max(len(sg_inst_inputs), len(sg_def_inputs))
@@ -300,6 +301,16 @@ def _flatten_graph(
                 def_inp = {}
 
             inp_name = str(inp.get("name") or def_inp.get("name") or f"input_{slot_idx}")
+            inp_label = (
+                str(
+                    inp.get("localized_name")
+                    or inp.get("label")
+                    or def_inp.get("localized_name")
+                    or def_inp.get("label")
+                    or inp_name
+                ).strip()
+                or inp_name
+            )
             inp_type = str(inp.get("type") or "")
             if not inp_type or inp_type == "*":
                 inp_type = str(def_inp.get("type") or "")
@@ -360,11 +371,13 @@ def _flatten_graph(
                     api_graph[prim_id] = {
                         "class_type": prim_cls,
                         "inputs": {"value": prim_val},
-                        "_meta": {"title": inp_name},
+                        "_meta": {"title": inp_label},
                     }
                     child_input_sources[slot_idx] = [prim_id, 0]
-            elif init_val is not None:
-                deferred_literal_inputs.append((consumers, init_val))
+                    if promoted_out is not None:
+                        promoted_out[(prim_id, "value")] = inp_label
+            else:
+                deferred_literal_inputs.append((consumers, init_val, inp_label))
 
         child_outputs = _flatten_graph(
             sg_def.get("nodes") or [],
@@ -378,45 +391,67 @@ def _flatten_graph(
             api_graph=api_graph,
             warnings=warnings,
             depth=depth + 1,
+            promoted_out=promoted_out,
         )
 
         # Inject literal values for single-consumer / COMBO unlinked subgraph inputs
-        for consumers, val in deferred_literal_inputs:
+        for consumers, val, inp_label in deferred_literal_inputs:
             for tid, tslot in consumers:
                 w_name = _consumer_input_name(tid, tslot)
                 if not w_name:
                     continue
-                target_api = api_graph.get(f"{child_prefix}{tid}")
+                full_tid = f"{child_prefix}{tid}"
+                target_api = api_graph.get(full_tid)
                 if isinstance(target_api, dict):
                     t_inputs = target_api.setdefault("inputs", {})
-                    if not isinstance(t_inputs.get(w_name), list):
+                    if val is not None and not isinstance(t_inputs.get(w_name), list):
                         t_inputs[w_name] = val
+                    if w_name in t_inputs and not isinstance(t_inputs.get(w_name), list):
+                        if promoted_out is not None:
+                            promoted_out[(full_tid, w_name)] = inp_label
+                        if inp_label and target_api.get("class_type") == "ComfySwitchNode":
+                            target_api.setdefault("_meta", {}).setdefault("title", inp_label)
 
         # Apply promoted proxyWidgets from the outer subgraph instance if present
         proxy_widgets = (sg_instance.get("properties") or {}).get("proxyWidgets")
         outer_vals = sg_instance.get("widgets_values")
-        if isinstance(proxy_widgets, list) and isinstance(outer_vals, list):
+        if isinstance(proxy_widgets, list):
             for idx, entry in enumerate(proxy_widgets):
-                if idx >= len(outer_vals):
-                    break
                 if not isinstance(entry, (list, tuple)) or len(entry) < 2:
                     continue
                 inner_id = str(entry[0])
-                widget_name = str(entry[1])
-                val = outer_vals[idx]
-                if val is None:
+                if inner_id == sg_in_id:
                     continue
-                target_api = api_graph.get(f"{child_prefix}{inner_id}")
-                if isinstance(target_api, dict):
-                    t_inputs = target_api.setdefault("inputs", {})
-                    if widget_name in t_inputs and not isinstance(t_inputs[widget_name], list):
-                        if (
+                widget_name = str(entry[1])
+                full_tid = f"{child_prefix}{inner_id}"
+                target_api = api_graph.get(full_tid)
+                if not isinstance(target_api, dict):
+                    continue
+                t_inputs = target_api.setdefault("inputs", {})
+                if isinstance(outer_vals, list) and idx < len(outer_vals):
+                    val = outer_vals[idx]
+                    if val is not None and widget_name in t_inputs and not isinstance(t_inputs[widget_name], list):
+                        if not (
                             isinstance(val, str)
                             and val in _CONTROL_AFTER_GEN_VALUES
                             and isinstance(t_inputs[widget_name], (int, float))
                         ):
-                            continue
-                        t_inputs[widget_name] = val
+                            t_inputs[widget_name] = val
+                if (
+                    promoted_out is not None
+                    and widget_name in t_inputs
+                    and not isinstance(t_inputs[widget_name], list)
+                    and (full_tid, widget_name) not in promoted_out
+                ):
+                    node_title = str((target_api.get("_meta") or {}).get("title") or "").strip()
+                    node_ct = str(target_api.get("class_type") or "")
+                    if len(entry) >= 3 and isinstance(entry[2], str) and entry[2].strip():
+                        label_hint = entry[2].strip()
+                    elif widget_name == "switch" and node_title and node_title.lower() != node_ct.lower():
+                        label_hint = node_title
+                    else:
+                        label_hint = widget_name
+                    promoted_out[(full_tid, widget_name)] = label_hint
 
         expanded_sg_outputs[inst_id] = child_outputs
         return child_outputs
@@ -560,18 +595,18 @@ def _flatten_graph(
     return out_map
 
 
-def ui_to_api(
+def _ui_to_api_with_promoted(
     ui_graph: dict[str, Any],
     object_info: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], list[str]]:
-    """Convert a ComfyUI UI-format (canvas) workflow into API format using object_info."""
+) -> tuple[dict[str, Any], list[str], dict[tuple[str, str], str]]:
+    """Convert a ComfyUI UI-format workflow into API format and return promoted subgraph widgets."""
     if _is_api_format(ui_graph):
-        return ui_graph, []
+        return ui_graph, [], {}
 
     warnings: list[str] = []
     nodes = ui_graph.get("nodes")
     if not isinstance(nodes, list):
-        return {}, ["Invalid workflow JSON: neither API format nor UI 'nodes' list found."]
+        return {}, ["Invalid workflow JSON: neither API format nor UI 'nodes' list found."], {}
 
     subgraphs_by_id: dict[str, dict[str, Any]] = {}
     definitions = ui_graph.get("definitions")
@@ -581,6 +616,7 @@ def ui_to_api(
                 subgraphs_by_id[str(sg["id"])] = sg
 
     api_graph: dict[str, Any] = {}
+    promoted_map: dict[tuple[str, str], str] = {}
     _flatten_graph(
         nodes,
         ui_graph.get("links") or [],
@@ -592,7 +628,17 @@ def ui_to_api(
         output_node_id="-20",
         api_graph=api_graph,
         warnings=warnings,
+        promoted_out=promoted_map,
     )
+    return api_graph, warnings, promoted_map
+
+
+def ui_to_api(
+    ui_graph: dict[str, Any],
+    object_info: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """Convert a ComfyUI UI-format (canvas) workflow into API format using object_info."""
+    api_graph, warnings, _ = _ui_to_api_with_promoted(ui_graph, object_info=object_info)
     return api_graph, warnings
 
 
@@ -705,6 +751,7 @@ def _infer_widget_meta(
     widget: str,
     value: Any,
     object_info: dict[str, Any] | None,
+    promoted_label: str | None = None,
 ) -> dict[str, Any]:
     spec = _spec_for_widget(class_type, widget, object_info)
     options: list[str] = []
@@ -761,13 +808,21 @@ def _infer_widget_meta(
     pretty_widget = widget.replace("_", " ").title()
     if is_seed:
         pretty_widget = f"{pretty_widget} (-1 = random)"
-    label = f"{title}: {pretty_widget}" if title and title.lower() != class_type.lower() else pretty_widget
+    if promoted_label and promoted_label.strip():
+        clean_promoted = promoted_label.replace("_", " ").strip().title()
+        label = f"{clean_promoted} (-1 = random)" if is_seed else clean_promoted
+    elif class_type == "ComfySwitchNode" and widget == "switch" and title and title.lower() != class_type.lower():
+        label = title.replace("_", " ").strip().title()
+    else:
+        label = f"{title}: {pretty_widget}" if title and title.lower() != class_type.lower() else pretty_widget
     default_val = -1 if is_seed else value
     key = f"{node_id}:{widget}"
     recommended = (
         is_media
         or widget in _RECOMMENDED_WIDGET_NAMES
         or (class_type.startswith("Primitive") and widget == "value")
+        or (class_type == "ComfySwitchNode" and widget == "switch")
+        or (promoted_label is not None)
     )
 
     display_widget, section = _infer_widget_and_section(class_type, title, widget, param_type, options)
@@ -783,6 +838,8 @@ def _infer_widget_meta(
         "recommended": recommended,
         "is_media": is_media,
     }
+    if promoted_label is not None:
+        info["promoted"] = True
     if display_widget:
         info["display_widget"] = display_widget
     if section:
@@ -792,6 +849,58 @@ def _infer_widget_meta(
     if param_type == "images":
         info["max"] = 1
     return info
+
+
+def _image_loader_sort_key(consumer_hint: str, node_id: str) -> tuple[Any, ...]:
+    """Natural sort key for LoadImage nodes based on consumer input name, then node_id."""
+    if consumer_hint:
+        m = re.search(r"(\d+)\s*$", consumer_hint)
+        if m:
+            return (0, int(m.group(1)), consumer_hint, node_id)
+    try:
+        return (1, int(node_id), "", node_id)
+    except ValueError:
+        return (2, 0, node_id, node_id)
+
+
+def _analyze_image_loaders(api_graph: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Inspect LoadImage nodes in ``api_graph`` for downstream consumers and sort order."""
+    loader_ids = {
+        str(nid)
+        for nid, node in api_graph.items()
+        if isinstance(node, dict) and "LoadImage" in str(node.get("class_type") or "")
+    }
+    if not loader_ids:
+        return {}
+
+    consumers_by_loader: dict[str, list[tuple[str, str]]] = {nid: [] for nid in loader_ids}
+    for cid, cnode in api_graph.items():
+        if not isinstance(cnode, dict):
+            continue
+        inputs = cnode.get("inputs")
+        if not isinstance(inputs, dict):
+            continue
+        for input_name, val in inputs.items():
+            if isinstance(val, list) and val:
+                src_id = str(val[0])
+                if src_id in consumers_by_loader:
+                    consumers_by_loader[src_id].append((str(cid), str(input_name)))
+
+    out: dict[str, dict[str, Any]] = {}
+    for nid, consumers in consumers_by_loader.items():
+        connected = bool(consumers)
+        hint = ""
+        if consumers:
+            # Prefer input names with trailing digits (e.g. images.image_1, image_2)
+            numbered = [inp for _, inp in consumers if re.search(r"\d+\s*$", inp)]
+            hint = numbered[0] if numbered else consumers[0][1]
+        out[nid] = {
+            "connected": connected,
+            "consumer_hint": hint,
+            "consumer_ids": {cid for cid, _ in consumers},
+            "sort_key": _image_loader_sort_key(hint, nid),
+        }
+    return out
 
 
 def _detect_partner_nodes(
@@ -827,17 +936,21 @@ def inspect_workflow(
     """Inspect a workflow graph and return its nodes, widgets, warnings, and a draft WorkflowMeta."""
     is_api = _is_api_format(graph)
     warnings: list[str] = []
+    promoted_map: dict[tuple[str, str], str] = {}
     if is_api:
         api_graph = graph
         was_converted = False
     else:
-        api_graph, warnings = ui_to_api(graph, object_info=object_info)
+        api_graph, warnings, promoted_map = _ui_to_api_with_promoted(graph, object_info=object_info)
         was_converted = True
 
     nodes_out: list[dict[str, Any]] = []
     recommended_params: list[dict[str, Any]] = []
     used_media_keys: set[str] = set()
     prompt_assigned = False
+    image_loader_info = _analyze_image_loaders(api_graph)
+    has_any_connected_loader = any(v["connected"] for v in image_loader_info.values())
+    deferred_image_loaders: list[tuple[str, str, dict[str, Any]]] = []
 
     for node_id, node in api_graph.items():
         if not isinstance(node, dict):
@@ -854,10 +967,30 @@ def inspect_workflow(
                 continue  # connected link input
             if not isinstance(value, (str, int, float, bool)):
                 continue
-            w_info = _infer_widget_meta(node_id, class_type, title, str(widget), value, object_info)
+            w_info = _infer_widget_meta(
+                node_id,
+                class_type,
+                title,
+                str(widget),
+                value,
+                object_info,
+                promoted_label=promoted_map.get((node_id, str(widget))),
+            )
+            if "LoadImage" in class_type and str(widget) == "image" and node_id in image_loader_info:
+                linfo = image_loader_info[node_id]
+                w_info["connected"] = linfo["connected"]
+                if linfo["consumer_hint"]:
+                    w_info["consumer_hint"] = linfo["consumer_hint"]
             widgets.append(w_info)
 
             if w_info["recommended"]:
+                if w_info["type"] == "images":
+                    linfo = image_loader_info.get(node_id)
+                    if has_any_connected_loader and linfo is not None and not linfo["connected"]:
+                        # Skip orphaned/disconnected LoadImage nodes from recommended_params
+                        continue
+                    deferred_image_loaders.append((node_id, str(widget), w_info))
+                    continue
                 param: dict[str, Any] = {
                     "key": w_info["key"],
                     "label": w_info["label"],
@@ -913,6 +1046,67 @@ def inspect_workflow(
                 "title": title,
                 "widgets": widgets,
             })
+
+    # Group connected LoadImage nodes that share a common consumer into a single dynamic multi-image param.
+    if deferred_image_loaders:
+        grouped_indices: set[int] = set()
+        groups: list[list[tuple[str, str, dict[str, Any]]]] = []
+        for i, (nid_i, wid_i, w_i) in enumerate(deferred_image_loaders):
+            if i in grouped_indices:
+                continue
+            cids_i = image_loader_info.get(nid_i, {}).get("consumer_ids") or set()
+            group = [(nid_i, wid_i, w_i)]
+            grouped_indices.add(i)
+            if cids_i:
+                for j in range(i + 1, len(deferred_image_loaders)):
+                    if j in grouped_indices:
+                        continue
+                    nid_j = deferred_image_loaders[j][0]
+                    cids_j = image_loader_info.get(nid_j, {}).get("consumer_ids") or set()
+                    if cids_i & cids_j:
+                        group.append(deferred_image_loaders[j])
+                        grouped_indices.add(j)
+            groups.append(group)
+
+        for group in groups:
+            group.sort(key=lambda item: image_loader_info.get(item[0], {}).get("sort_key", (2, 0, item[0], item[0])))
+            media_key = "images"
+            suffix = 2
+            while media_key in used_media_keys:
+                media_key = f"images_{suffix}"
+                suffix += 1
+            used_media_keys.add(media_key)
+            first_nid, first_wid, first_w = group[0]
+            if len(group) >= 2 and provider != "runpod":
+                targets = [f"node:{nid}:{wid}" for nid, wid, _ in group]
+                recommended_params.append({
+                    "key": media_key,
+                    "label": f"Images (max. {len(group)})",
+                    "type": "images",
+                    "target": targets[0],
+                    "targets": targets,
+                    "default": first_w["default"],
+                    "max": len(group),
+                    "section": "Prompt",
+                })
+            else:
+                for idx_g, (nid, wid, w_info) in enumerate(group):
+                    if idx_g > 0:
+                        media_key = "images"
+                        suffix = 2
+                        while media_key in used_media_keys:
+                            media_key = f"images_{suffix}"
+                            suffix += 1
+                        used_media_keys.add(media_key)
+                    recommended_params.append({
+                        "key": media_key,
+                        "label": w_info["label"],
+                        "type": "images",
+                        "target": "job" if provider == "runpod" else f"node:{nid}:{wid}",
+                        "default": w_info["default"],
+                        "max": 1,
+                        "section": "Prompt",
+                    })
 
     wf_name = name.strip() or "Custom Workflow"
     wf_id = _slugify(wf_name) or "custom-workflow"
@@ -992,6 +1186,28 @@ def merge_meta_on_update(
     for param in old_meta.parameters:
         if not isinstance(param, dict):
             continue
+        raw_targets = param.get("targets")
+        if isinstance(raw_targets, list) and raw_targets:
+            surviving: list[str] = []
+            for t in raw_targets:
+                s = str(t or "").strip()
+                raw = s[5:] if s.startswith("node:") else s
+                if ":" in raw:
+                    nid, wid = raw.rsplit(":", 1)
+                    if (nid, wid) in valid_widgets:
+                        surviving.append(f"node:{nid}:{wid}")
+                        covered_pairs.add((nid, wid))
+            if surviving:
+                updated_p = dict(param)
+                updated_p["targets"] = surviving
+                updated_p["target"] = surviving[0]
+                if isinstance(updated_p.get("max"), int) and updated_p["max"] > len(surviving):
+                    updated_p["max"] = len(surviving)
+                merged_params.append(updated_p)
+            else:
+                orphaned_params.append(dict(param))
+            continue
+
         pair = _param_node_widget(param)
         if pair is None:
             merged_params.append(dict(param))
@@ -1189,6 +1405,69 @@ def validate_workflow_meta(
         else:
             seen_keys.add(key)
 
+        raw_targets = p.get("targets")
+        if isinstance(raw_targets, list) and raw_targets:
+            seen_t: set[str] = set()
+            has_dup_t = False
+            loader_info = _analyze_image_loaders(api_graph) if p_type == "images" else {}
+            for t_item in raw_targets:
+                t_str = str(t_item or "").strip()
+                if not t_str.startswith("node:") or ":" not in t_str[5:]:
+                    issues.append({
+                        "severity": "error",
+                        "code": "invalid_node_target",
+                        "message": f"Parameter '{key}' has malformed target '{t_str}' in targets (expected 'node:<id>:<widget>').",
+                        "param_index": idx,
+                        "param_key": key,
+                        "fixable": False,
+                        "fix": None,
+                    })
+                    continue
+                if t_str in seen_t:
+                    has_dup_t = True
+                seen_t.add(t_str)
+                tnid, twidget = t_str[5:].rsplit(":", 1)
+                binding_issue = _check_graph_binding(
+                    api_graph, tnid, twidget, p_type, has_cast, idx, key
+                )
+                if binding_issue:
+                    issues.append(binding_issue)
+                elif tnid in loader_info and not loader_info[tnid]["connected"]:
+                    issues.append({
+                        "severity": "warning",
+                        "code": "disconnected_media_loader",
+                        "message": f"Target '{t_str}' in '{key}' points to a LoadImage node with no downstream consumer.",
+                        "param_index": idx,
+                        "param_key": key,
+                        "fixable": False,
+                        "fix": None,
+                    })
+            if has_dup_t:
+                issues.append({
+                    "severity": "warning",
+                    "code": "duplicate_media_target",
+                    "message": f"Parameter '{key}' lists duplicate entries in targets.",
+                    "param_index": idx,
+                    "param_key": key,
+                    "fixable": False,
+                    "fix": None,
+                })
+            if p_type == "images" and int(p.get("max") or 1) > len(raw_targets):
+                issues.append({
+                    "severity": "warning",
+                    "code": "max_exceeds_targets",
+                    "message": f"Parameter '{key}' has max={p.get('max')} but only {len(raw_targets)} target(s) configured.",
+                    "param_index": idx,
+                    "param_key": key,
+                    "fixable": True,
+                    "fix": {
+                        "action": "clamp_max_to_targets",
+                        "param_index": idx,
+                        "max": len(raw_targets),
+                    },
+                })
+            continue
+
         if target.startswith("node:"):
             raw = target[5:]
             if ":" not in raw:
@@ -1282,18 +1561,34 @@ def validate_workflow_meta(
                         "fix": None,
                     })
                 elif loader_count >= 2:
+                    loader_info = _analyze_image_loaders(api_graph) if p_type == "images" else {}
+                    ordered_targets = [
+                        f"node:{nid}:image"
+                        for nid, _ in sorted(
+                            ((nid, info) for nid, info in loader_info.items() if info["connected"]),
+                            key=lambda kv: kv[1]["sort_key"],
+                        )
+                    ]
                     issues.append({
                         "severity": "warning",
                         "code": "ambiguous_media_target",
                         "message": (
                             f"Media parameter '{key}' ({p_type}) uses target 'job' on Comfy.org, "
                             f"but the graph has {loader_count} '{loader_substr}' nodes. "
-                            "Bind it to 'node:<id>:<widget>' to avoid patching the wrong node."
+                            "Bind it to 'node:<id>:<widget>' or 'targets' to avoid patching the wrong node."
                         ),
                         "param_index": idx,
                         "param_key": key,
-                        "fixable": False,
-                        "fix": None,
+                        "fixable": bool(ordered_targets),
+                        "fix": (
+                            {
+                                "action": "bind_all_image_loaders",
+                                "param_index": idx,
+                                "targets": ordered_targets,
+                            }
+                            if ordered_targets
+                            else None
+                        ),
                     })
         elif target == "prompt":
             if not has_primary_prompt:

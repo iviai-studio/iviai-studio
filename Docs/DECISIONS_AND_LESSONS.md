@@ -35,6 +35,18 @@ Este documento registra as decisões de design tomadas na construção do **Work
 - **Decisão:** Manter `key` como ID único técnico (sem criar campo `id` separado), introduzir `role` explícito (`param_roles.py` / `paramRoles.ts`), tornar `target` somente leitura no Studio (alterável apenas pelo seletor de vínculo) e restringir o Workflow Studio a `schema_version: 2` com migração automática e idempotente ao carregar/salvar workflows custom. Para workflows custom RunPod `v2` totalmente resolvidos no grafo, enviar `patch_mode: "media_only"` (e `media_targets` opcionais) ao worker `runpod-minimax-h3` (branch `workflow-v2`), pulando as heurísticas legadas de `_patch()`.
 - **Motivo:** Elimina colisões ao ter múltiplos `random_seed` ou prompts renomeados, impede que erros de digitação em `target` quebrem a execução, e preserva Retrocompatibilidade 100% com workflows oficiais `v1` e clones que ainda dependem das heurísticas do worker RunPod.
 
+### ADR-08 — Poda por job de nós de mídia vazios no Comfy Cloud (`_prune_nodes`)
+- **Decisão:** Quando um parâmetro de mídia exposto (`node:<id>:<widget>`) é submetido vazio em `provider == "comfy_cloud"`, registrar seu `node_id` em `unfed_media_nodes` e podar o nó (e nós downstream cujos `inputs` fiquem vazios) apenas na cópia em memória do job antes do upload de mídia.
+- **Motivo:** Workflows importados do Comfy.org frequentemente trazem `LoadImage` preenchidos com arquivos de exemplo do servidor; podar apenas na cópia do job evita que a imagem padrão seja usada quando o slot é omitido, preservando o `.json` original e o workflow no Comfy.org intactos para execuções futuras com todas as imagens.
+
+### ADR-09 — Preservação de widgets promovidos de Subgraphs e `ComfySwitchNode`
+- **Decisão:** Na conversão UI → API (`_ui_to_api_with_promoted`), rastrear widgets promovidos por entradas de Subgraph e `proxyWidgets`, gravar o título legível em `_meta.title` de `ComfySwitchNode` e marcá-los como `recommended = True` e `promoted = True` em `inspect_workflow()`.
+- **Motivo:** Toggles e controles expostos na UI de Subgraphs (ex.: `custom_size` em `ComfySwitchNode.switch`, `refine_prompt`, `resolution`, `thinking`) antes perdiam o rótulo amigável e ficavam fora da seleção automática do Workflow Studio.
+
+### ADR-10 — Limpeza remota de mídia no Comfy Cloud após download confirmado
+- **Decisão:** Expor política `off` / `outputs` / `all` globalmente (`Settings.comfy_cloud_remote_cleanup`) e por workflow (`WorkflowMeta.remote_media_cleanup`), persistindo `_remote_cleanup` e `_remote_input_asset_ids` no `JobStore` (SQLite). Executar `DELETE /api/v2/assets/{id}` em modo *best-effort* somente após confirmação de gravação local (`size > 0`), limpando `remote_url` e marcando `remote_deleted = True`.
+- **Motivo:** Permite economizar armazenamento e aumentar privacidade no `cloud.comfy.org` sem risco de perda de dados caso o download falhe ou o ForgeHub seja reiniciado durante a execução.
+
 ---
 
 ## Lições Aprendidas em Testes Reais (`cloud.comfy.org`)
@@ -47,3 +59,5 @@ Este documento registra as decisões de design tomadas na construção do **Work
 | **Qwen 2.1 T2I (`TextGenerateV2`)** | `422 mtp: 20 is not a valid value` | `sampling_mode` é `COMFY_DYNAMICCOMBO_V3` com 7 sub-widgets em `widgets_values` | Consumo recursivo de `COMFY_DYNAMICCOMBO_V3` com prefixo `.` |
 | **Qwen 2.1 T2I (Prompt ignorado)** | Imagem gerada não seguia o prompt digitado | `459:474 (ComfySwitchNode)` com `switch=false` lia `on_false`, perdido na conversão do Subgraph | Síntese de `PrimitiveStringMultiline` conectado a `459:471.prompt` e `459:474.on_false` |
 | **SeedVR2 7B Upscale** | `422 invalid_body: content_type is required and must be sent before the file field` | `POST /api/v2/assets` faz streaming e exige `content_type` e `file_path` **antes** de `file`, além de referência `core/ASSET` no grafo | `upload_asset` reordenado + `_build_comfy_asset_ref` gerando `core/ASSET` |
+| **Qwen 2.1 Edit (`images_2` vazio)** | Enviar apenas 1 imagem fazia o modelo usar a camisa padrão da 2ª imagem do Comfy.org | `LoadImage` (`475`) não preenchido mantinha o valor padrão do template no grafo submetido | `unfed_media_nodes` + `_prune_nodes` removem o loader vazio e desconectam suas entradas no job |
+| **Qwen 2.1 Edit (`custom_size`)** | Toggle `custom_size` do Subgraph não era importado pelo Workflow Studio | `custom_size` vira `ComfySwitchNode.switch`, fora de `_RECOMMENDED_WIDGET_NAMES` e sem rótulo do Subgraph | `_ui_to_api_with_promoted` propaga rótulos e marca widgets promovidos / `ComfySwitchNode` como `recommended` |

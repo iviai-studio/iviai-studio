@@ -18,6 +18,7 @@ import type {
   ForgeHubClient,
   ForgeHubSettings,
   ForgehubBridge,
+  RemoteMediaCleanup,
   RunpodEndpoint,
   StorageCleanupSummary,
   UpdateInfo,
@@ -53,6 +54,7 @@ interface SavedSnapshot {
   endpointId: string;
   comfyCloudBaseUrl: string;
   comfyCloudSendPartnerKey: boolean;
+  comfyCloudRemoteCleanup: RemoteMediaCleanup;
   llmUrl: string;
   llmModel: string;
   enhancerDefaultEngine: EnhancerEngine;
@@ -127,6 +129,7 @@ export default function SettingsDialog({
   const [comfyCloudKeySet, setComfyCloudKeySet] = useState(false);
   const [comfyCloudBaseUrl, setComfyCloudBaseUrl] = useState("https://cloud.comfy.org");
   const [comfyCloudSendPartnerKey, setComfyCloudSendPartnerKey] = useState(false);
+  const [comfyCloudRemoteCleanup, setComfyCloudRemoteCleanup] = useState<RemoteMediaCleanup>("off");
   const [comfyCloudTesting, setComfyCloudTesting] = useState(false);
   const [comfyCloudMsg, setComfyCloudMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [service, setService] = useState("openrouter");
@@ -170,6 +173,7 @@ export default function SettingsDialog({
     endpointId: "",
     comfyCloudBaseUrl: "https://cloud.comfy.org",
     comfyCloudSendPartnerKey: false,
+    comfyCloudRemoteCleanup: "off",
     llmUrl: "",
     llmModel: "",
     enhancerDefaultEngine: "qwenvl",
@@ -354,6 +358,11 @@ export default function SettingsDialog({
     setComfyCloudBaseUrl(loadedComfyUrl);
     const loadedSendPartnerKey = Boolean(s.comfy_cloud_send_partner_key);
     setComfyCloudSendPartnerKey(loadedSendPartnerKey);
+    const loadedRemoteCleanup: RemoteMediaCleanup =
+      s.comfy_cloud_remote_cleanup === "outputs" || s.comfy_cloud_remote_cleanup === "all"
+        ? s.comfy_cloud_remote_cleanup
+        : "off";
+    setComfyCloudRemoteCleanup(loadedRemoteCleanup);
     setComfyCloudMsg(null);
     const svc = LLM_SERVICES.find((x) => x.url === s.chat_llm_url);
     const defSvc = LLM_SERVICES.find((x) => x.id === "runpod-glm")!;
@@ -386,6 +395,7 @@ export default function SettingsDialog({
       endpointId: s.runpod_endpoint_id,
       comfyCloudBaseUrl: loadedComfyUrl,
       comfyCloudSendPartnerKey: loadedSendPartnerKey,
+      comfyCloudRemoteCleanup: loadedRemoteCleanup,
       llmUrl: resolvedLlmUrl,
       llmModel: s.chat_llm_model,
       enhancerDefaultEngine: loadedDefaultEngine,
@@ -661,6 +671,7 @@ export default function SettingsDialog({
   const comfyCloudDirty =
     comfyCloudBaseUrl.trim() !== savedSnapshot.comfyCloudBaseUrl ||
     comfyCloudSendPartnerKey !== savedSnapshot.comfyCloudSendPartnerKey ||
+    comfyCloudRemoteCleanup !== savedSnapshot.comfyCloudRemoteCleanup ||
     Boolean(comfyCloudKey);
 
   const llmDirty =
@@ -752,6 +763,7 @@ export default function SettingsDialog({
         comfy_cloud_api_key: comfyCloudKey || undefined,
         comfy_cloud_base_url: comfyCloudBaseUrl.trim() || undefined,
         comfy_cloud_send_partner_key: comfyCloudSendPartnerKey,
+        comfy_cloud_remote_cleanup: comfyCloudRemoteCleanup,
         chat_llm_url: llmUrl,
         chat_llm_model: llmModel,
         chat_llm_key: llmKey || undefined,
@@ -777,10 +789,16 @@ export default function SettingsDialog({
       setComfyCloudBaseUrl(savedComfyUrl);
       const savedSendPartnerKey = Boolean(s.comfy_cloud_send_partner_key);
       setComfyCloudSendPartnerKey(savedSendPartnerKey);
+      const savedRemoteCleanup: RemoteMediaCleanup =
+        s.comfy_cloud_remote_cleanup === "outputs" || s.comfy_cloud_remote_cleanup === "all"
+          ? s.comfy_cloud_remote_cleanup
+          : "off";
+      setComfyCloudRemoteCleanup(savedRemoteCleanup);
       setSavedSnapshot({
         endpointId: s.runpod_endpoint_id,
         comfyCloudBaseUrl: savedComfyUrl,
         comfyCloudSendPartnerKey: savedSendPartnerKey,
+        comfyCloudRemoteCleanup: savedRemoteCleanup,
         llmUrl,
         llmModel,
         enhancerDefaultEngine,
@@ -1490,6 +1508,23 @@ export default function SettingsDialog({
                           {t.comfyCloudCustomHostKeyWarning}
                         </div>
                       )}
+                    <div className="mt-3 space-y-1">
+                      <label className="block text-[12px] font-medium text-text">
+                        {t.comfyCloudRemoteCleanup}
+                      </label>
+                      <select
+                        value={comfyCloudRemoteCleanup}
+                        onChange={(e) => setComfyCloudRemoteCleanup(e.target.value as RemoteMediaCleanup)}
+                        className="w-full rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 text-[12px] text-text outline-none focus:border-accent/70"
+                      >
+                        <option value="off">{t.remoteCleanupOff}</option>
+                        <option value="outputs">{t.remoteCleanupOutputs}</option>
+                        <option value="all">{t.remoteCleanupAll}</option>
+                      </select>
+                      <p className="text-[10.5px] leading-relaxed text-faint">
+                        {t.comfyCloudRemoteCleanupHint}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">

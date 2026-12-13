@@ -10,6 +10,7 @@ class WorkflowParameter(BaseModel):
     label: str = ""
     type: str = "text"  # text | int | float | select | images | video
     target: str = "job"  # "job" | "node:<id>:<widget>" | "prompt" (appended to prompt)
+    targets: list[str] = Field(default_factory=list)  # ordered multi-node targets (e.g. ["node:470:image", ...])
     role: str | None = None  # v2 semantic role (see param_roles.VALID_ROLES); None = infer from legacy key/type
     widget: str | None = None  # optional display control override (aspect_ratio, searchable_select, chips, toggle, textarea, wildcard_textarea, input, select)
     section: str | None = None  # optional form section override (Prompt, Generation, Post-processing, Parameters)
@@ -48,6 +49,7 @@ class WorkflowMeta(BaseModel):
     is_custom: bool = False
     schema_version: int = 1  # 2 = parameters carry explicit `role`; custom (Studio) workflows are always 2
     send_comfy_org_key: bool | None = None  # None = inherit Settings.comfy_cloud_send_partner_key
+    remote_media_cleanup: Literal["off", "outputs", "all"] | None = None  # None = inherit Settings.comfy_cloud_remote_cleanup
 
 
 class WorkflowListResponse(BaseModel):
@@ -126,6 +128,7 @@ class OutputFile(BaseModel):
     type: str
     url: str
     remote_url: str | None = None  # original Public Endpoint URL (chaining inputs; expires ~7d)
+    remote_deleted: bool = False
     thumb: str | None = None
     size: int | None = None
     mtime: float | None = None
@@ -334,6 +337,7 @@ class JobOutput(BaseModel):
     mtime: float | None = None
     media_type: str = "image"  # image | video | audio | file
     exists: bool = True
+    remote_deleted: bool = False
 
 
 class JobRecord(BaseModel):

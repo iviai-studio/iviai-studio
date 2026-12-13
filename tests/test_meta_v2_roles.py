@@ -292,3 +292,32 @@ def test_validator_blocks_invalid_target_with_error():
     assert res["valid"] is False
     codes = _codes(res)
     assert "invalid_node_target" in codes and "missing_node" in codes
+
+
+@pytest.mark.asyncio
+async def test_runpod_media_only_expands_ordered_targets():
+    from forgehub_backend.param_roles import node_addresses
+
+    p = {
+        "key": "images",
+        "role": "media_image",
+        "type": "images",
+        "target": "node:470:image",
+        "targets": ["node:470:image", "node:475:image", "node:503:image"],
+        "max": 3,
+    }
+    assert node_addresses(p) == ["470:image", "475:image", "503:image"]
+
+    meta = _custom_v2([p])
+    backend = _Backend()
+    await _submit_single_job(
+        backend,
+        {},
+        meta,
+        ExecuteRequest(workflow_id="c", images=["a.png", "b.png"]),
+        "",
+    )
+    assert backend.job_input["patch_mode"] == "media_only"
+    assert backend.job_input["media_targets"] == {
+        "images": ["470:image", "475:image", "503:image"]
+    }

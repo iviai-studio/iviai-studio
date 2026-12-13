@@ -31,6 +31,7 @@ from forgehub_backend.param_roles import (
     ROLE_PRIMARY_PROMPT,
     ROLE_RANDOM_SEED,
     collect_media_params,
+    collect_media_params_multi,
     effective_role,
     first_with_role,
     is_seed_name,
@@ -374,6 +375,7 @@ async def get_settings():
         "comfy_cloud_api_key_set": bool(SETTINGS.comfy_cloud_api_key),
         "comfy_cloud_base_url": SETTINGS.comfy_cloud_base_url,
         "comfy_cloud_send_partner_key": SETTINGS.comfy_cloud_send_partner_key,
+        "comfy_cloud_remote_cleanup": SETTINGS.comfy_cloud_remote_cleanup,
         "chat_base_url": SETTINGS.chat_base_url,
         "chat_llm_url": SETTINGS.chat_llm_url,
         "chat_llm_model": SETTINGS.chat_llm_model,
@@ -1473,19 +1475,22 @@ async def _submit_single_job(
     provider = getattr(meta, "provider", "runpod")
     inputs_record: dict[str, Any] = {}
     if provider == "comfy_cloud":
-        media_params = collect_media_params(meta.parameters, bypass_group_names)
+        media_params = collect_media_params_multi(meta.parameters, bypass_group_names)
         if media_params:
             media_bindings: list[dict[str, Any]] = []
+            unfed_media_nodes: list[str] = []
+            patched_media_nodes: set[str] = set()
+            has_unbound_image_param = False
             image_params_count = sum(1 for _, k, _ in media_params if k == "images")
             legacy_images = [x for x in request.images if isinstance(x, str) and x.strip()]
             legacy_img_idx = 0
             used_legacy_video = False
             used_legacy_audio = False
 
-            for p, kind, node_addr in media_params:
+            for p, kind, node_addrs in media_params:
                 pkey = str(p.get("key") or "")
-                if node_addr:
-                    node_params.pop(node_addr, None)
+                for addr in node_addrs:
+                    node_params.pop(addr, None)
                 if pkey:
                     job_params.pop(pkey, None)
 
@@ -1515,13 +1520,22 @@ async def _submit_single_job(
                         vals = [request.audio]
                         used_legacy_audio = True
 
+                if kind == "images" and not node_addrs:
+                    has_unbound_image_param = True
+
                 for idx, val in enumerate(vals):
-                    binding_target = node_addr if (node_addr and idx == 0) else None
+                    binding_target = node_addrs[idx] if idx < len(node_addrs) else None
                     media_bindings.append({"kind": kind, "target": binding_target, "value": val})
+                    if binding_target:
+                        patched_media_nodes.add(binding_target.rpartition(":")[0])
                     if kind == "video" and "video" not in inputs_record:
                         inputs_record["video"] = val
                     elif kind == "audio" and "audio" not in inputs_record:
                         inputs_record["audio"] = val
+                for unused_addr in node_addrs[len(vals):]:
+                    nid, sep, _ = unused_addr.rpartition(":")
+                    if sep and nid:
+                        unfed_media_nodes.append(nid)
 
             if request.images:
                 inputs_record["images"] = list(request.images)
@@ -1529,6 +1543,14 @@ async def _submit_single_job(
                 inputs_record["media_slots"] = {k: list(v) for k, v in request.media_slots.items()}
             if media_bindings:
                 job_input["media_bindings"] = media_bindings
+            unfed_media_nodes = [
+                nid for nid in dict.fromkeys(unfed_media_nodes)
+                if nid not in patched_media_nodes
+            ]
+            if unfed_media_nodes:
+                job_input["unfed_media_nodes"] = unfed_media_nodes
+            if has_unbound_image_param:
+                job_input["prune_unfed_image_loaders"] = True
         else:
             if request.images:
                 job_input["images"] = request.images
@@ -1568,6 +1590,11 @@ async def _submit_single_job(
         if meta.send_comfy_org_key is not None
         else bool(SETTINGS.comfy_cloud_send_partner_key)
     )
+    remote_media_cleanup = (
+        meta.remote_media_cleanup
+        if meta.remote_media_cleanup in ("off", "outputs", "all")
+        else SETTINGS.comfy_cloud_remote_cleanup
+    )
 
     try:
         return await backend.queue(
@@ -1586,6 +1613,7 @@ async def _submit_single_job(
             public_endpoint=meta.public_endpoint,
             provider=provider,
             send_partner_key=send_partner_key,
+            remote_media_cleanup=remote_media_cleanup,
         )
     except Exception as exc:
         # Persist immediate submission errors so users can inspect and re-import them from history.

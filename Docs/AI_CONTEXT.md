@@ -18,14 +18,14 @@ The **Workflow Studio** enables users to:
 ### Backend (`forgehub_backend/`)
 | File | Responsibility |
 |---|---|
-| `comfy_cloud_client.py` | Async HTTP client for Comfy v1 (`/api/user`, `/api/userdata`, `/api/object_info`) and v2 (`/api/v2/assets`, `/api/v2/jobs`). |
+| `comfy_cloud_client.py` | Async HTTP client for Comfy v1 (`/api/user`, `/api/userdata`, `/api/object_info`) and v2 (`/api/v2/assets`, `/api/v2/jobs`, `delete_asset()`). |
 | `param_roles.py` | Schema v2 semantic roles (`VALID_ROLES`), `effective_role()` with v1 legacy fallback, idempotent `migrate_meta_dict_to_v2()`, and `runpod_media_only_plan()`. |
-| `workflow_inspector.py` | `ui_to_api()` (subgraph flattening, `COMFY_DYNAMICCOMBO_V3`, selective `Primitive*` synthesis), `inspect_workflow()` (emits v2), `merge_meta_on_update()`, `validate_workflow_meta()` (role-aware). |
+| `workflow_inspector.py` | `ui_to_api()` / `_ui_to_api_with_promoted()` (subgraph flattening, promoted widget tracking, `COMFY_DYNAMICCOMBO_V3`, selective `Primitive*` synthesis), `inspect_workflow()` (emits v2), `merge_meta_on_update()`, `validate_workflow_meta()` (role-aware). |
 | `workflow_catalog.py` | Discovers official `workflows/`, `storage/custom_workflows/runpod/`, and `storage/custom_workflows/comfy-cloud/`. Blocks editing/deleting official RunPod workflows (`403`). Auto-migrates custom workflows to `schema_version: 2` on load/save. |
-| `executor.py` | Dispatches jobs to `comfy_cloud` or `runpod` (with `patch_mode: "media_only"` for graph-resolved custom v2), uploads input media (`_upload_and_patch_comfy_cloud_media` + `core/ASSET`), patches graph parameters (`_apply_parameters`), bypasses nodes (`_bypass_nodes`), polls status (`_normalize_comfy_cloud_status`), downloads outputs with auth headers. |
-| `main.py` | HTTP routes (`/comfy-cloud/*`, `/workflows/inspect`, `/workflows/validate`, `/workflows/custom*`, `/workflows/{id}/clone`), role-driven `_split_parameters()`, `Prompt Assist`, multi-`random_seed` (`-1`), and `patch_mode: "media_only"` in `_submit_single_job()`. |
-| `models.py` | `WorkflowParameter` (`role`), `WorkflowMeta` (`schema_version`, `provider`, `comfy_cloud_url`, `remote_source_path`, `base_workflow_id`, `is_custom`), `JobRecord` (`provider`), `BatchRecord` (`provider`). |
-| `config.py` | `SETTINGS.comfy_cloud_api_key`, `SETTINGS.comfy_cloud_base_url`, `custom_runpod_workflows_dir`, `custom_comfy_cloud_workflows_dir`. |
+| `executor.py` | Dispatches jobs to `comfy_cloud` or `runpod` (with `patch_mode: "media_only"` for graph-resolved custom v2), prunes unfed media loaders (`_prune_nodes`), uploads input media (`_upload_and_patch_comfy_cloud_media` + `core/ASSET`), patches graph parameters (`_apply_parameters`), bypasses nodes (`_bypass_nodes`), polls status (`_normalize_comfy_cloud_status`), downloads outputs with auth headers, and performs best-effort remote asset cleanup after confirmed download. |
+| `main.py` | HTTP routes (`/comfy-cloud/*`, `/workflows/inspect`, `/workflows/validate`, `/workflows/custom*`, `/workflows/{id}/clone`), role-driven `_split_parameters()`, `Prompt Assist`, multi-`random_seed` (`-1`), `unfed_media_nodes`, `remote_media_cleanup` resolution, and `patch_mode: "media_only"` in `_submit_single_job()`. |
+| `models.py` | `WorkflowParameter` (`role`), `WorkflowMeta` (`schema_version`, `provider`, `comfy_cloud_url`, `remote_source_path`, `base_workflow_id`, `is_custom`, `remote_media_cleanup`), `OutputFile` / `JobOutput` (`remote_deleted`), `JobRecord` (`provider`), `BatchRecord` (`provider`). |
+| `config.py` | `SETTINGS.comfy_cloud_api_key`, `SETTINGS.comfy_cloud_base_url`, `SETTINGS.comfy_cloud_remote_cleanup`, `custom_runpod_workflows_dir`, `custom_comfy_cloud_workflows_dir`. |
 | `job_store.py` | SQLite persistence of `provider` on jobs and batches. |
 | `files.py` | Authenticated output file downloads (`headers` passed to `aiohttp`). |
 
@@ -42,6 +42,7 @@ The **Workflow Studio** enables users to:
 | `i18n.ts` | Translations in `en`, `it`, `es`, `pt` (all keys MUST exist in all 4 locales). |
 
 ### Tests (`tests/`)
+- `tests/test_comfy_cloud_p1.py` (partner key, targeted media patching, empty media pruning, remote asset cleanup + restart persistence)
 - `tests/test_comfy_cloud_phase1.py` (client, settings, store)
 - `tests/test_comfy_cloud_phase2.py` (executor, media upload, polling, `core/ASSET`, v2 status/error)
 - `tests/test_comfy_cloud_phase3.py` (UI-to-API, subgraphs, `DynamicCombo`, `Primitive*` fan-out, validator, `Prompt Assist`, `Seed -1`, sync, clone)
@@ -74,6 +75,9 @@ The **Workflow Studio** enables users to:
    - Seed widgets import with `default: -1`. `_submit_single_job()` replaces negative integers on seed targets with `secrets.randbelow(2**53)` and logs the actual seed in `parameters_expanded`.
 6. **React card identity in `WorkflowStudioView.tsx`:**
    - Never key parameter cards by `p.key`. Use `paramUids` and `expandedAdvancedUids` kept in lockstep with `draftMeta.parameters`.
+7. **Comfy Cloud empty media pruning & remote cleanup:**
+   - Empty exposed `node:<id>:<widget>` media parameters are pruned per-job via `unfed_media_nodes` + `_prune_nodes()` without mutating stored workflow JSONs.
+   - Remote `DELETE /api/v2/assets/{id}` cleanup (`off` / `outputs` / `all`) MUST only run after confirmed local file write (`stat.st_size > 0`) and MUST remain best-effort (never failing the job). `_remote_cleanup` and `_remote_input_asset_ids` are persisted in `jobs.inputs_json` for restart resilience.
 
 ---
 

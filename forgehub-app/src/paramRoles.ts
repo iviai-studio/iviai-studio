@@ -42,6 +42,26 @@ export function nodeAddress(p: WorkflowParam): string | null {
   return null;
 }
 
+/** Ordered list of `<node_id>:<widget>` addresses from `targets` (or single `target`). */
+export function nodeAddresses(p: WorkflowParam): string[] {
+  const rawTargets = p.targets;
+  if (Array.isArray(rawTargets) && rawTargets.length > 0) {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of rawTargets) {
+      const s = String(item || "").trim();
+      const addr = s.startsWith("node:") ? s.slice(5).trim() : s;
+      if (addr && addr.includes(":") && !seen.has(addr)) {
+        seen.add(addr);
+        out.push(addr);
+      }
+    }
+    if (out.length > 0) return out;
+  }
+  const single = nodeAddress(p);
+  return single ? [single] : [];
+}
+
 export function inferLegacyRole(p: WorkflowParam, bypassGroups: string[] = []): ParamRole {
   const target = String(p.target || "job");
   if (p.key === "prompt") return "primary_prompt";

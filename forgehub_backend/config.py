@@ -125,6 +125,7 @@ _SETTINGS_KEYS = (
     "comfy_cloud_api_key",
     "comfy_cloud_base_url",
     "comfy_cloud_send_partner_key",
+    "comfy_cloud_remote_cleanup",
     "chat_base_url",
     "chat_llm_url",
     "chat_llm_model",
@@ -172,6 +173,8 @@ class Settings:
             os.getenv("COMFY_CLOUD_SEND_PARTNER_KEY", "false").strip().lower()
             in ("1", "true", "yes", "on")
         )
+        raw_cleanup = os.getenv("COMFY_CLOUD_REMOTE_CLEANUP", "off").strip().lower()
+        self.comfy_cloud_remote_cleanup = raw_cleanup if raw_cleanup in ("off", "outputs", "all") else "off"
         self.runpod_poll_interval = float(os.getenv("RUNPOD_POLL_INTERVAL", "5"))
         self.runpod_job_timeout = int(os.getenv("RUNPOD_JOB_TIMEOUT", "1800"))
         self.max_concurrent_downloads = max(1, int(os.getenv("FORGEHUB_MAX_CONCURRENT_DOWNLOADS", "3")))
@@ -320,6 +323,10 @@ def apply_overrides(data: dict):
         elif key == "enhancer_default_engine":
             val = str(value).strip().lower()
             if val in ("qwenvl", "prompt_assist"):
+                setattr(SETTINGS, key, val)
+        elif key == "comfy_cloud_remote_cleanup":
+            val = str(value).strip().lower()
+            if val in ("off", "outputs", "all"):
                 setattr(SETTINGS, key, val)
         elif key in ("enhancer_send_images", "favorites_only_default", "outputs_hidden", "comfy_cloud_send_partner_key"):
             if isinstance(value, bool):

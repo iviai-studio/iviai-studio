@@ -706,6 +706,7 @@ def _row_to_record(row: sqlite3.Row, check_files: bool = True) -> JobRecord:
             mtime=item.get("mtime"),
             media_type=str(item.get("media_type") or media_type_for(fname)),
             exists=exists,
+            remote_deleted=bool(item.get("remote_deleted", False)),
         ))
     return JobRecord(
         job_id=row["job_id"],

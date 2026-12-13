@@ -12,7 +12,7 @@ REM   forgehub.bat status          -> verifica se o servidor esta rodando
 REM   forgehub.bat logs            -> exibe as ultimas linhas do log
 REM
 REM Opcoes adicionais (combinaveis com start / restart):
-REM   --build                      -> recompila o frontend antes de iniciar
+REM   --build                      -> forca recompilacao do frontend antes de iniciar (auto-detecta alteracoes por padrao)
 REM   --fg                         -> executa em primeiro plano (logs no terminal)
 REM   --open                       -> abre o navegador ao concluir o inicio (padrao)
 REM   --no-open                    -> nao abre o navegador ao concluir o inicio
@@ -223,6 +223,15 @@ if not exist "%APP_DIR%\node_modules" (
 
 if not exist "%APP_DIR%\dist\index.html" set "DO_BUILD=1"
 
+if "%DO_BUILD%"=="0" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "$dist = Get-Item -LiteralPath '%APP_DIR%\dist\index.html' -ErrorAction SilentlyContinue; if (-not $dist) { exit 1 }; $dt = $dist.LastWriteTimeUtc; $files = @(); if (Test-Path '%APP_DIR%\src') { $files += Get-ChildItem -LiteralPath '%APP_DIR%\src' -Recurse -File }; foreach ($f in @('index.html','package.json','vite.config.mts','tsconfig.json')) { $p = Join-Path '%APP_DIR%' $f; if (Test-Path $p) { $files += Get-Item -LiteralPath $p } }; if ($files | Where-Object { $_.LastWriteTimeUtc -gt $dt } | Select-Object -First 1) { exit 1 } else { exit 0 }"
+    if errorlevel 1 (
+        echo [*] Alteracoes detectadas no frontend - recompilando...
+        set "DO_BUILD=1"
+    )
+)
+
 if "%DO_BUILD%"=="1" (
     echo [*] Compilando frontend...
     pushd "%APP_DIR%"
@@ -284,14 +293,19 @@ if exist "%ProgramFiles%\Firefox Developer Edition\firefox.exe" set "FF_DEV=%Pro
 if not defined FF_DEV if exist "%ProgramFiles(x86)%\Firefox Developer Edition\firefox.exe" set "FF_DEV=%ProgramFiles(x86)%\Firefox Developer Edition\firefox.exe"
 if not defined FF_DEV if exist "%LOCALAPPDATA%\Firefox Developer Edition\firefox.exe" set "FF_DEV=%LOCALAPPDATA%\Firefox Developer Edition\firefox.exe"
 set "FORGEHUB_OPEN_EXE="
-set "FORGEHUB_OPEN_URL=%BASE_URL%"
+set "OPEN_URL=%BASE_URL%"
+if exist "%APP_DIR%\dist\index.html" (
+    for /f "usebackq delims=" %%T in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "(Get-Item -LiteralPath '%APP_DIR%\dist\index.html').LastWriteTimeUtc.Ticks"`) do set "OPEN_URL=%BASE_URL%/?v=%%T"
+)
+set "FORGEHUB_OPEN_URL=%OPEN_URL%"
 if defined FF_DEV (
-    echo [*] Abrindo Firefox Developer Edition ^(perfil "default"^) -^> %BASE_URL%
+    echo [*] Abrindo Firefox Developer Edition ^(perfil "default"^) -^> %OPEN_URL%
     set "FORGEHUB_OPEN_EXE=!FF_DEV!"
 ) else (
-    echo [i] Firefox Developer Edition nao encontrado; abrindo navegador padrao -^> %BASE_URL%
+    echo [i] Firefox Developer Edition nao encontrado; abrindo navegador padrao -^> %OPEN_URL%
 )
 REM Lanca via shell do Desktop (explorer.exe) com SW_SHOWNORMAL para evitar herdar SW_HIDE/ConPTY do terminal
+REM e traz a janela do navegador para o primeiro plano via Win32.
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$exe = $env:FORGEHUB_OPEN_EXE; $url = $env:FORGEHUB_OPEN_URL; $target = if ($exe) { $exe } else { $url }; $q = [char]34; $argsStr = if ($exe) { '-P ' + $q + 'default' + $q + ' ' + $q + $url + $q } else { '' }; $launched = $false; try { $shell = New-Object -ComObject Shell.Application; $desktop = $shell.Windows().FindWindowSW(0, $null, 8, [ref]0, 1); if ($desktop) { $desktop.Document.Application.ShellExecute($target, $argsStr, '', 'open', 1); $launched = $true } } catch {}; if (-not $launched) { if ($exe) { Start-Process -FilePath $exe -ArgumentList '-P','default',$url -WindowStyle Normal } else { Start-Process -FilePath $url -WindowStyle Normal } }"
+  "$exe = $env:FORGEHUB_OPEN_EXE; $url = $env:FORGEHUB_OPEN_URL; $target = if ($exe) { $exe } else { $url }; $q = [char]34; $argsStr = if ($exe) { '-P ' + $q + 'default' + $q + ' ' + $q + $url + $q } else { '' }; $launched = $false; try { $shell = New-Object -ComObject Shell.Application; $desktop = $shell.Windows().FindWindowSW(0, $null, 8, [ref]0, 1); if ($desktop) { $desktop.Document.Application.ShellExecute($target, $argsStr, '', 'open', 1); $launched = $true } } catch {}; if (-not $launched) { if ($exe) { Start-Process -FilePath $exe -ArgumentList '-P','default',$url -WindowStyle Normal } else { Start-Process -FilePath $url -WindowStyle Normal } }; Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class FhWin32 { [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr hWnd); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); [DllImport(\"user32.dll\")] public static extern bool IsIconic(IntPtr hWnd); [DllImport(\"user32.dll\")] public static extern bool BringWindowToTop(IntPtr hWnd); [DllImport(\"user32.dll\")] public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab); [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId); [DllImport(\"user32.dll\")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach); [DllImport(\"kernel32.dll\")] public static extern uint GetCurrentThreadId(); }' -ErrorAction SilentlyContinue; $names = if ($exe) { @('firefox') } else { @('firefox','chrome','msedge','brave','opera') }; $hwnd = [IntPtr]::Zero; for ($i = 0; $i -lt 15; $i++) { $procs = Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }; if ($exe) { $matched = $procs | Where-Object { try { $_.Path -eq $exe } catch { $false } }; if ($matched) { $procs = $matched } }; $p = $procs | Select-Object -First 1; if ($p) { $hwnd = $p.MainWindowHandle; break }; Start-Sleep -Milliseconds 200 }; if ($hwnd -ne [IntPtr]::Zero) { if ([FhWin32]::IsIconic($hwnd)) { [FhWin32]::ShowWindow($hwnd, 9) | Out-Null }; $fg = [FhWin32]::GetForegroundWindow(); $fgPid = 0; $fgTid = [FhWin32]::GetWindowThreadProcessId($fg, [ref]$fgPid); $curTid = [FhWin32]::GetCurrentThreadId(); if ($fgTid -ne 0 -and $fgTid -ne $curTid) { [FhWin32]::AttachThreadInput($curTid, $fgTid, $true) | Out-Null }; [FhWin32]::BringWindowToTop($hwnd) | Out-Null; [FhWin32]::SetForegroundWindow($hwnd) | Out-Null; [FhWin32]::SwitchToThisWindow($hwnd, $true); if ($fgTid -ne 0 -and $fgTid -ne $curTid) { [FhWin32]::AttachThreadInput($curTid, $fgTid, $false) | Out-Null } }"
 goto :eof

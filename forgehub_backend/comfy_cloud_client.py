@@ -183,6 +183,23 @@ class ComfyCloudClient:
         resp = await self._request("POST", "/api/v2/assets", data=form)
         return resp if isinstance(resp, dict) else {"result": resp}
 
+    async def delete_asset(self, asset_id: str) -> bool:
+        """Delete a remote asset record (DELETE /api/v2/assets/{id}).
+
+        Returns True when deleted or already absent (404), False if asset_id is empty.
+        """
+        aid = (asset_id or "").strip()
+        if not aid:
+            return False
+        session = await self._session_or_new()
+        encoded = urllib.parse.quote(aid, safe="")
+        url = f"{self.base_url}/api/v2/assets/{encoded}"
+        async with session.request("DELETE", url) as response:
+            if response.ok or response.status == 404:
+                return True
+            body = await response.text()
+            raise RuntimeError(f"Comfy Cloud DELETE asset {response.status}: {body[:500]}")
+
     async def submit_job(
         self,
         prompt_graph: dict[str, Any],

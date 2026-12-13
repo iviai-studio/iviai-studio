@@ -36,7 +36,7 @@ import type {
   WorkflowValidationResult,
 } from "../../api";
 import { useT } from "../../i18n";
-import { PARAM_ROLES, SCHEMA_VERSION, effectiveRole, migrateParamsToV2, nodeAddress } from "../../paramRoles";
+import { PARAM_ROLES, SCHEMA_VERSION, effectiveRole, migrateParamsToV2, nodeAddress, nodeAddresses } from "../../paramRoles";
 import ModeSwitcher, { AppMode } from "../ModeSwitcher";
 import RecipeForm from "../RecipeForm";
 import { Badge, Button, Label, Select, TextArea, TextInput } from "../ui";
@@ -262,7 +262,11 @@ export default function WorkflowStudioView({
         n.title.toLowerCase().includes(q) ||
         n.class_type.toLowerCase().includes(q) ||
         n.node_id.toLowerCase().includes(q) ||
-        n.widgets.some((w) => w.widget.toLowerCase().includes(q)),
+        n.widgets.some(
+          (w) =>
+            w.widget.toLowerCase().includes(q) ||
+            w.label.toLowerCase().includes(q),
+        ),
     );
   }, [nodes, nodeQuery]);
 
@@ -472,6 +476,28 @@ export default function WorkflowStudioView({
       }
       return { ...meta, parameters: nextParams };
     }
+    if (fix.action === "clamp_max_to_targets" && typeof fix.param_index === "number") {
+      const nextParams = [...(meta.parameters || [])];
+      const cur = nextParams[fix.param_index];
+      if (cur && typeof fix.max === "number") {
+        nextParams[fix.param_index] = { ...cur, max: fix.max };
+      }
+      return { ...meta, parameters: nextParams };
+    }
+    if (fix.action === "bind_all_image_loaders" && typeof fix.param_index === "number" && Array.isArray(fix.targets)) {
+      const nextParams = [...(meta.parameters || [])];
+      const cur = nextParams[fix.param_index];
+      const targets = fix.targets.map((x) => String(x)).filter(Boolean);
+      if (cur && targets.length > 0) {
+        nextParams[fix.param_index] = {
+          ...cur,
+          target: targets[0],
+          targets,
+          max: targets.length,
+        };
+      }
+      return { ...meta, parameters: nextParams };
+    }
     if (fix.action === "migrate_to_v2") {
       return {
         ...meta,
@@ -648,19 +674,22 @@ export default function WorkflowStudioView({
 
   const isWidgetSelected = (w: InspectedWidget) => {
     if (!draftMeta) return false;
-    return (draftMeta.parameters || []).some((p) => {
-      const pair = paramTargetPair(p);
-      return pair?.nodeId === w.node_id && pair?.widget === w.widget;
-    });
+    const addr = `${w.node_id}:${w.widget}`;
+    return (draftMeta.parameters || []).some((p) => nodeAddresses(p).includes(addr));
   };
 
   const toggleWidget = (w: InspectedWidget) => {
+    const addr = `${w.node_id}:${w.widget}`;
+    const nodeTarget = `node:${addr}`;
     const curList = draftMeta?.parameters || [];
-    const curExistingIdx = curList.findIndex((p) => {
-      const pair = paramTargetPair(p);
-      return pair?.nodeId === w.node_id && pair?.widget === w.widget;
-    });
-    if (curExistingIdx >= 0) {
+    const curExistingIdx = curList.findIndex((p) => nodeAddresses(p).includes(addr));
+    const curParam = curExistingIdx >= 0 ? curList[curExistingIdx] : null;
+    const willRemoveWholeParam =
+      curExistingIdx >= 0 &&
+      (!curParam?.targets?.length ||
+        curParam.targets.filter((t) => t !== nodeTarget && t !== addr).length === 0);
+
+    if (willRemoveWholeParam) {
       const removedUid = paramUids[curExistingIdx];
       setParamUids((u) => u.filter((_, i) => i !== curExistingIdx));
       if (removedUid) {
@@ -670,18 +699,30 @@ export default function WorkflowStudioView({
           return next;
         });
       }
-    } else {
+    } else if (curExistingIdx < 0) {
       setParamUids((u) => [...u, nextUid()]);
     }
 
     updateMeta((prev) => {
       const list = [...(prev.parameters || [])];
-      const existingIdx = list.findIndex((p) => {
-        const pair = paramTargetPair(p);
-        return pair?.nodeId === w.node_id && pair?.widget === w.widget;
-      });
+      const existingIdx = list.findIndex((p) => nodeAddresses(p).includes(addr));
       if (existingIdx >= 0) {
-        list.splice(existingIdx, 1);
+        const cur = list[existingIdx];
+        if (cur?.targets && cur.targets.length > 1) {
+          const nextTargets = cur.targets.filter((t) => t !== nodeTarget && t !== addr);
+          const nextMax =
+            cur.type === "images" && cur.max === cur.targets.length
+              ? Math.max(1, nextTargets.length)
+              : cur.max;
+          list[existingIdx] = {
+            ...cur,
+            targets: nextTargets,
+            target: nextTargets[0] || cur.target,
+            max: nextMax,
+          };
+        } else {
+          list.splice(existingIdx, 1);
+        }
       } else {
         const nextParam: WorkflowParam = {
           key: w.key,
@@ -960,6 +1001,77 @@ export default function WorkflowStudioView({
         ],
       };
     });
+  };
+
+  const imageLoaderWidgets = useMemo(
+    () =>
+      nodes.flatMap((n) =>
+        n.widgets
+          .filter((w) => w.type === "images")
+          .map((w) => ({
+            value: `node:${n.node_id}:${w.widget}`,
+            nodeId: n.node_id,
+            title: n.title || n.class_type,
+            widget: w.widget,
+            connected: w.connected !== false,
+            consumerHint: w.consumer_hint || "",
+          }))
+      ),
+    [nodes]
+  );
+
+  const autoBindImageTargets = (idx: number) => {
+    const connected = imageLoaderWidgets.filter((w) => w.connected);
+    const chosen = (connected.length > 0 ? connected : imageLoaderWidgets).map((w) => w.value);
+    if (chosen.length === 0) return;
+    updateParamAt(idx, {
+      target: chosen[0],
+      targets: chosen,
+      max: chosen.length,
+    });
+  };
+
+  const imageParamCount = useMemo(
+    () => (draftMeta?.parameters || []).filter((p) => p.type === "images").length,
+    [draftMeta]
+  );
+
+  const consolidateImageParams = () => {
+    if (!draftMeta) return;
+    const params = draftMeta.parameters || [];
+    const imageIndices = params
+      .map((p, i) => (p.type === "images" ? i : -1))
+      .filter((i) => i >= 0);
+    if (imageIndices.length < 2) return;
+
+    const firstIdx = imageIndices[0];
+    const combinedTargets: string[] = [];
+    const seen = new Set<string>();
+    for (const i of imageIndices) {
+      for (const addr of nodeAddresses(params[i])) {
+        const tVal = `node:${addr}`;
+        if (!seen.has(tVal)) {
+          seen.add(tVal);
+          combinedTargets.push(tVal);
+        }
+      }
+    }
+    const first = params[firstIdx];
+    const mergedParam: WorkflowParam = {
+      ...first,
+      target: combinedTargets[0] || first.target,
+      targets: combinedTargets.length > 0 ? combinedTargets : undefined,
+      max: Math.max(1, combinedTargets.length || first.max || imageIndices.length),
+      label:
+        combinedTargets.length > 1
+          ? `Images (max. ${combinedTargets.length})`
+          : first.label,
+    };
+    const nextParams = params
+      .map((p, i) => (i === firstIdx ? mergedParam : p))
+      .filter((_, i) => i === firstIdx || !imageIndices.includes(i));
+    resetParamUidsFor(nextParams);
+    updateMeta((prev) => ({ ...prev, parameters: nextParams }));
   };
 
   const switchEditorMode = (target: "visual" | "json") => {
@@ -1542,9 +1654,14 @@ export default function WorkflowStudioView({
                     <div className="space-y-1">
                       {node.widgets.map((w) => {
                         const checked = isWidgetSelected(w);
+                        const displayName = w.promoted ? w.label : w.widget;
+                        const hasDistinctRaw =
+                          w.promoted &&
+                          w.label.toLowerCase() !== w.widget.replace(/_/g, " ").toLowerCase();
                         return (
                           <label
                             key={w.key}
+                            title={hasDistinctRaw ? `${w.label} (${w.widget})` : w.label}
                             className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11.5px] hover:bg-panel-hover"
                           >
                             <input
@@ -1553,7 +1670,22 @@ export default function WorkflowStudioView({
                               onChange={() => toggleWidget(w)}
                               className="h-3.5 w-3.5 rounded border-border-strong accent-accent"
                             />
-                            <span className="min-w-0 flex-1 truncate text-text">{w.widget}</span>
+                            <span className="min-w-0 flex-1 truncate text-text">
+                              {displayName}
+                              {hasDistinctRaw && (
+                                <span className="ml-1.5 font-mono text-[9.5px] text-faint">
+                                  ({w.widget})
+                                </span>
+                              )}
+                            </span>
+                            {w.promoted && (
+                              <span
+                                title="Exposed on subgraph UI"
+                                className="shrink-0 rounded bg-accent/15 px-1 py-0.5 text-[8.5px] font-semibold uppercase tracking-wide text-accent-hover"
+                              >
+                                UI
+                              </span>
+                            )}
                             <span className="shrink-0 font-mono text-[9.5px] text-faint">
                               {w.type}
                             </span>
@@ -1708,6 +1840,30 @@ export default function WorkflowStudioView({
                               {t.comfyCloudCustomHostKeyWarning}
                             </div>
                           )}
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10.5px] text-muted">
+                          {t.studioRemoteCleanupLabel}
+                        </label>
+                        <Select
+                          value={draftMeta.remote_media_cleanup ?? ""}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            updateMeta((m) => ({
+                              ...m,
+                              remote_media_cleanup:
+                                v === "off" || v === "outputs" || v === "all" ? v : null,
+                            }));
+                          }}
+                        >
+                          <option value="">{t.studioRemoteCleanupInherit}</option>
+                          <option value="off">{t.remoteCleanupOff}</option>
+                          <option value="outputs">{t.remoteCleanupOutputs}</option>
+                          <option value="all">{t.remoteCleanupAll}</option>
+                        </Select>
+                        <p className="mt-1 text-[10px] text-faint">
+                          {t.studioRemoteCleanupHint}
+                        </p>
                       </div>
                     </>
                   )}
@@ -2104,6 +2260,137 @@ export default function WorkflowStudioView({
                                 updateParamAt(idx, { max: Math.max(1, parseInt(e.target.value || "1", 10)) })
                               }
                             />
+                          </div>
+                        )}
+                        {p.type === "images" && (
+                          <div className="col-span-2 space-y-2 rounded-lg border border-border/70 bg-bg-elev/40 p-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <Label>{t.studioImageTargets}</Label>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {imageParamCount >= 2 && (
+                                  <button
+                                    type="button"
+                                    onClick={consolidateImageParams}
+                                    className="rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10.5px] font-semibold text-accent-hover hover:bg-accent/20"
+                                  >
+                                    {t.studioConsolidateImages}
+                                  </button>
+                                )}
+                                {imageLoaderWidgets.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => autoBindImageTargets(idx)}
+                                    className="rounded-md border border-border-strong bg-panel px-2 py-0.5 text-[10.5px] font-semibold text-text hover:border-accent"
+                                  >
+                                    {t.studioAutoBindImages}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {(() => {
+                              const currentTargets =
+                                p.targets && p.targets.length > 0
+                                  ? p.targets
+                                  : nodeAddresses(p).map((a) => `node:${a}`);
+                              const setTargetsList = (nextTargets: string[]) => {
+                                const nextMax =
+                                  p.max === currentTargets.length
+                                    ? Math.max(1, nextTargets.length)
+                                    : p.max;
+                                updateParamAt(idx, {
+                                  targets: nextTargets.length > 0 ? nextTargets : undefined,
+                                  target: nextTargets[0] || "job",
+                                  max: nextMax,
+                                });
+                              };
+                              const availableToAdd = imageLoaderWidgets.filter(
+                                (w) => !currentTargets.includes(w.value)
+                              );
+                              return (
+                                <div className="space-y-1.5">
+                                  {currentTargets.map((tVal, tIdx) => {
+                                    const metaW = imageLoaderWidgets.find((w) => w.value === tVal);
+                                    return (
+                                      <div
+                                        key={`${tVal}-${tIdx}`}
+                                        className="flex items-center gap-1.5 rounded-md border border-border bg-panel px-2 py-1 text-[11px]"
+                                      >
+                                        <span className="rounded bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-accent-hover">
+                                          #{tIdx + 1}
+                                        </span>
+                                        <span className="min-w-0 flex-1 truncate font-mono text-text" title={tVal}>
+                                          {tVal}
+                                        </span>
+                                        {metaW?.consumerHint && (
+                                          <span className="hidden truncate font-mono text-[10px] text-faint sm:inline">
+                                            → {metaW.consumerHint}
+                                          </span>
+                                        )}
+                                        {metaW && !metaW.connected && (
+                                          <span className="rounded bg-warning/15 px-1 py-0.5 font-mono text-[9px] text-warning">
+                                            {t.studioUnusedNode}
+                                          </span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          disabled={tIdx === 0}
+                                          onClick={() => {
+                                            const copy = [...currentTargets];
+                                            [copy[tIdx - 1], copy[tIdx]] = [copy[tIdx], copy[tIdx - 1]];
+                                            setTargetsList(copy);
+                                          }}
+                                          className="rounded p-0.5 text-muted hover:text-text disabled:opacity-30"
+                                          title="Move up"
+                                        >
+                                          <ArrowUp size={11} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={tIdx === currentTargets.length - 1}
+                                          onClick={() => {
+                                            const copy = [...currentTargets];
+                                            [copy[tIdx], copy[tIdx + 1]] = [copy[tIdx + 1], copy[tIdx]];
+                                            setTargetsList(copy);
+                                          }}
+                                          className="rounded p-0.5 text-muted hover:text-text disabled:opacity-30"
+                                          title="Move down"
+                                        >
+                                          <ArrowDown size={11} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setTargetsList(currentTargets.filter((_, j) => j !== tIdx))}
+                                          className="rounded p-0.5 text-muted hover:text-danger"
+                                          title="Remove"
+                                        >
+                                          <X size={11} />
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                  {availableToAdd.length > 0 && (
+                                    <Select
+                                      value=""
+                                      onChange={(e) => {
+                                        if (e.target.value) {
+                                          setTargetsList([...currentTargets, e.target.value]);
+                                        }
+                                      }}
+                                      className="text-[11px]"
+                                    >
+                                      <option value="">{t.studioAddImageTarget}</option>
+                                      {availableToAdd.map((w) => (
+                                        <option key={w.value} value={w.value}>
+                                          #{w.nodeId} {w.title}
+                                          {w.consumerHint ? ` (→ ${w.consumerHint})` : ""}
+                                          {!w.connected ? ` [${t.studioUnusedNode}]` : ""}
+                                        </option>
+                                      ))}
+                                    </Select>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
                         )}
                         {p.type === "text" && (p.widget === "wildcard_textarea" || effectiveRole(p, bypassGroupNames) === "primary_prompt") && (

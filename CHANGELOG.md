@@ -6,9 +6,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 ## [0.2.11] — Unreleased
 
 ### Added
+- **Comfy Cloud remote media cleanup** — configurable globally in **Settings → Comfy Cloud** (`comfy_cloud_remote_cleanup`) and per-workflow in **Workflow Studio** (`remote_media_cleanup`: inherit / `off` / `outputs` / `all`). Deletes remote `/api/v2/assets/{id}` records only after local download is confirmed (`size > 0`), persists cleanup state across restarts in SQLite, and marks `remote_deleted` / clears `remote_url`.
 - **Drag & drop media uploads** — image, video and audio parameters now accept files dropped directly onto the field (multi-file for image slots, MIME-filtered, accent highlight while dragging). Same upload pipeline as the file picker.
 
 ### Fixed
+- **Comfy Cloud empty media slot pruning** — when an exposed media parameter (`node:<id>:<widget>`) is left empty on submission, its loader node is pruned from the job graph (`_prune_nodes`) along with downstream links and emptied cascade nodes, preventing Comfy.org from reusing template default assets (while leaving the saved workflow untouched for future multi-image runs).
+- **Subgraph promoted widgets & `ComfySwitchNode` in Workflow Studio** — `ui_to_api` now tracks widgets promoted via Subgraph inputs and `proxyWidgets` (`_ui_to_api_with_promoted`), preserves readable `_meta.title` labels on `ComfySwitchNode` (e.g. `custom_size`, `refine_prompt`), marks them as `recommended` with `UI` badges in the Studio node inspector, and allows filtering by friendly label.
 - **Qwen enhancer preset names** — the Qwen Image 2.1 T2I/Edit metas referenced stale preset names (`Qwen Image T2I`, `Pony→Natural`, `QWEN › Storyboard` as default) that no longer exist in the node's preset list, failing prompt validation when the enhancer was on. Defaults now use `QWEN › Txt2img` / `QWEN › Edit`.
 
 ## [0.2.10] — Unreleased

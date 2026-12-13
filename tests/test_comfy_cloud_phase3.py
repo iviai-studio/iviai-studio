@@ -1417,3 +1417,250 @@ def test_seed_negative_one_randomizes_on_comfy_cloud_submission(tmp_path: Path, 
     assert isinstance(submitted_seeds[1], int) and 0 <= submitted_seeds[1] < 2**53
     assert submitted_seeds[0] != submitted_seeds[1]
     assert submitted_seeds[2] == 12345
+
+
+def test_inspect_subgraph_promoted_widgets_and_comfy_switch_node():
+    sg_id = "99999999-8888-7777-6666-555555555555"
+    ui_graph = {
+        "nodes": [
+            {
+                "id": 459,
+                "type": sg_id,
+                "inputs": [
+                    {"name": "custom_size", "type": "BOOLEAN", "widget": {"name": "custom_size"}, "link": None},
+                ],
+                "properties": {
+                    "proxyWidgets": [
+                        ["474", "resolution"],
+                        ["500", "thinking"],
+                        ["484", "switch"],
+                    ]
+                },
+                # custom_size=False (from sg_def), resolution=0, thinking=True, refine_prompt=False
+                "widgets_values": [False, 0, True, False],
+            }
+        ],
+        "links": [],
+        "definitions": {
+            "subgraphs": [
+                {
+                    "id": sg_id,
+                    "name": "Image Edit",
+                    "inputNode": {"id": -10},
+                    "outputNode": {"id": -20},
+                    "inputs": [{"name": "custom_size", "type": "BOOLEAN"}],
+                    "nodes": [
+                        {
+                            "id": 468,
+                            "type": "ComfySwitchNode",
+                            "inputs": [{"name": "switch", "type": "BOOLEAN", "link": 10}],
+                            "widgets_values": [False],
+                        },
+                        {
+                            "id": 484,
+                            "type": "ComfySwitchNode",
+                            "title": "refine_prompt",
+                            "inputs": [],
+                            "widgets_values": [False],
+                        },
+                        {
+                            "id": 474,
+                            "type": "TextEncodeQwenImage21",
+                            "inputs": [],
+                            "widgets_values": [1024],
+                        },
+                        {
+                            "id": 500,
+                            "type": "TextGenerateV2",
+                            "inputs": [],
+                            "widgets_values": [False],
+                        },
+                    ],
+                    "links": [
+                        {"id": 10, "origin_id": -10, "origin_slot": 0, "target_id": 468, "target_slot": 0, "type": "BOOLEAN"},
+                    ],
+                }
+            ]
+        },
+    }
+    object_info = {
+        "ComfySwitchNode": {"input": {"required": {"switch": ["BOOLEAN", {"default": False}]}}},
+        "TextEncodeQwenImage21": {"input": {"required": {"resolution": ["INT", {"default": 1024}]}}},
+        "TextGenerateV2": {"input": {"required": {"thinking": ["BOOLEAN", {"default": False}]}}},
+    }
+
+    res = inspect_workflow(ui_graph, object_info=object_info, provider="comfy_cloud", name="Subgraph Promoted")
+    assert res["api_graph"]["459:468"]["_meta"]["title"] == "custom_size"
+
+    widgets_by_key = {
+        w["key"]: w
+        for node in res["nodes"]
+        for w in node["widgets"]
+    }
+    assert widgets_by_key["459:468:switch"]["recommended"] is True
+    assert widgets_by_key["459:468:switch"]["promoted"] is True
+    assert widgets_by_key["459:468:switch"]["label"] == "Custom Size"
+    assert widgets_by_key["459:468:switch"]["type"] == "bool"
+
+    assert widgets_by_key["459:484:switch"]["recommended"] is True
+    assert widgets_by_key["459:484:switch"]["promoted"] is True
+    assert widgets_by_key["459:484:switch"]["label"] == "Refine Prompt"
+
+    assert widgets_by_key["459:474:resolution"]["recommended"] is True
+    assert widgets_by_key["459:474:resolution"]["promoted"] is True
+    assert widgets_by_key["459:474:resolution"]["label"] == "Resolution"
+    assert widgets_by_key["459:474:resolution"]["type"] == "int"
+
+    assert widgets_by_key["459:500:thinking"]["recommended"] is True
+    assert widgets_by_key["459:500:thinking"]["promoted"] is True
+    assert widgets_by_key["459:500:thinking"]["label"] == "Thinking"
+    assert widgets_by_key["459:500:thinking"]["type"] == "bool"
+
+    param_keys = {p["key"]: p for p in res["draft_meta"]["parameters"]}
+    assert param_keys["459:468:switch"]["label"] == "Custom Size"
+    assert param_keys["459:484:switch"]["label"] == "Refine Prompt"
+    assert param_keys["459:474:resolution"]["label"] == "Resolution"
+    assert param_keys["459:500:thinking"]["label"] == "Thinking"
+
+
+def test_inspect_api_comfy_switch_node_with_title_is_recommended():
+    api_graph = {
+        "459:468": {
+            "class_type": "ComfySwitchNode",
+            "inputs": {"switch": False},
+            "_meta": {"title": "custom_size"},
+        }
+    }
+    res = inspect_workflow(api_graph, provider="comfy_cloud", name="API Switch")
+    w = res["nodes"][0]["widgets"][0]
+    assert w["recommended"] is True
+    assert w["label"] == "Custom Size"
+    assert w["type"] == "bool"
+    assert res["draft_meta"]["parameters"][0]["key"] == "459:468:switch"
+    assert res["draft_meta"]["parameters"][0]["label"] == "Custom Size"
+
+
+def _qwen_multi_image_graph() -> dict[str, dict]:
+    return {
+        "470": {"class_type": "LoadImage", "inputs": {"image": "portrait.png"}},
+        "475": {"class_type": "LoadImage", "inputs": {"image": "shirt.png"}},
+        "502": {"class_type": "LoadImage", "inputs": {"image": "orphan.png"}},
+        "503": {"class_type": "LoadImage", "inputs": {"image": "shirt.png"}},
+        "504": {"class_type": "LoadImage", "inputs": {"image": "shirt.png"}},
+        "459:474": {
+            "class_type": "TextEncodeQwenImage21",
+            "inputs": {
+                "prompt": "replace costume",
+                "images.image_1": ["470", 0],
+                "images.image_2": ["475", 0],
+                "images.image_3": ["503", 0],
+                "images.image_4": ["504", 0],
+            },
+        },
+        "459:485": {
+            "class_type": "BatchImagesNode",
+            "inputs": {
+                "images.image0": ["470", 0],
+                "images.image1": ["475", 0],
+                "images.image5": ["503", 0],
+                "images.image6": ["504", 0],
+            },
+        },
+        "461": {"class_type": "SaveImageAdvanced", "inputs": {"images": ["459:474", 0]}},
+    }
+
+
+def test_inspect_workflow_auto_groups_connected_loaders_and_skips_orphan():
+    res = inspect_workflow(_qwen_multi_image_graph(), provider="comfy_cloud", name="Qwen Multi")
+    img_params = [p for p in res["draft_meta"]["parameters"] if p.get("type") == "images"]
+    assert len(img_params) == 1
+    p = img_params[0]
+    assert p["max"] == 4
+    assert p["targets"] == [
+        "node:470:image",
+        "node:475:image",
+        "node:503:image",
+        "node:504:image",
+    ]
+    assert p["target"] == "node:470:image"
+
+
+def test_merge_and_validate_multi_target_images():
+    from forgehub_backend.workflow_inspector import validate_workflow_meta
+
+    graph = _qwen_multi_image_graph()
+    meta = WorkflowMeta(
+        id="qwen-multi",
+        name="Qwen Multi",
+        provider="comfy_cloud",
+        is_custom=True,
+        schema_version=2,
+        parameters=[
+            {
+                "key": "images",
+                "label": "Images",
+                "type": "images",
+                "role": "media_image",
+                "target": "node:470:image",
+                "targets": ["node:470:image", "node:475:image", "node:503:image"],
+                "max": 5,
+            }
+        ],
+    )
+    val = validate_workflow_meta(graph, meta)
+    codes = {i["code"] for i in val["issues"]}
+    assert "max_exceeds_targets" in codes
+    assert "ambiguous_media_target" not in codes
+
+    merged = merge_meta_on_update(meta, graph)
+    assert merged["orphaned_parameters"] == []
+    assert merged["merged_meta"]["parameters"][0]["targets"] == [
+        "node:470:image",
+        "node:475:image",
+        "node:503:image",
+    ]
+    assert merged["merged_meta"]["parameters"][0]["max"] == 3
+
+
+@pytest.mark.asyncio
+async def test_comfy_cloud_multi_target_prunes_unused_and_orphan_loaders(monkeypatch):
+    from forgehub_backend.executor import _prune_nodes, _upload_and_patch_comfy_cloud_media
+
+    graph = _qwen_multi_image_graph()
+    # Simulate 2 images uploaded out of 4 targets (503, 504 unfed; 502 orphan)
+    patched = _prune_nodes(graph, ["503", "504"])
+
+    class _FakeClient:
+        def __init__(self):
+            self.uploaded = []
+
+        async def upload_asset(self, data: bytes, fname: str, mime: str) -> dict:
+            aid = f"asset-{len(self.uploaded) + 1}"
+            self.uploaded.append(fname)
+            return {"id": aid, "file_path": fname}
+
+    monkeypatch.setattr(
+        "forgehub_backend.executor._resolve_media_bytes",
+        lambda val, default_name: (b"pngbytes", f"{val}.png", "image/png"),
+    )
+
+    client = _FakeClient()
+    result = await _upload_and_patch_comfy_cloud_media(
+        client,
+        patched,
+        {
+            "media_bindings": [
+                {"kind": "images", "target": "node:470:image", "value": "img1"},
+                {"kind": "images", "target": "node:475:image", "value": "img2"},
+            ]
+        },
+    )
+    assert result["470"]["inputs"]["image"]["info"]["id"] == "asset-1"
+    assert result["475"]["inputs"]["image"]["info"]["id"] == "asset-2"
+    assert "502" not in result
+    assert "503" not in result
+    assert "504" not in result
+    assert "images.image_3" not in result["459:474"]["inputs"]
+    assert "images.image_4" not in result["459:474"]["inputs"]
+    assert "images.image5" not in result["459:485"]["inputs"]
+    assert "images.image6" not in result["459:485"]["inputs"]

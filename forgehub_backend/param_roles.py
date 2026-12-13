@@ -65,6 +65,24 @@ def node_address(param: dict[str, Any]) -> str | None:
     return None
 
 
+def node_addresses(param: dict[str, Any]) -> list[str]:
+    """Ordered list of ``<node_id>:<widget>`` addresses from ``targets`` or ``target``."""
+    raw_targets = param.get("targets")
+    if isinstance(raw_targets, list) and raw_targets:
+        out: list[str] = []
+        seen: set[str] = set()
+        for item in raw_targets:
+            s = str(item or "").strip()
+            addr = s[5:].strip() if s.startswith("node:") else s
+            if addr and ":" in addr and addr not in seen:
+                seen.add(addr)
+                out.append(addr)
+        if out:
+            return out
+    single = node_address(param)
+    return [single] if single else []
+
+
 def is_seed_name(*candidates: str | None) -> bool:
     for candidate in candidates:
         s = str(candidate or "").strip().lower()
@@ -202,6 +220,25 @@ def collect_media_params(
     return out
 
 
+def collect_media_params_multi(
+    parameters: Iterable[Any], bypass_groups: Iterable[str] = ()
+) -> list[tuple[dict[str, Any], str, list[str]]]:
+    """Return ``(param, kind, node_addrs)`` for every media param in order.
+
+    ``node_addrs`` is an ordered list of ``"<node_id>:<widget>"`` addresses
+    (from ``targets`` or ``target``), or ``[]`` for ``target == "job"``.
+    """
+    groups = list(bypass_groups)
+    out: list[tuple[dict[str, Any], str, list[str]]] = []
+    for p in parameters:
+        if not isinstance(p, dict):
+            continue
+        kind = _MEDIA_TARGET_KIND.get(effective_role(p, groups))
+        if kind:
+            out.append((p, kind, node_addresses(p)))
+    return out
+
+
 def _is_node_dest(dest: Any) -> bool:
     d = str(dest or "").strip()
     return d.startswith("node:") or ":" in d
@@ -226,15 +263,17 @@ def runpod_media_only_plan(meta: Any) -> tuple[bool, dict[str, list[str]]]:
     params = list(getattr(meta, "parameters", None) or [])
     groups = list((getattr(meta, "bypass_groups", None) or {}).keys())
     media_targets: dict[str, list[str]] = {}
-    for _p, kind, addr in collect_media_params(params, groups):
-        if addr:
-            media_targets.setdefault(kind, []).append(addr)
+    for _p, kind, addrs in collect_media_params_multi(params, groups):
+        if addrs:
+            media_targets.setdefault(kind, []).extend(addrs)
     for p in params:
         if not isinstance(p, dict):
             continue
         role = effective_role(p, groups)
         target = str(p.get("target") or "job")
-        if target.startswith(("node:", BYPASS_TARGET_PREFIX)) or role in _GRAPH_RESOLVED_ROLES:
+        raw_targets = p.get("targets")
+        has_node_targets = isinstance(raw_targets, list) and bool(raw_targets) and all(_is_node_dest(t) for t in raw_targets)
+        if target.startswith(("node:", BYPASS_TARGET_PREFIX)) or has_node_targets or role in _GRAPH_RESOLVED_ROLES:
             continue
         if role == ROLE_RESOLUTION_SPLIT and p.get("splits") and all(_is_node_dest(d) for d in p["splits"]):
             continue

@@ -24,7 +24,7 @@ class _DummyBackend:
         self.store = _DummyStore()
         self.queued = []
 
-    async def queue(self, workflow, parameters, job_input, *, client_id=None, job_meta=None, public_endpoint=False, provider="runpod"):
+    async def queue(self, workflow, parameters, job_input, *, client_id=None, job_meta=None, public_endpoint=False, provider="runpod", send_partner_key=False, **_kwargs):
         self.queued.append(
             {
                 "workflow": workflow,

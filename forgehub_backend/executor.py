@@ -94,6 +94,38 @@ def _bypass_nodes(prompt: dict[str, Any], node_ids: list[str]) -> dict[str, Any]
     return prompt
 
 
+def _prune_nodes(prompt: dict[str, Any], node_ids: list[str]) -> dict[str, Any]:
+    """Remove unfed media loader nodes and unlink them from downstream consumers.
+
+    Unlike `_bypass_nodes` (which forwards a `pipe`/link input across removed
+    nodes), pruning drops leaf loader nodes whose media slots were left empty
+    and deletes consumer input links pointing to them. Downstream nodes whose
+    `inputs` dict becomes empty after unlinking are pruned transitively."""
+    prompt = copy.deepcopy(prompt)
+    dead = {str(n) for n in node_ids if str(n) in prompt}
+    while dead:
+        for nid in dead:
+            prompt.pop(nid, None)
+        emptied: set[str] = set()
+        for nid, node in prompt.items():
+            if not isinstance(node, dict):
+                continue
+            inputs = node.get("inputs")
+            if not isinstance(inputs, dict):
+                continue
+            removed = False
+            for key in [
+                k for k, v in inputs.items()
+                if isinstance(v, list) and v and str(v[0]) in dead
+            ]:
+                del inputs[key]
+                removed = True
+            if removed and not inputs:
+                emptied.add(str(nid))
+        dead = emptied
+    return prompt
+
+
 def _as_b64(value: str) -> str:
     """Pass through data:/base64 payloads; resolve stored upload filenames."""
     if value.startswith("data:"):
@@ -148,10 +180,27 @@ def _build_comfy_asset_ref(resp: dict[str, Any], fallback_name: str) -> Any:
     return {"__type": "core/ASSET", "info": info}
 
 
+def _connected_node_ids(prompt: dict[str, Any]) -> set[str]:
+    """Return node IDs referenced as ``[src_id, slot]`` in any node's inputs."""
+    connected: set[str] = set()
+    for node in prompt.values():
+        if not isinstance(node, dict):
+            continue
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            continue
+        for val in inputs.values():
+            if isinstance(val, list) and val:
+                connected.add(str(val[0]))
+    return connected
+
+
 async def _upload_and_patch_comfy_cloud_media(
     client: ComfyCloudClient,
     prompt: dict[str, Any],
     payload: dict[str, Any],
+    *,
+    uploaded_asset_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Upload input media via Comfy Cloud /api/v2/assets and patch loader nodes in the graph."""
     patched = copy.deepcopy(prompt)
@@ -164,6 +213,10 @@ async def _upload_and_patch_comfy_cloud_media(
             return upload_cache[cache_key]
         data, fname, mime = _resolve_media_bytes(item, fallback_name or default_names.get(kind, "upload.bin"))
         resp = await client.upload_asset(data, fname, mime)
+        if uploaded_asset_ids is not None and isinstance(resp, dict) and resp.get("id"):
+            aid = str(resp["id"]).strip()
+            if aid and aid not in uploaded_asset_ids:
+                uploaded_asset_ids.append(aid)
         ref = _build_comfy_asset_ref(resp, fname)
         upload_cache[cache_key] = ref
         return ref
@@ -192,12 +245,13 @@ async def _upload_and_patch_comfy_cloud_media(
                     continue
             unbound[kind].append(val)
 
-        # Pass 2: sequential fallback for target == "job" (skip already-patched nodes)
+        # Pass 2: sequential fallback for target == "job" (skip already-patched and orphan nodes)
+        connected_ids = _connected_node_ids(patched)
         if unbound["images"]:
             img_refs = [await _upload_once("images", item, f"image_{i}.png") for i, item in enumerate(unbound["images"])]
             img_idx = 0
             for nid, node in patched.items():
-                if nid in patched_node_ids or not isinstance(node, dict):
+                if nid in patched_node_ids or nid not in connected_ids or not isinstance(node, dict):
                     continue
                 ct = str(node.get("class_type") or "")
                 if "LoadImage" in ct and img_idx < len(img_refs):
@@ -233,6 +287,19 @@ async def _upload_and_patch_comfy_cloud_media(
                     patched_node_ids.add(nid)
                     if aud_idx + 1 < len(aud_refs):
                         aud_idx += 1
+
+        # Prune orphaned LoadImage nodes (no downstream consumer) and, when
+        # requested by an unbound target=="job" image param, any remaining unfed LoadImage nodes.
+        prune_all_unfed = bool(payload.get("prune_unfed_image_loaders"))
+        extra_prune = [
+            nid for nid, node in patched.items()
+            if isinstance(node, dict)
+            and "LoadImage" in str(node.get("class_type") or "")
+            and nid not in patched_node_ids
+            and (prune_all_unfed or nid not in connected_ids)
+        ]
+        if extra_prune:
+            patched = _prune_nodes(patched, extra_prune)
 
         return patched
 
@@ -316,6 +383,8 @@ def _normalize_comfy_cloud_status(raw: dict[str, Any], client: ComfyCloudClient)
             default_ext = ".mp4" if kind == "video" else (".mp3" if kind == "audio" else ".png")
             fname = str(entry.get("filename") or entry.get("name") or f"{aid or f'output_{idx}'}{default_ext}")
             out_item: dict[str, Any] = {"filename": fname, "url": url}
+            if aid:
+                out_item["asset_id"] = aid
             if auth_headers and url.startswith(client.base_url):
                 out_item["headers"] = auth_headers
             out_list.append(out_item)
@@ -603,21 +672,35 @@ class RunPodServerlessBackend:
                     job_meta: dict[str, Any] | None = None,
                     public_endpoint: bool = False,
                     provider: str = "runpod",
-                    send_partner_key: bool = False) -> str:
+                    send_partner_key: bool = False,
+                    remote_media_cleanup: str = "off") -> str:
         payload = dict(job_input or {})
         endpoint_id = payload.pop("endpoint_id", "")
         graph_params = {k: v for k, v in parameters.items() if ":" in k}
         for key, value in parameters.items():
             if ":" not in key:
                 payload[key] = value
+        uploaded_asset_ids: list[str] = []
         if provider == "comfy_cloud":
             patched = _apply_parameters(workflow, graph_params)
             bypass_ids = payload.pop("bypass_nodes", None)
             if bypass_ids:
                 patched = _bypass_nodes(patched, bypass_ids)
+            unfed_media_nodes = payload.pop("unfed_media_nodes", None)
+            if unfed_media_nodes:
+                patched = _prune_nodes(patched, unfed_media_nodes)
+            prune_unfed_image_loaders = bool(payload.pop("prune_unfed_image_loaders", False))
             base_url = (endpoint_id or SETTINGS.comfy_cloud_base_url or COMFY_CLOUD_DEFAULT_URL).strip().rstrip("/")
             cc_client = self._comfy_client_for(base_url)
-            patched = await _upload_and_patch_comfy_cloud_media(cc_client, patched, payload)
+            if prune_unfed_image_loaders:
+                payload["prune_unfed_image_loaders"] = True
+            patched = await _upload_and_patch_comfy_cloud_media(
+                cc_client,
+                patched,
+                payload,
+                uploaded_asset_ids=uploaded_asset_ids,
+            )
+            payload.pop("prune_unfed_image_loaders", None)
             if send_partner_key and cc_client.api_key:
                 resp = await cc_client.submit_job(
                     patched,
@@ -662,6 +745,13 @@ class RunPodServerlessBackend:
         self._job_providers[job_id] = provider or "runpod"
         self._cancelled_jobs.discard(job_id)
         meta_dict = dict(job_meta or {})
+        cleanup_mode = remote_media_cleanup if remote_media_cleanup in ("off", "outputs", "all") else "off"
+        if provider == "comfy_cloud" and cleanup_mode in ("outputs", "all"):
+            inputs_dict = dict(meta_dict.get("inputs") or {})
+            inputs_dict["_remote_cleanup"] = cleanup_mode
+            if cleanup_mode == "all" and uploaded_asset_ids:
+                inputs_dict["_remote_input_asset_ids"] = list(uploaded_asset_ids)
+            meta_dict["inputs"] = inputs_dict
         if meta_dict:
             self._job_meta[job_id] = meta_dict
 
@@ -901,6 +991,11 @@ class RunPodServerlessBackend:
         download_errors: list[str] = []
         total_download_bytes = 0
         dl_started = time.monotonic()
+        provider = self._provider_for_job(job_id)
+        endpoint_id = self._endpoint_for_job(job_id)
+        job_inputs = job_meta.get("inputs") or {}
+        cleanup_mode = str(job_inputs.get("_remote_cleanup") or "off").strip().lower()
+        cc_client = self._comfy_client_for(endpoint_id) if (provider == "comfy_cloud" and cleanup_mode in ("outputs", "all")) else None
 
         async with self._get_download_sem():
             if job_id in self._cancelled_jobs or cancel_event.is_set():
@@ -965,6 +1060,15 @@ class RunPodServerlessBackend:
                 stat = saved.stat()
                 total_download_bytes += stat.st_size
                 completed_bytes_before = total_download_bytes
+                remote_url = item.get("url")
+                remote_deleted = False
+                if cc_client is not None and stat.st_size > 0 and item.get("asset_id"):
+                    try:
+                        if await cc_client.delete_asset(str(item["asset_id"])):
+                            remote_url = None
+                            remote_deleted = True
+                    except Exception as exc:
+                        print(f"[executor] failed to delete remote output asset {item['asset_id']}: {exc}", flush=True)
                 t_url = thumb_url(saved.name)
                 out_url = f"/outputs/{urllib.parse.quote(saved.name)}"
                 outputs.append(OutputFile(
@@ -972,7 +1076,8 @@ class RunPodServerlessBackend:
                     subfolder="",
                     type="output",
                     url=out_url,
-                    remote_url=item.get("url"),
+                    remote_url=remote_url,
+                    remote_deleted=remote_deleted,
                     thumb=t_url,
                     size=stat.st_size,
                     mtime=stat.st_mtime,
@@ -982,7 +1087,8 @@ class RunPodServerlessBackend:
                     subfolder="",
                     type="output",
                     url=out_url,
-                    remote_url=item.get("url"),
+                    remote_url=remote_url,
+                    remote_deleted=remote_deleted,
                     thumb=t_url,
                     size=stat.st_size,
                     mtime=stat.st_mtime,
@@ -996,7 +1102,12 @@ class RunPodServerlessBackend:
                 )
 
         download_ms = int((time.monotonic() - dl_started) * 1000)
-        provider = self._provider_for_job(job_id)
+        if cc_client is not None and cleanup_mode == "all" and not download_errors and outputs:
+            for aid in job_inputs.get("_remote_input_asset_ids") or []:
+                try:
+                    await cc_client.delete_asset(str(aid))
+                except Exception as exc:
+                    print(f"[executor] failed to delete remote input asset {aid}: {exc}", flush=True)
         cost_usd = (
             float(job_out["cost"])
             if isinstance(job_out.get("cost"), (int, float))

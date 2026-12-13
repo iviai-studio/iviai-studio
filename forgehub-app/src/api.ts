@@ -16,6 +16,7 @@ export interface WorkflowParam {
   label?: string;
   type?: string; // text | int | float | select | images | video
   target?: string; // "job" | "node:<id>:<widget>"
+  targets?: string[]; // ordered multi-node targets (e.g. ["node:470:image", ...])
   widget?: string; // aspect_ratio | searchable_select | chips | toggle | textarea | wildcard_textarea | input | select
   section?: string; // Prompt | Generation | Post-processing | Parameters
   options?: string[];
@@ -27,6 +28,8 @@ export interface WorkflowParam {
   cast?: "int" | "float" | string;
   parent?: string;
 }
+
+export type RemoteMediaCleanup = "off" | "outputs" | "all";
 
 export interface Workflow {
   id: string;
@@ -50,6 +53,7 @@ export interface Workflow {
   is_custom?: boolean;
   schema_version?: number; // 2 = explicit roles (custom/Studio workflows are always 2)
   send_comfy_org_key?: boolean | null; // null/undefined = inherit Settings.comfy_cloud_send_partner_key
+  remote_media_cleanup?: RemoteMediaCleanup | null; // null/undefined = inherit Settings.comfy_cloud_remote_cleanup
 }
 
 export interface ComfyCloudRemoteWorkflow {
@@ -75,6 +79,9 @@ export interface InspectedWidget {
   max?: number;
   recommended: boolean;
   is_media: boolean;
+  promoted?: boolean;
+  connected?: boolean;
+  consumer_hint?: string;
 }
 
 export interface InspectedNode {
@@ -210,6 +217,7 @@ export interface OutputFile {
   type: string;
   url: string;
   remote_url?: string; // original PE URL — reusable as chained input (~7d expiry)
+  remote_deleted?: boolean;
   thumb?: string;
   size?: number;
   mtime?: number;
@@ -420,6 +428,7 @@ export interface ForgeHubSettings {
   comfy_cloud_api_key_set?: boolean;
   comfy_cloud_base_url?: string;
   comfy_cloud_send_partner_key?: boolean;
+  comfy_cloud_remote_cleanup?: RemoteMediaCleanup;
   chat_base_url?: string;
   chat_llm_url: string;
   chat_llm_model: string;
