@@ -548,6 +548,11 @@ export interface Translations {
   studioSaveAndContinue: string;
   studioDiscardChanges: string;
   studioKeepEditing: string;
+  studioUndo: string;
+  studioRedo: string;
+  studioRecoveryFound: string;
+  studioRecoveryRestore: string;
+  studioRecoveryDismiss: string;
   studioParentToggle: string;
   studioAdvancedParam: string;
   studioPrependPrompt: string;
@@ -1367,6 +1372,11 @@ export const translations: Record<Language, Translations> = {
     studioSaveAndContinue: "Save changes",
     studioDiscardChanges: "Discard changes",
     studioKeepEditing: "Keep editing",
+    studioUndo: "Undo",
+    studioRedo: "Redo",
+    studioRecoveryFound: "Unsaved draft found from",
+    studioRecoveryRestore: "Recover",
+    studioRecoveryDismiss: "Dismiss",
     studioParentToggle: "Parent toggle (optional)",
     studioAdvancedParam: "Advanced (key / target / cast / splits)",
     studioPrependPrompt: "Prepend before main prompt",
@@ -2182,6 +2192,11 @@ export const translations: Record<Language, Translations> = {
     studioSaveAndContinue: "Salva modifiche",
     studioDiscardChanges: "Scarta modifiche",
     studioKeepEditing: "Continua a modificare",
+    studioUndo: "Annulla",
+    studioRedo: "Ripeti",
+    studioRecoveryFound: "Bozza non salvata trovata alle",
+    studioRecoveryRestore: "Ripristina",
+    studioRecoveryDismiss: "Ignora",
     studioParentToggle: "Toggle padre (opzionale)",
     studioAdvancedParam: "Avanzate (key / target / cast / splits)",
     studioPrependPrompt: "Anteponi al prompt principale",
@@ -2997,6 +3012,11 @@ export const translations: Record<Language, Translations> = {
     studioSaveAndContinue: "Guardar cambios",
     studioDiscardChanges: "Descartar cambios",
     studioKeepEditing: "Seguir editando",
+    studioUndo: "Deshacer",
+    studioRedo: "Rehacer",
+    studioRecoveryFound: "Borrador sin guardar encontrado a las",
+    studioRecoveryRestore: "Recuperar",
+    studioRecoveryDismiss: "Descartar",
     studioParentToggle: "Toggle padre (opcional)",
     studioAdvancedParam: "Avanzado (key / target / cast / splits)",
     studioPrependPrompt: "Anteponer al prompt principal",
@@ -3812,6 +3832,11 @@ export const translations: Record<Language, Translations> = {
     studioSaveAndContinue: "Salvar alterações",
     studioDiscardChanges: "Descartar alterações",
     studioKeepEditing: "Continuar editando",
+    studioUndo: "Desfazer",
+    studioRedo: "Refazer",
+    studioRecoveryFound: "Rascunho não salvo encontrado de",
+    studioRecoveryRestore: "Recuperar",
+    studioRecoveryDismiss: "Descartar",
     studioParentToggle: "Toggle pai (opcional)",
     studioAdvancedParam: "Avançado (key / target / cast / splits)",
     studioPrependPrompt: "Inserir antes do prompt principal",

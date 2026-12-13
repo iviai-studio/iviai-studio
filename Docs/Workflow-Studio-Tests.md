@@ -17,7 +17,7 @@
 
 - (OK) Na seleção de um controle no preview do Workflow Studio, selecionar os parâmetros correspondentes nos demais paineis (central e de nós disponíveis). Fazer equivalentemente o mesmo na seleção de parâmetros e nós (2º e 1º paines do Workflow Studio respectivamnente), a fim de facilitar encontrar a correspondência entre eles e fazer os ajustes necessários nos parâmetros visualizando imediatamente os efeitos. Os paines devem ser rolados para cima ou para baixo para possibilitar a exibição automática, dos nós, parâmetros e respectivos controles no painel de preview.
 - (OK) O uso das setas para movimentar os parâmetros do painel central deve garantir que após o movimento, o parâmetro que acabou de ser movimento fique selecionado e visível em tela para dar continuidade ao movimento sem precisar buscar o parâmetro que acabou de ser movimentado e, dando sequencia ao movimento se necessário, com maior facilidade.
-- (Em andamento) Botão para reversão / recarga dos dados workflow antes das edições nele realizadas (pedir confirmação). Ao tentar sair de um workflow já modificado, perguntar se deseja salvar as alterações, cancelar as alterações (perdendo-as) ou retornar para tela a fim de continuar com a edição do workflow.
+- (testar undo/redo e salvamento de emergência) Botão para reversão / recarga dos dados workflow antes das edições nele realizadas (pedir confirmação). Ao tentar sair de um workflow já modificado, perguntar se deseja salvar as alterações, cancelar as alterações (perdendo-as) ou retornar para tela a fim de continuar com a edição do workflow.
 
 ## Bugs antigos:
 

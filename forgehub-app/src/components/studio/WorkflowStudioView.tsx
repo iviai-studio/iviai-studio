@@ -14,6 +14,7 @@ import {
   GripVertical,
   Info,
   Play,
+  Redo2,
   RefreshCw,
   RotateCcw,
   Save,
@@ -21,6 +22,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Undo2,
   Wrench,
   X,
 } from "lucide-react";
@@ -195,6 +197,17 @@ export default function WorkflowStudioView({
   const [confirmRevertOpen, setConfirmRevertOpen] = useState(false);
   const [unsavedLeaveOpen, setUnsavedLeaveOpen] = useState(false);
   const pendingLeaveActionRef = useRef<(() => void | Promise<void>) | null>(null);
+  const draftMetaRef = useRef<Workflow | null>(null);
+  draftMetaRef.current = draftMeta;
+  const [undoStack, setUndoStack] = useState<Workflow[]>([]);
+  const [redoStack, setRedoStack] = useState<Workflow[]>([]);
+  const [recoveryDraft, setRecoveryDraft] = useState<{
+    workflowId: string;
+    savedAt: number;
+    meta: Workflow;
+    apiGraph: Record<string, unknown>;
+    nodes: InspectedNode[];
+  } | null>(null);
   const [selection, setSelection] = useState<{
     source: "node" | "param" | "preview" | "validation";
     paramKey: string | null;
@@ -524,6 +537,61 @@ export default function WorkflowStudioView({
   const hasUnsavedChangesRef = useRef(false);
   hasUnsavedChangesRef.current = hasUnsavedChanges;
 
+  const MAX_UNDO_HISTORY = 30;
+  const studioRecoveryKey = (id: string) => `forgehub.studioRecovery.${id}`;
+
+  const pushUndoSnapshot = (snapshot: Workflow) => {
+    const copy = JSON.parse(JSON.stringify(snapshot)) as Workflow;
+    setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), copy]);
+    setRedoStack([]);
+  };
+
+  const clearHistory = () => {
+    setUndoStack([]);
+    setRedoStack([]);
+  };
+
+  const clearRecoveryDraft = (workflowId?: string | null) => {
+    if (workflowId) {
+      try {
+        localStorage.removeItem(studioRecoveryKey(workflowId));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setRecoveryDraft(null);
+  };
+
+  const handleUndo = () => {
+    const cur = draftMetaRef.current;
+    if (!cur || undoStack.length === 0) return;
+    const prevMeta = undoStack[undoStack.length - 1];
+    const curCopy = JSON.parse(JSON.stringify(cur)) as Workflow;
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s, curCopy]);
+    draftMetaRef.current = prevMeta;
+    setDraftMeta(prevMeta);
+    setJsonText(JSON.stringify(prevMeta, null, 2));
+    if ((prevMeta.parameters || []).length !== (cur.parameters || []).length) {
+      resetParamUidsFor(prevMeta.parameters);
+    }
+  };
+
+  const handleRedo = () => {
+    const cur = draftMetaRef.current;
+    if (!cur || redoStack.length === 0) return;
+    const nextMeta = redoStack[redoStack.length - 1];
+    const curCopy = JSON.parse(JSON.stringify(cur)) as Workflow;
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s, curCopy]);
+    draftMetaRef.current = nextMeta;
+    setDraftMeta(nextMeta);
+    setJsonText(JSON.stringify(nextMeta, null, 2));
+    if ((nextMeta.parameters || []).length !== (cur.parameters || []).length) {
+      resetParamUidsFor(nextMeta.parameters);
+    }
+  };
+
   const handleRevert = () => {
     if (!savedSnapshot) return;
     const restoredMeta = JSON.parse(savedSnapshot.metaJson) as Workflow;
@@ -540,6 +608,8 @@ export default function WorkflowStudioView({
     setValidationResult(null);
     setPendingSaveOpenAfter(null);
     seedPreviewFromMeta(restoredMeta);
+    clearHistory();
+    clearRecoveryDraft(editingId);
     setConfirmRevertOpen(false);
     setStatusMsg("Reverted unsaved changes.");
   };
@@ -579,11 +649,66 @@ export default function WorkflowStudioView({
         if (!draftMeta || !apiGraph || busy) return;
         e.preventDefault();
         void handleSave(false);
+        return;
+      }
+      if (editorMode === "visual" && draftMeta && !busy && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        const isTextInput =
+          tag === "textarea" ||
+          target?.isContentEditable ||
+          (tag === "input" && (target as HTMLInputElement).type !== "checkbox");
+        if (isTextInput) return;
+        const k = e.key.toLowerCase();
+        if (k === "z" && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+        } else if ((k === "z" && e.shiftKey) || (k === "y" && !e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });
+
+  useEffect(() => {
+    if (!editingId || isNewWorkflow || !draftMeta || !apiGraph) return;
+    if (!isDirty) {
+      try {
+        localStorage.removeItem(studioRecoveryKey(editingId));
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      let metaToStore = draftMeta;
+      if (editorMode === "json") {
+        try {
+          metaToStore = JSON.parse(jsonText) as Workflow;
+        } catch {
+          return;
+        }
+      }
+      try {
+        localStorage.setItem(
+          studioRecoveryKey(editingId),
+          JSON.stringify({
+            workflowId: editingId,
+            savedAt: Date.now(),
+            meta: metaToStore,
+            apiGraph,
+            nodes,
+          }),
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [draftMeta, apiGraph, nodes, editingId, isNewWorkflow, isDirty, editorMode, jsonText]);
 
   const loadExistingInStudio = async (workflowId: string) => {
     setBusy(true);
@@ -605,6 +730,36 @@ export default function WorkflowStudioView({
       setEditorMode("visual");
       seedPreviewFromMeta(meta);
       captureSnapshot(meta, res.api_graph, res.nodes);
+      clearHistory();
+      setRecoveryDraft(null);
+      try {
+        const raw = localStorage.getItem(studioRecoveryKey(workflowId));
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            workflowId?: string;
+            savedAt?: number;
+            meta?: Workflow;
+            apiGraph?: Record<string, unknown>;
+            nodes?: InspectedNode[];
+          };
+          if (
+            parsed?.meta &&
+            parsed?.apiGraph &&
+            (JSON.stringify(parsed.meta) !== JSON.stringify(meta) ||
+              JSON.stringify(parsed.apiGraph) !== JSON.stringify(res.api_graph))
+          ) {
+            setRecoveryDraft({
+              workflowId,
+              savedAt: parsed.savedAt || Date.now(),
+              meta: parsed.meta,
+              apiGraph: parsed.apiGraph,
+              nodes: parsed.nodes || res.nodes,
+            });
+          }
+        }
+      } catch {
+        // ignore corrupt recovery entry
+      }
     } catch (e) {
       setErrorMsg(String(e));
     } finally {
@@ -660,6 +815,8 @@ export default function WorkflowStudioView({
       setEditorMode("visual");
       seedPreviewFromMeta(res.draft_meta);
       captureSnapshot(res.draft_meta, res.api_graph, res.nodes);
+      clearHistory();
+      setRecoveryDraft(null);
       setStatusMsg(`Downloaded ${path}`);
     } catch (e) {
       setErrorMsg(String(e));
@@ -712,6 +869,8 @@ export default function WorkflowStudioView({
       setEditorMode("visual");
       seedPreviewFromMeta(res.draft_meta);
       captureSnapshot(res.draft_meta, res.api_graph, res.nodes);
+      clearHistory();
+      setRecoveryDraft(null);
       setStatusMsg(`Loaded ${file.name}`);
     } catch (e) {
       setErrorMsg(String(e));
@@ -913,6 +1072,8 @@ export default function WorkflowStudioView({
       setDraftMeta(saved);
       setJsonText(JSON.stringify(saved, null, 2));
       captureSnapshot(saved, apiGraph, nodes);
+      clearHistory();
+      clearRecoveryDraft(saved.id);
       setStatusMsg(`Saved '${saved.name}'`);
       await onWorkflowsChanged(saved.id, openAfter);
       if (sourceTab === "comfy") {
@@ -941,7 +1102,9 @@ export default function WorkflowStudioView({
         setSavedSnapshot(null);
         setValidationResult(null);
         setPendingSaveOpenAfter(null);
+        clearHistory();
       }
+      clearRecoveryDraft(workflowId);
       setConfirmDeleteId(null);
       setDeleteAlsoRemote(false);
       await onWorkflowsChanged();
@@ -972,12 +1135,15 @@ export default function WorkflowStudioView({
   };
 
   const updateMeta = (updater: (prev: Workflow) => Workflow) => {
-    setDraftMeta((prev) => {
-      if (!prev) return prev;
-      const next = updater(prev);
-      setJsonText(JSON.stringify(next, null, 2));
-      return next;
-    });
+    const prev = draftMetaRef.current;
+    if (!prev) return;
+    const next = updater(prev);
+    if (JSON.stringify(next) !== JSON.stringify(prev)) {
+      pushUndoSnapshot(prev);
+    }
+    draftMetaRef.current = next;
+    setDraftMeta(next);
+    setJsonText(JSON.stringify(next, null, 2));
   };
 
   const isWidgetSelected = (w: InspectedWidget) => {
@@ -1789,6 +1955,22 @@ export default function WorkflowStudioView({
 
               <Button
                 variant="ghost"
+                disabled={busy || undoStack.length === 0}
+                onClick={handleUndo}
+                title={`${t.studioUndo} (Ctrl+Z)`}
+              >
+                <Undo2 size={12} />
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy || redoStack.length === 0}
+                onClick={handleRedo}
+                title={`${t.studioRedo} (Ctrl+Shift+Z)`}
+              >
+                <Redo2 size={12} />
+              </Button>
+              <Button
+                variant="ghost"
                 disabled={busy || !canRevert}
                 onClick={() => setConfirmRevertOpen(true)}
                 title={t.studioRevertDesc}
@@ -1813,8 +1995,49 @@ export default function WorkflowStudioView({
         </div>
 
         {/* Banners */}
-        {(errorMsg || statusMsg || warnings.length > 0 || orphanedParams.length > 0 || jsonError || validationResult) && (
+        {(recoveryDraft || errorMsg || statusMsg || warnings.length > 0 || orphanedParams.length > 0 || jsonError || validationResult) && (
           <div className="shrink-0 space-y-2 border-b border-border bg-bg-elev/50 px-5 py-2.5 text-[12px]">
+            {recoveryDraft && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-amber-200">
+                <div className="flex items-center gap-1.5">
+                  <AlertTriangle size={13} className="shrink-0 text-amber-300" />
+                  <span>
+                    {t.studioRecoveryFound}{" "}
+                    {new Date(recoveryDraft.savedAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = recoveryDraft;
+                      setDraftMeta(d.meta);
+                      setApiGraph(d.apiGraph);
+                      setNodes(d.nodes);
+                      resetParamUidsFor(d.meta.parameters);
+                      setJsonText(JSON.stringify(d.meta, null, 2));
+                      setJsonError("");
+                      seedPreviewFromMeta(d.meta);
+                      clearHistory();
+                      setRecoveryDraft(null);
+                    }}
+                    className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                  >
+                    {t.studioRecoveryRestore}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => clearRecoveryDraft(recoveryDraft.workflowId)}
+                    className="rounded-md border border-border bg-bg-elev px-2 py-0.5 text-[11px] text-muted hover:text-text"
+                  >
+                    {t.studioRecoveryDismiss}
+                  </button>
+                </div>
+              </div>
+            )}
             {errorMsg && <div className="text-danger">{errorMsg}</div>}
             {jsonError && <div className="text-danger">JSON Error: {jsonError}</div>}
             {statusMsg && (
@@ -3073,6 +3296,7 @@ export default function WorkflowStudioView({
                   const action = pendingLeaveActionRef.current;
                   pendingLeaveActionRef.current = null;
                   hasUnsavedChangesRef.current = false;
+                  clearRecoveryDraft(editingId);
                   if (action) void action();
                 }}
               >
