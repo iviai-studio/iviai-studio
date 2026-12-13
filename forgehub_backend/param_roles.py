@@ -262,6 +262,13 @@ def runpod_media_only_plan(meta: Any) -> tuple[bool, dict[str, list[str]]]:
         return False, {}
     params = list(getattr(meta, "parameters", None) or [])
     groups = list((getattr(meta, "bypass_groups", None) or {}).keys())
+    director_cfg = getattr(meta, "director_config", None)
+    has_director = isinstance(director_cfg, dict) and bool(director_cfg.get("node_id"))
+    director_keys = frozenset({
+        "prompt", "segments", "segment_seconds", "seconds", "fps",
+        "global_prompt", "style", "subject_description", "reference_mode",
+        "enhance", "vl_preset", "image_size", "images",
+    })
     media_targets: dict[str, list[str]] = {}
     for _p, kind, addrs in collect_media_params_multi(params, groups):
         if addrs:
@@ -283,6 +290,8 @@ def runpod_media_only_plan(meta: Any) -> tuple[bool, dict[str, list[str]]]:
         ):
             continue
         if isinstance(p.get("option_patches"), dict) and p["option_patches"]:
+            continue
+        if has_director and str(p.get("key") or "") in director_keys:
             continue
         return False, {}
     primary = first_with_role(params, ROLE_PRIMARY_PROMPT, groups)

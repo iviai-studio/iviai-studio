@@ -1948,6 +1948,9 @@ export default function WorkflowStudioView({
             {execMode === "v2_pure" && (
               <Badge tone="success">V2 Pure (media_only)</Badge>
             )}
+            {execMode === "v2_director" && (
+              <Badge tone="success">V2 Pure (Director)</Badge>
+            )}
             {execMode === "director_phase_b" && (
               <Badge tone="warning">Director (Phase B)</Badge>
             )}
@@ -3273,6 +3276,7 @@ export default function WorkflowStudioView({
                       ? { key: selection.paramKey, seq: selection.seq }
                       : null
                   }
+                  directorConfig={draftMeta.director_config}
                 />
               </div>
             </section>

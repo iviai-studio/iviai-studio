@@ -39,15 +39,12 @@ def _official_comfy_workflows():
 def test_transpile_all_official_comfy_workflows(name, graph, raw_meta):
     v2_meta, report = transpile_v1_to_v2(graph, raw_meta)
 
-    if "Director" in name:
-        assert report["requires_phase_b"] is True
-        assert report["ready_for_v2_worker"] is False
-        return
-
     assert report["requires_phase_b"] is False
     assert report["ready_for_v2_worker"] is True
     assert report["unmapped"] == []
     assert v2_meta["schema_version"] == 2
+    if "Director" in name:
+        assert v2_meta.get("director_config", {}).get("node_id")
 
     meta_obj = WorkflowMeta(**{**v2_meta, "is_custom": True})
     eligible, _ = runpod_media_only_plan(meta_obj)

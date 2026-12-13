@@ -109,16 +109,25 @@ export function migrateParamsToV2(params: WorkflowParam[], bypassGroups: string[
   });
 }
 
-export type RunpodExecMode = "v2_pure" | "director_phase_b" | "legacy_v1";
+export type RunpodExecMode = "v2_pure" | "v2_director" | "director_phase_b" | "legacy_v1";
 
 export function runpodExecutionMode(
   meta: Workflow | null,
   nodes: Array<{ class_type?: string }>,
 ): RunpodExecMode | null {
   if (!meta || meta.provider === "comfy_cloud" || meta.public_endpoint) return null;
-  if (nodes.some((n) => n.class_type === "MiniMaxH3DirectorCS" || n.class_type === "LTXDirector")) {
+  const hasDirectorNode = nodes.some(
+    (n) => n.class_type === "MiniMaxH3DirectorCS" || n.class_type === "LTXDirector",
+  );
+  const hasDirectorCfg = Boolean(meta.director_config?.node_id);
+  if (hasDirectorNode && !hasDirectorCfg) {
     return "director_phase_b";
   }
+  const directorKeys = new Set([
+    "prompt", "segments", "segment_seconds", "seconds", "fps",
+    "global_prompt", "style", "subject_description", "reference_mode",
+    "enhance", "vl_preset", "image_size", "images",
+  ]);
   const params = meta.parameters || [];
   const groups = Object.keys(meta.bypass_groups || {});
   const graphRoles = new Set(["bypass_toggle", "prompt_modifier", "media_image", "media_video", "media_audio"]);
@@ -131,9 +140,10 @@ export function runpodExecutionMode(
     if (p.splits && p.splits.length > 0 && p.splits.every((d) => String(d).includes(":"))) continue;
     if (p.json_splits && p.json_splits.length > 0 && p.json_splits.every((d) => String(d).split("#")[0].includes(":"))) continue;
     if (p.option_patches && Object.keys(p.option_patches).length > 0) continue;
+    if (hasDirectorCfg && directorKeys.has(p.key)) continue;
     return "legacy_v1";
   }
   const primary = firstWithRole(params, "primary_prompt", groups);
   if (primary && nodeAddresses(primary).length === 0) return "legacy_v1";
-  return "v2_pure";
+  return hasDirectorCfg ? "v2_director" : "v2_pure";
 }

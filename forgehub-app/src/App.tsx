@@ -2675,6 +2675,7 @@ export default function App() {
                     setWildcardsInitialDraft(selectedText);
                     setWildcardsOpen(true);
                   }}
+                  directorConfig={workflow.director_config}
                 />
               )}
               {!workflow && !error && (

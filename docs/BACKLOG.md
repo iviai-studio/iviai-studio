@@ -110,14 +110,6 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Acceptance Criteria:**
   - [ ] Design storage location and UI flow for generating Network Volume provisioning scripts/configs from ForgeHub.
 
-### [P2] Phase B: Director Timeline Builder (`MiniMaxH3-Director-Legacy`, `LTX25-Director`)
-- **Type:** Feature
-- **Status:** Open
-- **Context:** `workflow_v1_transpiler.py` migrates 15/17 official ComfyUI RunPod workflows to V2-pure (`runpod-forgehub` compatible) and flags `MiniMaxH3-Director-Legacy` and `LTX25-Director` as `requires_phase_b: true` because they build a procedural `timeline_data` JSON payload and call `/minimax_director/*` routes inside the legacy worker.
-- **Acceptance Criteria:**
-  - [ ] Build `timeline_data` in ForgeHub's backend (using ForgeHub's Prompt Assist / LLM for character analysis and per-segment enhancement) and inject it into `node:<id>:timeline_data` before submitting to `runpod-forgehub`.
-  - [ ] Add a dedicated `director_timeline` role or storyboard UI so Director workflows run on V2-only workers without worker-side heuristics.
-
 ---
 
 ## Completed (Recent)
@@ -127,4 +119,5 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Partner Nodes (`extra_data.api_key_comfy_org`) & Target-Directed Media Patching:** Two-level opt-in, in-memory-only key injection, `api_node` validator hint, `media_slots`/`media_bindings` routing (including audio & subgraph IDs).
 - **Ordered Multi-Target Dynamic Images (`targets`), Empty/Orphan `LoadImage` Pruning & Remote Cleanup:** Single-field `1..N` image binding, per-job `_prune_nodes()`, and best-effort `DELETE /api/v2/assets/{id}` after confirmed local write.
 - **Phase A: V1 → V2 Transpiler, Declarative V2 Primitives & Sibling `runpod-forgehub` Worker:** `workflow_v1_transpiler.py` (15/17 official ComfyUI workflows V2-pure, 2 Director workflows flagged for Phase B), declarative V2 transforms, `RunPodClient.get_object_info()`, Studio V2 mode badges & UI binding for `target: "job"`, and sibling `runpod-forgehub` V2-only repo.
+- **Phase B: Director Timeline Compiler & Visual Storyboard Editor:** `director_compiler.py` + `director_config` compiling `MiniMaxH3DirectorCS` and `LTXDirector` timelines into V2-pure `prompt_graph` payloads (17/17 official ComfyUI workflows now V2-pure with 0 errors/warnings), plus `DirectorStoryboardEditor.tsx` with Visual/Raw toggle in `RecipeForm`.
 - **Studio UX & Editing Safety:** 3-pane synchronized selection/auto-scroll, `useLayoutEffect` card anchoring, DnD insertion indicators, snapshot `isDirty`, `Revert`, 3-option leave guard, 30-step Undo/Redo, and `localStorage` crash recovery.

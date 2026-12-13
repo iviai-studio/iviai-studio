@@ -49,6 +49,7 @@ class WorkflowMeta(BaseModel):
     order: int | None = None  # sort weight inside the sidebar group (lower first)
     bypass_groups: dict[str, list[str]] = Field(default_factory=dict)  # group name → node ids removed when enable_<name>="off"
     bypass_group_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)  # group name → {node:<id>:<widget>: val | {"divide": n}} when disabled
+    director_config: dict[str, Any] | None = None  # {"kind": "minimax_h3"|"ltx25", "node_id": "5", "fps": 24}
     provider: Literal["runpod", "comfy_cloud"] = "runpod"
     comfy_cloud_url: str = ""
     remote_source_path: str = ""

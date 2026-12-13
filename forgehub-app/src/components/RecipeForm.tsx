@@ -1,6 +1,7 @@
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, EyeOff, Film, History, ImagePlus, Music, RotateCcw, Search, Sparkles, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { EnhancerEngine, ForgeHubClient, JobRecord, WorkflowParam } from "../api";
+import type { DirectorConfig, EnhancerEngine, ForgeHubClient, JobRecord, WorkflowParam } from "../api";
+import DirectorStoryboardEditor from "./DirectorStoryboardEditor";
 import { effectiveRole, firstWithRole, hasRole, primaryPromptKey } from "../paramRoles";
 import { Card, Label, Select, TextArea, TextInput, Toggle } from "./ui";
 import OutputThumb from "./OutputThumb";
@@ -425,6 +426,7 @@ interface Props {
   selectedParamKey?: string | null;
   onSelectParam?: (paramKey: string) => void;
   scrollToParam?: { key: string; seq: number } | null;
+  directorConfig?: DirectorConfig | null;
 }
 
 export default function RecipeForm({
@@ -450,8 +452,10 @@ export default function RecipeForm({
   selectedParamKey = null,
   onSelectParam,
   scrollToParam = null,
+  directorConfig = null,
 }: Props) {
   const t = useT();
+  const [storyboardVisual, setStoryboardVisual] = useState(true);
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<JobRecord[] | null>(null);
@@ -1037,6 +1041,15 @@ export default function RecipeForm({
             )}
             {s.title === "Prompt" && (
               <span className="relative ml-auto flex items-center gap-1.5">
+                {directorConfig?.node_id && (
+                  <button
+                    type="button"
+                    onClick={() => setStoryboardVisual((v) => !v)}
+                    className="rounded-md border border-border bg-bg-elev px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-muted hover:border-accent/50 hover:text-text"
+                  >
+                    {storyboardVisual ? "Raw Text" : "Storyboard"}
+                  </button>
+                )}
                 {chatEnabled && workflowId && hasRole(parameters, "primary_prompt") && (
                   <button
                     type="button"
@@ -1152,7 +1165,21 @@ export default function RecipeForm({
               </span>
             )}
           </div>
-          <div className="space-y-3">{renderRows(s.params)}</div>
+          <div className="space-y-3">
+            {s.title === "Prompt" && directorConfig?.node_id && storyboardVisual && (
+              <DirectorStoryboardEditor
+                client={client}
+                directorConfig={directorConfig}
+                values={values}
+                setValue={setValue}
+                imageSlots={imageSlots}
+                setImageSlots={setImageSlots}
+                promptKey={primaryPromptKey(parameters)}
+                onError={onError}
+              />
+            )}
+            {renderRows(s.params)}
+          </div>
           {s.title === "Prompt" && (
             <div className="mt-3 space-y-2 border-t border-border/60 pt-3">
               {Object.keys(jobTexts).length === 0 ? (

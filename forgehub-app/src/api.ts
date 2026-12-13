@@ -53,6 +53,7 @@ export interface Workflow {
   endpoint_name?: string;
   bypass_groups?: Record<string, string[]>;
   bypass_group_overrides?: Record<string, Record<string, unknown>>;
+  director_config?: DirectorConfig | null;
   provider?: "runpod" | "comfy_cloud";
   comfy_cloud_url?: string;
   remote_source_path?: string;
@@ -61,6 +62,12 @@ export interface Workflow {
   schema_version?: number; // 2 = explicit roles (custom/Studio workflows are always 2)
   send_comfy_org_key?: boolean | null; // null/undefined = inherit Settings.comfy_cloud_send_partner_key
   remote_media_cleanup?: RemoteMediaCleanup | null; // null/undefined = inherit Settings.comfy_cloud_remote_cleanup
+}
+
+export interface DirectorConfig {
+  kind: "minimax_h3" | "ltx25" | string;
+  node_id: string;
+  fps?: number;
 }
 
 export interface MigrationReport {

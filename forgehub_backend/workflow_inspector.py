@@ -1540,8 +1540,15 @@ def validate_workflow_meta(
                     "fix": None,
                 })
         elif target == "job":
+            director_cfg = meta_dict.get("director_config")
+            is_director_job = isinstance(director_cfg, dict) and bool(director_cfg.get("node_id")) and key in (
+                "prompt", "segments", "segment_seconds", "seconds", "fps",
+                "global_prompt", "style", "subject_description",
+                "reference_mode", "enhance", "vl_preset", "image_size", "images",
+            )
             is_special_job = (
-                bool(splits)
+                is_director_job
+                or bool(splits)
                 or bool(p.get("json_splits"))
                 or bool(p.get("option_patches"))
                 or p_type in ("images", "video", "audio")

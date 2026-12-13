@@ -1596,6 +1596,18 @@ async def _submit_single_job(
                     pass
 
     _apply_declarative_v2_params(workflow, meta, job_params, node_params)
+    worker_images = list(request.images)
+    if meta.director_config:
+        from forgehub_backend.director_compiler import compile_director_params
+
+        worker_images = await compile_director_params(
+            workflow,
+            meta,
+            job_params,
+            node_params,
+            worker_images,
+            pre_texts,
+        )
 
     resolved_seeds: dict[str, int] = {}
     for p in meta.parameters:
@@ -1743,7 +1755,7 @@ async def _submit_single_job(
                 job_input["audio"] = request.audio
                 inputs_record["audio"] = request.audio
     else:
-        if request.images:
+        if worker_images:
             images_key = str(
                 (first_with_role(meta.parameters, ROLE_MEDIA_IMAGE, bypass_group_names) or {}).get("key")
                 or "images"
@@ -1752,13 +1764,13 @@ async def _submit_single_job(
             inputs_record["images_key"] = images_key
             if meta.public_endpoint and images_key != "images":
                 job_input[images_key] = (
-                    request.images[0]
+                    worker_images[0]
                     if next((p.get("max") for p in meta.parameters
                              if isinstance(p, dict) and p.get("key") == images_key), 1) == 1
-                    else request.images
+                    else worker_images
                 )
             else:
-                job_input["images"] = request.images
+                job_input["images"] = worker_images
         if request.video:
             job_input["video"] = request.video
             inputs_record["video"] = request.video

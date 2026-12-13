@@ -190,26 +190,23 @@ def transpile_v1_to_v2(
             "unmapped": [],
         }
 
-    is_director = any(
-        node.get("class_type") in _DIRECTOR_CLASSES
-        for _, node in _iter_nodes(workflow_graph)
+    director_nid, director_kind = next(
+        (
+            (nid, "minimax_h3" if node.get("class_type") == "MiniMaxH3DirectorCS" else "ltx25")
+            for nid, node in _iter_nodes(workflow_graph)
+            if node.get("class_type") in _DIRECTOR_CLASSES
+        ),
+        (None, None),
     )
-    if is_director:
-        v2 = migrate_meta_dict_to_v2(raw_meta)
-        unmapped = [
-            str(p.get("key"))
-            for p in v2.get("parameters") or []
-            if isinstance(p, dict) and str(p.get("target") or "job") == "job"
-        ]
-        return v2, {
-            "requires_phase_b": True,
-            "reason": "Director workflow requires Timeline Builder (Phase B).",
-            "ready_for_v2_worker": False,
-            "migrated": [],
-            "unmapped": unmapped,
-        }
 
     out = copy.deepcopy(raw_meta)
+    if director_nid and director_kind:
+        dir_inputs = (workflow_graph[director_nid].get("inputs") or {})
+        out["director_config"] = {
+            "kind": director_kind,
+            "node_id": director_nid,
+            "fps": int(dir_inputs.get("frame_rate") or (25 if director_kind == "ltx25" else 24)),
+        }
     bypass_groups: dict[str, list[str]] = {
         str(k): [str(n) for n in v]
         for k, v in (out.get("bypass_groups") or {}).items()
@@ -239,7 +236,22 @@ def transpile_v1_to_v2(
             continue
 
         # target == "job" transpilation rules
-        if key == "prompt":
+        if director_nid and key == "prompt":
+            p["target"] = f"node:{director_nid}:local_prompts"
+            p["role"] = ROLE_PRIMARY_PROMPT
+            p.setdefault("widget", "wildcard_textarea")
+            p.setdefault("section", "Prompt")
+            migrated.append(key)
+
+        elif director_nid and key in (
+            "segments", "segment_seconds", "seconds", "fps",
+            "global_prompt", "style", "subject_description",
+            "reference_mode", "enhance", "vl_preset", "image_size", "images",
+        ):
+            # Handled declaratively by director_compiler.py at submit time
+            migrated.append(key)
+
+        elif key == "prompt":
             addrs = _find_prompt_targets(workflow_graph)
             if addrs:
                 p["target"] = addrs[0]
@@ -477,7 +489,7 @@ def transpile_v1_to_v2(
                 if not cfg:
                     continue
                 nodes_patch: dict[str, Any] = {}
-                if unet_nid:
+                if unet_nid and not director_nid:
                     nodes_patch[f"node:{unet_nid}:unet_name"] = _resolve_model_name(
                         cfg["unet"], "UNETLoader", "unet_name", object_info, cfg["default_unet"],
                     )
@@ -620,6 +632,11 @@ def transpile_v1_to_v2(
         and not p.get("splits")
         and not p.get("json_splits")
         and not p.get("option_patches")
+        and not (director_nid and str(p.get("key") or "") in (
+            "segments", "segment_seconds", "seconds", "fps",
+            "global_prompt", "style", "subject_description",
+            "reference_mode", "enhance", "vl_preset", "image_size", "images",
+        ))
         and effective_role(p, bypass_groups.keys()) not in (
             ROLE_BYPASS_TOGGLE,
             ROLE_PROMPT_MODIFIER,

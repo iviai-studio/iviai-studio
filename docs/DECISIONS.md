@@ -162,3 +162,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. Implement `workflow_v1_transpiler.py` (`transpile_v1_to_v2`) invoked on `clone_workflow` and `merge_meta_on_update`, converting 15/17 official ComfyUI RunPod workflows to V2-pure (`runpod_media_only_plan == True`) and flagging the 2 Director workflows (`MiniMaxH3-Director-Legacy`, `LTX25-Director`) as pending Phase B.
   3. Create `runpod-forgehub` as a clean sibling repository (V2-only `prompt_graph`, `MODEL_PROFILES`, `object_info` introspection) while keeping `runpod-minimax-h3` frozen as legacy.
 - **Consequences:** Cloned RunPod workflows show `prompt` and all parameters bound in Workflow Studio's left panel, run in `V2 Pure (media_only)` mode, and remain compatible with upstream V1 updates.
+
+---
+
+## ADR-014: Phase B Director Timeline Compiler & Visual Storyboard Editor
+
+- **Date:** 2026-12-13
+- **Status:** Accepted
+- **Context:** `MiniMaxH3-Director-Legacy` (`MiniMaxH3DirectorCS`) and `LTX25-Director` (`LTXDirector`) require procedural `timeline_data` JSON compilation, frame/second synchronization, and non-`LoadImage` media injection (base64 charsheet or per-scene keyframe filenames), which previously kept them out of V2 `media_only` execution.
+- **Decision:**
+  1. Add `director_config` to `WorkflowMeta` and implement `director_compiler.py` (`compile_director_params`) to build `timeline_data` and companion node widgets in ForgeHub before submission (using Prompt Assist when configured, with clean raw-text fallback).
+  2. Update `workflow_v1_transpiler.py` so all 17/17 official ComfyUI RunPod workflows transpile to V2-pure (`runpod_media_only_plan == True`, 0 errors/warnings).
+  3. Add `DirectorStoryboardEditor.tsx` to `RecipeForm.tsx` with a Visual/Raw toggle for scene-by-scene editing (add, reorder, delete, LTX per-scene duration and keyframes).
+- **Consequences:** Director workflows run on V2-only workers (`runpod-forgehub`) without worker-side heuristics, and users get a dedicated visual storyboard editor.
