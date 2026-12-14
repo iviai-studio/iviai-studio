@@ -214,3 +214,14 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   4. Render separated metrics via `JobTimingMetrics.tsx` (`Batch queue`, `Queue`, `Exec`, `DL`, `Total`), with `Total` summing the entire end-to-end process including `batch_wait_ms` and `download_ms`.
 - **Alternatives Considered:** Keeping `Total` as `delay_ms + execution_ms` only (excluding download and batch wait), or running an online backfill against Comfy Cloud `/api/v2/jobs/{id}` for older records.
 - **Consequences:** ~94% of completed historical non-legacy jobs immediately show separated queue and execution times, all new RunPod/Pod/Comfy Cloud/batch jobs record full end-to-end breakdowns, and legacy records degrade cleanly without fabricated numbers.
+
+## ADR-018: Keep `runpod-forgehub` Strictly V2-Only and Handle V1 Testing/Adoption in ForgeHub
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** Keeping up with new or updated V1 workflows from the upstream repository (`huchukato/ForgeHub`) created friction because `runpod-forgehub` is strictly V2-only (`prompt_graph` + `media_targets`), whereas mixing V1 and V2 workflows in the left sidebar caused visual clutter. Re-introducing legacy V1 `_patch()` heuristics into `runpod-forgehub` would re-couple the worker to model-specific logic.
+- **Decision:**
+  1. Keep `runpod-forgehub` strictly V2-only (and keep `runpod-minimax-h3` frozen as an extreme fallback only).
+  2. Add a `All | V2 | V1` segmented filter, `Hide V1 migrated to V2` toggle, explicit `PE`/`Comfy`/`V2`/`V1` badges, and a compact favorites star toggle next to the search box in `Sidebar.tsx`.
+  3. Support **ephemeral V1→V2 execution** in `ForgeHub` (`_get_endpoint_capabilities`, `GET /runpod/endpoint-capabilities`, and in-memory `transpile_v1_to_v2()` in `_submit_single_job()`) when targeting `v2_only` workers, without persisting clones to disk.
+  4. Provide a standalone **V1 / Upstream GitHub Importer** (`workflow_diff.py`, `UpstreamV1ImportModal.tsx`) with structured graph/meta diffing and V2 derivative customization preservation (`merge_v2_customizations`).
+- **Consequences:** `runpod-forgehub` remains clean and model-agnostic, V1 upstream workflows can be tested immediately on V2-only workers, and upstream updates can be selectively diffed and merged without traumatic full-repo merges.

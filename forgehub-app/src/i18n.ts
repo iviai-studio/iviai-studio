@@ -80,6 +80,11 @@ export interface Translations {
   workflowsSection: string;
   favoritesOnlyDefaultLabel: string;
   favoritesOnlyDefaultHint: string;
+  filterAll: string;
+  filterV2: string;
+  filterV1: string;
+  hideMigratedV1: string;
+  ephemeralV2Notice: string;
   categories: { agent: string; video: string; image: string; audio: string; other: string };
 
   // RecipeForm
@@ -932,6 +937,11 @@ export const translations: Record<Language, Translations> = {
     workflowsSection: "Workflows",
     favoritesOnlyDefaultLabel: "Show only favorite workflows by default",
     favoritesOnlyDefaultHint: "Sets the initial state of the 'Only favorites' checkbox in the left sidebar when ForgeHub opens.",
+    filterAll: "All",
+    filterV2: "V2",
+    filterV1: "V1",
+    hideMigratedV1: "Hide V1 migrated to V2",
+    ephemeralV2Notice: "V1 workflow — will run via ephemeral V2 transpilation on this V2-only worker.",
     categories: { agent: "Agent", video: "Video", image: "Image", audio: "Audio", other: "Other" },
 
     secPrompt: "Prompt",
@@ -1761,6 +1771,11 @@ export const translations: Record<Language, Translations> = {
     workflowsSection: "Workflow",
     favoritesOnlyDefaultLabel: "Mostra solo i workflow preferiti per impostazione predefinita",
     favoritesOnlyDefaultHint: "Imposta lo stato iniziale della casella 'Solo preferiti' nella barra laterale all'avvio di ForgeHub.",
+    filterAll: "Tutti",
+    filterV2: "V2",
+    filterV1: "V1",
+    hideMigratedV1: "Nascondi V1 migrati a V2",
+    ephemeralV2Notice: "Workflow V1 — verrà eseguito tramite traspilazione V2 effimera su questo worker solo-V2.",
     categories: { agent: "Agent", video: "Video", image: "Immagine", audio: "Audio", other: "Altro" },
 
     secPrompt: "Prompt",
@@ -2590,6 +2605,11 @@ export const translations: Record<Language, Translations> = {
     workflowsSection: "Workflows",
     favoritesOnlyDefaultLabel: "Mostrar solo workflows favoritos por defecto",
     favoritesOnlyDefaultHint: "Define el estado inicial de la casilla 'Solo favoritos' en el panel izquierdo al abrir ForgeHub.",
+    filterAll: "Todos",
+    filterV2: "V2",
+    filterV1: "V1",
+    hideMigratedV1: "Ocultar V1 migrados a V2",
+    ephemeralV2Notice: "Workflow V1 — se ejecutará mediante transpilación V2 efímera en este worker solo-V2.",
     categories: { agent: "Agente", video: "Vídeo", image: "Imagen", audio: "Audio", other: "Otro" },
 
     secPrompt: "Prompt",
@@ -3419,6 +3439,11 @@ export const translations: Record<Language, Translations> = {
     workflowsSection: "Workflows",
     favoritesOnlyDefaultLabel: "Mostrar apenas workflows favoritos por padrão",
     favoritesOnlyDefaultHint: "Define o estado inicial da caixa 'Somente favoritos' na barra lateral esquerda ao abrir o ForgeHub.",
+    filterAll: "Todos",
+    filterV2: "V2",
+    filterV1: "V1",
+    hideMigratedV1: "Ocultar V1 migrados para V2",
+    ephemeralV2Notice: "Workflow V1 — será executado via transpilação V2 efêmera neste worker apenas-V2.",
     categories: { agent: "Agente", video: "Vídeo", image: "Imagem", audio: "Áudio", other: "Outro" },
 
     secPrompt: "Prompt",

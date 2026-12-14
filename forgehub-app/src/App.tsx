@@ -215,6 +215,7 @@ export default function App() {
   }, [client]);
 
   const [endpointId, setEndpointId] = useState("");
+  const [endpointV2Only, setEndpointV2Only] = useState(false);
   const [error, setError] = useState("");
 
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -289,6 +290,37 @@ export default function App() {
     }
   });
   const [favoritesOnly, setFavoritesOnlyState] = useState<boolean>(favoritesOnlyDefault);
+  const [schemaFilter, setSchemaFilterState] = useState<"all" | "v2" | "v1">(() => {
+    try {
+      const saved = localStorage.getItem("forgehub.sidebarSchemaFilter");
+      return saved === "v2" || saved === "v1" ? saved : "all";
+    } catch {
+      return "all";
+    }
+  });
+  const setSchemaFilter = useCallback((value: "all" | "v2" | "v1") => {
+    setSchemaFilterState(value);
+    try {
+      localStorage.setItem("forgehub.sidebarSchemaFilter", value);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const [hideMigratedV1, setHideMigratedV1State] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("forgehub.sidebarHideMigratedV1") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setHideMigratedV1 = useCallback((value: boolean) => {
+    setHideMigratedV1State(value);
+    try {
+      localStorage.setItem("forgehub.sidebarHideMigratedV1", value ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const favoritesToggledByUserRef = useRef(false);
   const setFavoritesOnly = useCallback((value: boolean) => {
     favoritesToggledByUserRef.current = true;
@@ -2069,6 +2101,21 @@ export default function App() {
     />
   );
 
+  useEffect(() => {
+    let cancelled = false;
+    client
+      .getEndpointCapabilities(endpointId)
+      .then((res) => {
+        if (!cancelled) setEndpointV2Only(Boolean(res.v2_only));
+      })
+      .catch(() => {
+        if (!cancelled) setEndpointV2Only(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, endpointId]);
+
   const endpointSwitcherNode = (
     <EndpointSwitcher
       client={client}
@@ -2098,6 +2145,10 @@ export default function App() {
           onToggleFavorite={toggleFavorite}
           favoritesOnly={favoritesOnly}
           onFavoritesOnlyChange={setFavoritesOnly}
+          schemaFilter={schemaFilter}
+          onSchemaFilterChange={setSchemaFilter}
+          hideMigratedV1={hideMigratedV1}
+          onHideMigratedV1Change={setHideMigratedV1}
           collapsedGroups={collapsedGroups}
           onToggleGroup={toggleCollapsedGroup}
         />
@@ -2319,6 +2370,15 @@ export default function App() {
             {workflow?.description && (
               <div className="mt-0.5 truncate text-[12px] text-muted">{workflow.description}</div>
             )}
+            {workflow &&
+              !workflow.public_endpoint &&
+              workflow.provider !== "comfy_cloud" &&
+              (workflow.schema_version ?? 1) < 2 &&
+              endpointV2Only && (
+                <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-amber-400/35 bg-amber-400/10 px-2 py-0.5 text-[11px] text-amber-200">
+                  {t.ephemeralV2Notice}
+                </div>
+              )}
           </div>
           <div className="flex items-center gap-2">
             {([

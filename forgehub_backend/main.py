@@ -405,6 +405,7 @@ async def get_settings():
 async def put_settings(body: dict):
     from forgehub_backend.config import save_overrides
     save_overrides(body)
+    _endpoint_caps_cache.clear()
     # Refresh HTTP clients in place so active background jobs and downloads are preserved.
     backend = getattr(app.state, "backend", None)
     if backend is not None and hasattr(backend, "reload_clients"):
@@ -940,6 +941,179 @@ async def clone_workflow_route(workflow_id: str, body: dict[str, Any] | None = N
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/workflows/upstream/list")
+async def list_upstream_workflows_route(
+    repo: str = "huchukato/ForgeHub",
+    branch: str = "main",
+):
+    from forgehub_backend.workflow_diff import list_upstream_workflows
+
+    catalog = _get_catalog()
+    try:
+        items = await asyncio.to_thread(list_upstream_workflows, repo, branch)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to list upstream workflows: {exc}")
+
+    official_ids = {m.id for m in catalog.list_workflows() if not m.is_custom}
+    enriched = []
+    for item in items:
+        wid = item["id"]
+        derivs = catalog.find_v2_derivatives(wid)
+        enriched.append({
+            **item,
+            "local_exists": wid in official_ids,
+            "v2_derivatives": [{"id": d.id, "name": d.name} for d in derivs],
+        })
+    return {"repo": repo, "branch": branch, "workflows": enriched}
+
+
+@app.post("/workflows/import-v1/preview")
+async def preview_import_v1_route(body: dict[str, Any]):
+    from forgehub_backend.workflow_catalog import _is_api_format, _slugify
+    from forgehub_backend.workflow_diff import (
+        DEFAULT_UPSTREAM_BRANCH,
+        DEFAULT_UPSTREAM_REPO,
+        diff_workflows,
+        fetch_upstream_workflow,
+    )
+    from forgehub_backend.workflow_v1_transpiler import transpile_v1_to_v2
+
+    source = str(body.get("source") or "upload").strip().lower()
+    if source == "upstream":
+        repo = str(body.get("repo") or DEFAULT_UPSTREAM_REPO)
+        branch = str(body.get("branch") or DEFAULT_UPSTREAM_BRANCH)
+        path = str(body.get("path") or "")
+        try:
+            incoming_wf, incoming_meta = await asyncio.to_thread(fetch_upstream_workflow, repo, branch, path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to fetch upstream workflow: {exc}")
+        filename_stem = Path(path).stem
+    else:
+        incoming_wf = body.get("workflow")
+        incoming_meta = body.get("meta") if isinstance(body.get("meta"), dict) else None
+        filename_stem = Path(str(body.get("filename") or "imported-v1")).stem
+
+    if not isinstance(incoming_wf, dict):
+        raise HTTPException(status_code=422, detail="Workflow payload must be a JSON object.")
+    if not _is_api_format(incoming_wf):
+        raise HTTPException(
+            status_code=422,
+            detail="V1 import expects ComfyUI API-format JSON (with class_type nodes). Use the Studio Import tab for UI-canvas JSON.",
+        )
+
+    wf_id = _slugify(
+        str((incoming_meta or {}).get("id") or "")
+        or filename_stem
+        or str((incoming_meta or {}).get("name") or "")
+    )
+    catalog = _get_catalog()
+    existing_found = catalog.find_workflow_path(wf_id) if wf_id else None
+    existing_wf = None
+    existing_meta = None
+    local_exists = False
+    if existing_found is not None and not existing_found[3]:
+        local_exists = True
+        existing_wf = existing_found[1]
+        existing_meta = existing_found[2].model_dump(exclude_none=True)
+
+    diff = diff_workflows(incoming_wf, incoming_meta, existing_wf, existing_meta)
+    derivs = catalog.find_v2_derivatives(wf_id) if wf_id else []
+    base_meta_for_transpile = dict(incoming_meta or {"id": wf_id, "name": filename_stem or wf_id})
+    _, transpile_report = transpile_v1_to_v2(incoming_wf, base_meta_for_transpile, object_info=None)
+
+    return {
+        "workflow_id": wf_id,
+        "filename_stem": filename_stem or wf_id,
+        "local_exists": local_exists,
+        "v2_derivatives": [{"id": d.id, "name": d.name} for d in derivs],
+        "diff": diff,
+        "transpile_preview": transpile_report,
+        "workflow": incoming_wf,
+        "meta": incoming_meta,
+    }
+
+
+@app.post("/workflows/import-v1/apply")
+async def apply_import_v1_route(body: dict[str, Any]):
+    from forgehub_backend.workflow_catalog import _is_api_format, _slugify
+    from forgehub_backend.workflow_diff import merge_v2_customizations
+    from forgehub_backend.workflow_v1_transpiler import transpile_v1_to_v2
+
+    incoming_wf = body.get("workflow")
+    incoming_meta = body.get("meta") if isinstance(body.get("meta"), dict) else None
+    mode = str(body.get("mode") or "save_v1").strip()
+    if mode not in ("save_v1", "save_v1_and_v2", "save_v2_only"):
+        raise HTTPException(status_code=400, detail=f"Invalid mode '{mode}'")
+    if not isinstance(incoming_wf, dict) or not _is_api_format(incoming_wf):
+        raise HTTPException(status_code=422, detail="V1 import expects ComfyUI API-format JSON (with class_type nodes).")
+
+    wf_id = str(body.get("workflow_id") or "").strip()
+    filename_stem = str(body.get("filename_stem") or "").strip()
+    catalog = _get_catalog()
+
+    v1_meta_out = None
+    v2_meta_out = None
+    migration_report = None
+
+    if mode in ("save_v1", "save_v1_and_v2"):
+        try:
+            _, saved_v1 = catalog.save_v1_workflow(
+                incoming_wf,
+                incoming_meta,
+                workflow_id=wf_id,
+                filename_stem=filename_stem,
+            )
+            v1_meta_out = saved_v1.model_dump()
+            wf_id = saved_v1.id
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    if mode in ("save_v1_and_v2", "save_v2_only"):
+        resolved_id = _slugify(wf_id or str((incoming_meta or {}).get("id") or "") or filename_stem)
+        base_meta_dict = dict(incoming_meta or {"id": resolved_id, "name": filename_stem or resolved_id})
+        base_meta_dict.setdefault("id", resolved_id)
+        base_meta_dict.setdefault("name", filename_stem or resolved_id)
+        v2_meta_dict, migration_report = transpile_v1_to_v2(incoming_wf, base_meta_dict, object_info=None)
+
+        v2_target_id = str(body.get("v2_target_id") or "").strip()
+        if v2_target_id:
+            existing = catalog.get_workflow(v2_target_id)
+            if existing is None or not existing[1].is_custom:
+                raise HTTPException(status_code=404, detail=f"Custom V2 derivative '{v2_target_id}' not found")
+            merged = merge_v2_customizations(v2_meta_dict, existing[1].model_dump(exclude_none=True))
+            merged["base_workflow_id"] = resolved_id
+            _, updated_v2 = catalog.update_custom_workflow(
+                v2_target_id,
+                WorkflowMeta(**merged),
+                workflow=incoming_wf,
+            )
+            v2_meta_out = updated_v2.model_dump()
+        else:
+            v2_name = str(body.get("v2_name") or "").strip() or f"{base_meta_dict['name']} (V2)"
+            base_slug = f"{resolved_id}-v2"
+            slug = base_slug
+            idx = 2
+            while catalog.find_workflow_path(slug) is not None:
+                slug = f"{base_slug}-{idx}"
+                idx += 1
+            v2_meta_dict["id"] = slug
+            v2_meta_dict["name"] = v2_name
+            v2_meta_dict["is_custom"] = True
+            v2_meta_dict["base_workflow_id"] = resolved_id
+            _, saved_v2 = catalog.save_custom_workflow(incoming_wf, WorkflowMeta(**v2_meta_dict), overwrite=True)
+            v2_meta_out = saved_v2.model_dump()
+
+    return {
+        "v1_meta": v1_meta_out,
+        "v2_meta": v2_meta_out,
+        "migration_report": migration_report,
+    }
 
 
 @app.get("/workflows/{workflow_id}")
@@ -1490,6 +1664,57 @@ def _param_node_key(p: dict[str, Any], meta: WorkflowMeta) -> str | None:
     return None
 
 
+_endpoint_caps_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+async def _get_endpoint_capabilities(
+    backend,
+    endpoint_id: str,
+    *,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Probe a RunPod worker's /health endpoint with a short TTL cache."""
+    ep = (endpoint_id or SETTINGS.runpod_endpoint_id or "").strip()
+    if not ep:
+        return {"endpoint_id": "", "v2_only": False, "capabilities": [], "api_version": 1, "reachable": False}
+    now = time.time()
+    if not force_refresh and ep in _endpoint_caps_cache:
+        expires_at, cached = _endpoint_caps_cache[ep]
+        if now < expires_at:
+            return cached
+    try:
+        health = await asyncio.wait_for(backend._client_for(ep).health(), timeout=8.0)
+        caps = list(health.get("capabilities") or []) if isinstance(health, dict) else []
+        api_version = int(health.get("api_version") or 1) if isinstance(health, dict) else 1
+        v2_only = ("v2_only" in caps) or (api_version >= 2 and "v1" not in caps)
+        payload = {
+            "endpoint_id": ep,
+            "v2_only": v2_only,
+            "capabilities": caps,
+            "api_version": api_version,
+            "reachable": True,
+        }
+        _endpoint_caps_cache[ep] = (now + 60.0, payload)
+        return payload
+    except Exception as exc:
+        payload = {
+            "endpoint_id": ep,
+            "v2_only": False,
+            "capabilities": [],
+            "api_version": 1,
+            "reachable": False,
+            "error": str(exc),
+        }
+        _endpoint_caps_cache[ep] = (now + 10.0, payload)
+        return payload
+
+
+@app.get("/runpod/endpoint-capabilities")
+async def get_runpod_endpoint_capabilities(endpoint_id: str = "", refresh: bool = False):
+    backend = app.state.backend
+    return await _get_endpoint_capabilities(backend, endpoint_id, force_refresh=refresh)
+
+
 async def _submit_single_job(
     backend,
     workflow: dict[str, Any],
@@ -1501,6 +1726,42 @@ async def _submit_single_job(
     batch_index: int | None = None,
     batch_total: int | None = None,
 ) -> str:
+    ephemeral_v2_used = False
+    if (
+        getattr(meta, "provider", "runpod") == "runpod"
+        and not meta.public_endpoint
+        and int(getattr(meta, "schema_version", 1) or 1) < 2
+    ):
+        if request.ephemeral_v2 is not None:
+            use_ephemeral_v2 = bool(request.ephemeral_v2)
+        else:
+            caps = await _get_endpoint_capabilities(backend, endpoint_id)
+            use_ephemeral_v2 = bool(caps.get("v2_only", False))
+        if use_ephemeral_v2:
+            from forgehub_backend.workflow_v1_transpiler import transpile_v1_to_v2
+
+            v2_meta_dict, report = transpile_v1_to_v2(
+                workflow,
+                meta.model_dump(exclude_none=True),
+                object_info=None,
+            )
+            if not report.get("ready_for_v2_worker"):
+                unmapped = ", ".join(str(x) for x in (report.get("unmapped") or [])) or "unknown"
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Workflow '{meta.id}' cannot run ephemerally on this V2-only worker "
+                        f"(unmapped parameters: {unmapped}). Clone/fix it in Workflow Studio "
+                        f"or switch to a legacy V1 worker."
+                    ),
+                )
+            v2_meta_dict["id"] = meta.id
+            v2_meta_dict["name"] = meta.name
+            v2_meta_dict["is_custom"] = True
+            v2_meta_dict["schema_version"] = 2
+            meta = WorkflowMeta(**v2_meta_dict)
+            ephemeral_v2_used = True
+
     raw_parameters = dict(request.parameters or {})
     expanded_req = request.model_copy(update={"parameters": _expand_wildcards(raw_parameters)})
 
@@ -1668,6 +1929,8 @@ async def _submit_single_job(
         job_input["endpoint_id"] = endpoint_id
     provider = getattr(meta, "provider", "runpod")
     inputs_record: dict[str, Any] = {}
+    if ephemeral_v2_used:
+        inputs_record["_ephemeral_v2"] = True
     if provider == "comfy_cloud":
         media_params = collect_media_params_multi(meta.parameters, bypass_group_names)
         if media_params:
@@ -1922,6 +2185,7 @@ async def execute(request: ExecuteRequest) -> ExecuteResponse:
             "media_slots": dict(request.media_slots or {}),
             "extra_data": dict(request.extra_data or {}),
             "client_id": request.client_id,
+            "ephemeral_v2": request.ephemeral_v2,
         },
     )
     submit_fn = _make_batch_submitter(catalog, backend, batch)

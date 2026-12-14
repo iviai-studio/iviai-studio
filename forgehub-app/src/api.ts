@@ -78,6 +78,54 @@ export interface MigrationReport {
   unmapped?: string[];
 }
 
+export interface UpstreamWorkflowItem {
+  id: string;
+  name: string;
+  path: string;
+  meta_path?: string | null;
+  has_meta: boolean;
+  local_exists: boolean;
+  v2_derivatives: Array<{ id: string; name: string }>;
+}
+
+export interface WorkflowDiffResult {
+  graph_diff: {
+    added_nodes: Array<{ node_id: string; class_type: string; title: string }>;
+    removed_nodes: Array<{ node_id: string; class_type: string; title: string }>;
+    changed_nodes: Array<{
+      node_id: string;
+      class_type: string;
+      old_class_type: string;
+      changed_inputs: Array<{ widget: string; old: unknown; new: unknown; is_model_like: boolean }>;
+    }>;
+    summary: { added: number; removed: number; changed: number; unchanged: number };
+  };
+  meta_diff: {
+    added_params: Array<Record<string, unknown>>;
+    removed_params: Array<Record<string, unknown>>;
+    changed_params: Array<{ key: string; fields: Record<string, { old: unknown; new: unknown }> }>;
+    top_level_changes: Record<string, { old: unknown; new: unknown }>;
+    summary: { added: number; removed: number; changed: number };
+  };
+}
+
+export interface ImportV1PreviewResponse {
+  workflow_id: string;
+  filename_stem: string;
+  local_exists: boolean;
+  v2_derivatives: Array<{ id: string; name: string }>;
+  diff: WorkflowDiffResult;
+  transpile_preview: MigrationReport;
+  workflow: Record<string, unknown>;
+  meta?: Record<string, unknown> | null;
+}
+
+export interface ImportV1ApplyResponse {
+  v1_meta?: Workflow | null;
+  v2_meta?: Workflow | null;
+  migration_report?: MigrationReport | null;
+}
+
 export interface ComfyCloudRemoteWorkflow {
   path: string;
   name: string;
@@ -983,6 +1031,60 @@ export class ForgeHubClient {
       this.dataDirGeneration = cfg.data_dir_generation;
     }
     return cfg;
+  }
+
+  async getEndpointCapabilities(endpointId = "", refresh = false): Promise<{
+    endpoint_id: string;
+    v2_only: boolean;
+    capabilities: string[];
+    api_version: number;
+    reachable: boolean;
+  }> {
+    const qs = new URLSearchParams();
+    if (endpointId) qs.set("endpoint_id", endpointId);
+    if (refresh) qs.set("refresh", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request(`/runpod/endpoint-capabilities${suffix}`);
+  }
+
+  async listUpstreamWorkflows(
+    repo = "huchukato/ForgeHub",
+    branch = "main",
+  ): Promise<{ repo: string; branch: string; workflows: UpstreamWorkflowItem[] }> {
+    const qs = new URLSearchParams({ repo, branch });
+    return this.request(`/workflows/upstream/list?${qs.toString()}`);
+  }
+
+  async previewImportV1(body: {
+    source: "upstream" | "upload";
+    repo?: string;
+    branch?: string;
+    path?: string;
+    filename?: string;
+    workflow?: Record<string, unknown>;
+    meta?: Record<string, unknown> | null;
+  }): Promise<ImportV1PreviewResponse> {
+    return this.request("/workflows/import-v1/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async applyImportV1(body: {
+    workflow: Record<string, unknown>;
+    meta?: Record<string, unknown> | null;
+    workflow_id?: string;
+    filename_stem?: string;
+    mode: "save_v1" | "save_v1_and_v2" | "save_v2_only";
+    v2_target_id?: string;
+    v2_name?: string;
+  }): Promise<ImportV1ApplyResponse> {
+    return this.request("/workflows/import-v1/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
   }
 
   async getSettings(): Promise<ForgeHubSettings> {

@@ -405,3 +405,60 @@ class WorkflowCatalog:
             new_id=new_id,
         )
         return workflow, saved_meta
+
+    def find_v2_derivatives(self, base_workflow_id: str) -> list[WorkflowMeta]:
+        """Return custom V2 workflows whose base_workflow_id matches base_workflow_id."""
+        target = (base_workflow_id or "").strip()
+        if not target:
+            return []
+        custom_dir = self._custom_dir()
+        if custom_dir is None or not custom_dir.exists():
+            return []
+        matches: list[WorkflowMeta] = []
+        for path in sorted(custom_dir.rglob("*.json")):
+            if path.name.endswith(".meta.json"):
+                continue
+            try:
+                wf = load_workflow(path)
+                meta = load_meta(path, wf, custom_dir, is_custom=True)
+                if meta.base_workflow_id == target and int(meta.schema_version or 1) >= 2:
+                    matches.append(meta)
+            except Exception:
+                continue
+        return matches
+
+    def save_v1_workflow(
+        self,
+        workflow: dict[str, Any],
+        meta: dict[str, Any] | None,
+        *,
+        workflow_id: str = "",
+        filename_stem: str = "",
+    ) -> tuple[Path, WorkflowMeta]:
+        """Persist a V1 workflow (.json + .meta.json) into the official workflow directory."""
+        if not _is_api_format(workflow):
+            raise ValueError("V1 import requires ComfyUI API-format JSON (with class_type nodes).")
+        raw_meta = dict(meta or {})
+        stem = Path(filename_stem).stem if filename_stem else ""
+        resolved_id = _slugify(workflow_id or str(raw_meta.get("id") or "") or stem or str(raw_meta.get("name") or ""))
+        if not resolved_id:
+            raise ValueError("Workflow id or name must contain alphanumeric characters")
+        file_stem = stem or resolved_id
+        raw_meta.setdefault("id", resolved_id)
+        raw_meta.setdefault("name", file_stem)
+        raw_meta["id"] = resolved_id
+        raw_meta["schema_version"] = 1
+        raw_meta["is_custom"] = False
+        raw_meta["format"] = "api"
+        raw_meta.setdefault("provider", "runpod")
+        if "category" not in raw_meta or not raw_meta["category"]:
+            raw_meta["category"] = _guess_category(workflow)
+        if "outputs" not in raw_meta or not raw_meta["outputs"]:
+            raw_meta["outputs"] = _extract_outputs(workflow)
+        saved_meta = WorkflowMeta(**raw_meta)
+        dest_dir = self._dir()
+        wf_path = dest_dir / f"{file_stem}.json"
+        meta_path = dest_dir / f"{file_stem}.meta.json"
+        _write_json_atomic(wf_path, workflow)
+        _write_json_atomic(meta_path, saved_meta.model_dump(exclude_none=True))
+        return wf_path, saved_meta

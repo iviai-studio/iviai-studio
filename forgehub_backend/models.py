@@ -121,6 +121,7 @@ class ExecuteRequest(BaseModel):
     client_id: str | None = None
     repeat_count: int = Field(default=1, ge=1, le=500)
     max_in_flight: int | None = Field(default=None, ge=1, le=50)
+    ephemeral_v2: bool | None = None
 
 
 class ExecuteResponse(BaseModel):

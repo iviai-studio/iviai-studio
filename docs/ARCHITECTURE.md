@@ -143,12 +143,48 @@ ForgeHub/
 - Shell uses `;` (not `&&`). Always use `npm.cmd` (not `npm.ps1`).
 - Every `i18n.ts` key must be added to `Translations` and all 4 locales (`en`, `it`, `es`, `pt`).
 - **Backend tests:**
-  ```powershell
+  ```
+
+## V1 Compatibility, Ephemeral V2 Execution & Upstream Diff Importer
+
+- **Endpoint Capability Probing (`main.py`):** `GET /runpod/endpoint-capabilities` probes the active RunPod worker's `/health` endpoint (60s TTL cache on success, 10s on error) to detect `v2_only` workers.
+- **Ephemeral V1→V2 Execution (`_submit_single_job`):** When a V1 workflow (`schema_version < 2`, non-PE) is submitted to a `v2_only` worker, ForgeHub transpiles it in memory via `transpile_v1_to_v2()` and dispatches `patch_mode: "media_only"` + resolved `prompt_graph` without persisting any clone to `custom_workflows_dir` (returning HTTP 422 if unmapped parameters remain).
+- **Standalone V1 / Upstream Importer (`workflow_diff.py`, `WorkflowCatalog`):**
+  - `GET /workflows/upstream/list` lists workflows from an upstream GitHub repository (default `huchukato/ForgeHub@main`) annotated with `local_exists` and `v2_derivatives`.
+  - `POST /workflows/import-v1/preview` computes structured `graph_diff` (nodes/models/inputs) and `meta_diff` (parameters) plus a V2 transpilation readiness preview.
+  - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.powershell
   Set-Location "c:\Users\marco\source\ForgeHub-Companion\ForgeHub"
   .\.venv\Scripts\python.exe -m pytest tests\test_comfy_cloud_p1.py tests\test_comfy_cloud_phase1.py tests\test_comfy_cloud_phase2.py tests\test_comfy_cloud_phase3.py tests\test_comfy_cloud_phase5_e2e.py tests\test_meta_v2_roles.py tests\test_serverless.py
   ```
+
+## V1 Compatibility, Ephemeral V2 Execution & Upstream Diff Importer
+
+- **Endpoint Capability Probing (`main.py`):** `GET /runpod/endpoint-capabilities` probes the active RunPod worker's `/health` endpoint (60s TTL cache on success, 10s on error) to detect `v2_only` workers.
+- **Ephemeral V1→V2 Execution (`_submit_single_job`):** When a V1 workflow (`schema_version < 2`, non-PE) is submitted to a `v2_only` worker, ForgeHub transpiles it in memory via `transpile_v1_to_v2()` and dispatches `patch_mode: "media_only"` + resolved `prompt_graph` without persisting any clone to `custom_workflows_dir` (returning HTTP 422 if unmapped parameters remain).
+- **Standalone V1 / Upstream Importer (`workflow_diff.py`, `WorkflowCatalog`):**
+  - `GET /workflows/upstream/list` lists workflows from an upstream GitHub repository (default `huchukato/ForgeHub@main`) annotated with `local_exists` and `v2_derivatives`.
+  - `POST /workflows/import-v1/preview` computes structured `graph_diff` (nodes/models/inputs) and `meta_diff` (parameters) plus a V2 transpilation readiness preview.
+  - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.
 - **Frontend build (`tsc --noEmit` + `vite` + `electron`):**
-  ```powershell
+  ```
+
+## V1 Compatibility, Ephemeral V2 Execution & Upstream Diff Importer
+
+- **Endpoint Capability Probing (`main.py`):** `GET /runpod/endpoint-capabilities` probes the active RunPod worker's `/health` endpoint (60s TTL cache on success, 10s on error) to detect `v2_only` workers.
+- **Ephemeral V1→V2 Execution (`_submit_single_job`):** When a V1 workflow (`schema_version < 2`, non-PE) is submitted to a `v2_only` worker, ForgeHub transpiles it in memory via `transpile_v1_to_v2()` and dispatches `patch_mode: "media_only"` + resolved `prompt_graph` without persisting any clone to `custom_workflows_dir` (returning HTTP 422 if unmapped parameters remain).
+- **Standalone V1 / Upstream Importer (`workflow_diff.py`, `WorkflowCatalog`):**
+  - `GET /workflows/upstream/list` lists workflows from an upstream GitHub repository (default `huchukato/ForgeHub@main`) annotated with `local_exists` and `v2_derivatives`.
+  - `POST /workflows/import-v1/preview` computes structured `graph_diff` (nodes/models/inputs) and `meta_diff` (parameters) plus a V2 transpilation readiness preview.
+  - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.powershell
   Set-Location "c:\Users\marco\source\ForgeHub-Companion\ForgeHub\forgehub-app"
   npm.cmd run build
   ```
+
+## V1 Compatibility, Ephemeral V2 Execution & Upstream Diff Importer
+
+- **Endpoint Capability Probing (`main.py`):** `GET /runpod/endpoint-capabilities` probes the active RunPod worker's `/health` endpoint (60s TTL cache on success, 10s on error) to detect `v2_only` workers.
+- **Ephemeral V1→V2 Execution (`_submit_single_job`):** When a V1 workflow (`schema_version < 2`, non-PE) is submitted to a `v2_only` worker, ForgeHub transpiles it in memory via `transpile_v1_to_v2()` and dispatches `patch_mode: "media_only"` + resolved `prompt_graph` without persisting any clone to `custom_workflows_dir` (returning HTTP 422 if unmapped parameters remain).
+- **Standalone V1 / Upstream Importer (`workflow_diff.py`, `WorkflowCatalog`):**
+  - `GET /workflows/upstream/list` lists workflows from an upstream GitHub repository (default `huchukato/ForgeHub@main`) annotated with `local_exists` and `v2_derivatives`.
+  - `POST /workflows/import-v1/preview` computes structured `graph_diff` (nodes/models/inputs) and `meta_diff` (parameters) plus a V2 transpilation readiness preview.
+  - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.

@@ -43,6 +43,7 @@ import { PARAM_ROLES, SCHEMA_VERSION, effectiveRole, migrateParamsToV2, nodeAddr
 import ModeSwitcher, { AppMode } from "../ModeSwitcher";
 import RecipeForm from "../RecipeForm";
 import { Badge, Button, Label, Select, TextArea, TextInput } from "../ui";
+import UpstreamV1ImportModal from "./UpstreamV1ImportModal";
 
 type SourceTab = "custom" | "clone" | "comfy" | "import";
 
@@ -128,6 +129,7 @@ export default function WorkflowStudioView({
 
   const [sourceTab, setSourceTab] = useState<SourceTab>("custom");
   const [customFilter, setCustomFilter] = useState<"all" | "runpod" | "comfy_cloud">("all");
+  const [upstreamV1ModalOpen, setUpstreamV1ModalOpen] = useState(false);
   const [sourceQuery, setSourceQuery] = useState("");
   const [nodeQuery, setNodeQuery] = useState("");
 
@@ -1700,6 +1702,13 @@ export default function WorkflowStudioView({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setUpstreamV1ModalOpen(true)}
+            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 py-1.5 text-[11px] font-semibold text-muted transition-colors hover:border-accent/50 hover:text-text"
+          >
+            Import V1 / Upstream
+          </button>
           {sourceTab !== "import" && (
             <div className="relative mt-2.5">
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
@@ -3440,6 +3449,21 @@ export default function WorkflowStudioView({
           </div>
         </div>
       )}
+      <UpstreamV1ImportModal
+        open={upstreamV1ModalOpen}
+        client={client}
+        onClose={() => setUpstreamV1ModalOpen(false)}
+        onApplied={(res) => {
+          onWorkflowsChanged();
+          if (res.v2_meta?.id) {
+            setSourceTab("custom");
+            void loadExistingInStudio(res.v2_meta.id);
+          } else if (res.v1_meta?.id) {
+            setSourceTab("clone");
+            setStatusMsg(`Imported V1 workflow ${res.v1_meta.id}`);
+          }
+        }}
+      />
     </div>
   );
 }
