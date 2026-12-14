@@ -564,8 +564,9 @@ async def _resolve_endpoint_id(meta) -> str:
         return (getattr(meta, "comfy_cloud_url", "") or SETTINGS.comfy_cloud_base_url or "https://cloud.comfy.org").strip().rstrip("/")
     if meta.endpoint_id:
         return meta.endpoint_id
-    if is_direct_url(SETTINGS.runpod_endpoint_id):
-        return SETTINGS.runpod_endpoint_id.rstrip("/")
+    configured = (SETTINGS.runpod_endpoint_id or "").strip().rstrip("/")
+    if configured:
+        return configured
     if not meta.endpoint_name:
         return ""
     from forgehub_backend.runpod_client import list_endpoints

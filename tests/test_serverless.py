@@ -120,6 +120,23 @@ async def test_resolve_endpoint_id_uses_pod_url_override(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_resolve_endpoint_id_uses_serverless_id_override(monkeypatch):
+    monkeypatch.setattr(SETTINGS, "runpod_endpoint_id", "9ecf6sysle0021")
+
+    async def fail_list(*args, **kwargs):
+        raise AssertionError("list_endpoints should not be called when Serverless ID is configured")
+
+    monkeypatch.setattr("forgehub_backend.runpod_client.list_endpoints", fail_list)
+
+    meta = WorkflowMeta(id="mmh3-t2va", name="MiniMax H3", endpoint_name="MiniMax H3")
+    resolved = await _resolve_endpoint_id(meta)
+    assert resolved == "9ecf6sysle0021"
+
+    pinned = WorkflowMeta(id="pe", name="PE", endpoint_id="pinned-ep", endpoint_name="MiniMax H3")
+    assert await _resolve_endpoint_id(pinned) == "pinned-ep"
+
+
+@pytest.mark.asyncio
 async def test_resolve_endpoint_id_matches_pod_from_list_endpoints(monkeypatch):
     monkeypatch.setattr(SETTINGS, "runpod_endpoint_id", "")
 

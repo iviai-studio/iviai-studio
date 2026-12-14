@@ -172,6 +172,11 @@ export interface Translations {
   detecting: string;
   noEndpoints: string;
   pickEndpoint: string;
+  switchEndpoint: string;
+  refreshEndpoints: string;
+  openRunpodSettings: string;
+  endpointNotInList: string;
+  endpointNotSet: string;
   chatLlm: string;
   service: string;
   openaiCompat: string;
@@ -1012,6 +1017,11 @@ export const translations: Record<Language, Translations> = {
     detecting: "Detecting…",
     noEndpoints: "No endpoints found on this account",
     pickEndpoint: "— pick an endpoint —",
+    switchEndpoint: "Switch RunPod endpoint",
+    refreshEndpoints: "Refresh",
+    openRunpodSettings: "RunPod settings",
+    endpointNotInList: "Current endpoint not found in active list",
+    endpointNotSet: "not set",
     chatLlm: "Chat (LLM)",
     service: "Service",
     openaiCompat: "OpenAI-compatible endpoint",
@@ -1832,6 +1842,11 @@ export const translations: Record<Language, Translations> = {
     detecting: "Rilevamento…",
     noEndpoints: "Nessun endpoint trovato su questo account",
     pickEndpoint: "— scegli un endpoint —",
+    switchEndpoint: "Cambia endpoint RunPod",
+    refreshEndpoints: "Aggiorna",
+    openRunpodSettings: "Impostazioni RunPod",
+    endpointNotInList: "Endpoint attuale non trovato nell'elenco attivo",
+    endpointNotSet: "non impostato",
     chatLlm: "Chat (LLM)",
     service: "Servizio",
     openaiCompat: "Endpoint OpenAI-compatible",
@@ -2652,6 +2667,11 @@ export const translations: Record<Language, Translations> = {
     detecting: "Detectando…",
     noEndpoints: "No se encontraron endpoints en esta cuenta",
     pickEndpoint: "— elige un endpoint —",
+    switchEndpoint: "Cambiar endpoint de RunPod",
+    refreshEndpoints: "Actualizar",
+    openRunpodSettings: "Ajustes de RunPod",
+    endpointNotInList: "Endpoint actual no encontrado en la lista activa",
+    endpointNotSet: "sin definir",
     chatLlm: "Chat (LLM)",
     service: "Servicio",
     openaiCompat: "Endpoint compatible con OpenAI",
@@ -3472,6 +3492,11 @@ export const translations: Record<Language, Translations> = {
     detecting: "Detectando…",
     noEndpoints: "Nenhum endpoint encontrado nesta conta",
     pickEndpoint: "— escolha um endpoint —",
+    switchEndpoint: "Trocar endpoint RunPod",
+    refreshEndpoints: "Atualizar",
+    openRunpodSettings: "Configurações RunPod",
+    endpointNotInList: "Endpoint atual não encontrado na lista ativa",
+    endpointNotSet: "não definido",
     chatLlm: "Chat (LLM)",
     service: "Serviço",
     openaiCompat: "Endpoint compatível com OpenAI",

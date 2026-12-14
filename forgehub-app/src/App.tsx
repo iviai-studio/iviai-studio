@@ -19,6 +19,7 @@ import {
 import { firstWithRole, hasRole, primaryPromptKey } from "./paramRoles";
 import ActiveJobsBar from "./components/ActiveJobsBar";
 import ChatDrawer from "./components/ChatDrawer";
+import EndpointSwitcher from "./components/EndpointSwitcher";
 import ExportMediaModal from "./components/ExportMediaModal";
 import JobsHistoryDrawer from "./components/JobsHistoryDrawer";
 import LibrarySidebar, { DEFAULT_LIBRARY_FILTERS, LibraryFilters } from "./components/LibrarySidebar";
@@ -2068,6 +2069,18 @@ export default function App() {
     />
   );
 
+  const endpointSwitcherNode = (
+    <EndpointSwitcher
+      client={client}
+      endpointId={endpointId}
+      onEndpointChanged={(epId) => setEndpointId(epId)}
+      onOpenRunpodSettings={() => {
+        setSettingsInitialSection("runpod");
+        setSettingsOpen(true);
+      }}
+    />
+  );
+
   return (
     <LangContext.Provider value={{ lang, setLang }}>
     <div className="flex h-full text-text">
@@ -2080,7 +2093,7 @@ export default function App() {
           workflows={workflows}
           selectedId={selectedId}
           onSelect={selectWorkflow}
-          endpointId={endpointId}
+          endpointSwitcher={endpointSwitcherNode}
           favoriteIds={favoriteIds}
           onToggleFavorite={toggleFavorite}
           favoritesOnly={favoritesOnly}
@@ -2092,7 +2105,7 @@ export default function App() {
         <LibrarySidebar
           mode={appMode}
           onModeChange={setAppMode}
-          endpointId={endpointId}
+          endpointSwitcher={endpointSwitcherNode}
           editorCount={editorSources.length}
           facets={libraryFacets}
           filters={libraryFilters}
@@ -2140,7 +2153,7 @@ export default function App() {
           onModeChange={setAppMode}
           favoritesCount={libraryFacets?.favorites}
           client={client}
-          endpointId={endpointId}
+          endpointSwitcher={endpointSwitcherNode}
           sources={editorSources}
           setSources={setEditorSources}
           activeKey={editorActiveKey}

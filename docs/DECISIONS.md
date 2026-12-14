@@ -186,3 +186,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Exclude `public_endpoint: true` workflows from Workflow Studio's header actions (`studioCloneToCustom`, `studioEditMeta`) and source lists (`officialRunpodWorkflows`, `customWorkflows`), and reject `public_endpoint` cloning/editing with `ValueError` (HTTP `400`) in `WorkflowCatalog.clone_workflow_with_report` and `WorkflowCatalog.update_custom_workflow`.
 - **Alternatives Considered:** Keeping them visible in Studio as metadata-only forms.
 - **Consequences:** Workflow Studio remains focused on graph-backed ComfyUI workflows (RunPod and Comfy Cloud), while Public Endpoint workflows stay read-only in the catalog.
+
+---
+
+## ADR-016: Explicit Configured RunPod Endpoint Precedence & Quick Endpoint Switcher
+
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** `_resolve_endpoint_id(meta)` in `main.py` previously honored `SETTINGS.runpod_endpoint_id` before `meta.endpoint_name` only when `is_direct_url(...)` returned true (Pod URL). When a user configured a unified RunPod Serverless endpoint ID (e.g., `runpod-forgehub - serverless`) while also having another Serverless endpoint matching `meta.endpoint_name` (e.g., `MiniMax H3`) in the same RunPod account, jobs were silently routed to the name-matched endpoint instead of the user's explicit selection. Additionally, switching between active Pods and Serverless endpoints required opening Settings every time.
+- **Decision:**
+  1. In `_resolve_endpoint_id(meta)`, treat any non-empty `SETTINGS.runpod_endpoint_id` (both Pod URLs and Serverless IDs) as higher priority than `meta.endpoint_name`, preserving `provider == "comfy_cloud"` and pinned/public `meta.endpoint_id` above it, and keeping `meta.endpoint_name` lookup as fallback when `SETTINGS.runpod_endpoint_id` is empty.
+  2. Replace the static bottom-left endpoint badge in `Sidebar`, `LibrarySidebar`, and `VideoEditorView` with a shared `EndpointSwitcher.tsx` component (injected from `App.tsx`) that displays the Pod/Serverless friendly name (with full ID/URL on hover), refreshes live RunPod endpoints on click, and auto-saves the selected endpoint (and its Network Volume S3 bucket/datacenter when present) via `PUT /settings`.
+- **Alternatives Considered:** Keeping `meta.endpoint_name` higher priority than Serverless `SETTINGS.runpod_endpoint_id` or adding a separate "force override" checkbox in Settings.
+- **Consequences:** Selecting any Pod or Serverless endpoint in Settings or the bottom-left switcher reliably routes all non-pinned RunPod workflows to that exact endpoint, and users can switch endpoints in two clicks from any main view.

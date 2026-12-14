@@ -63,7 +63,7 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
 interface Props {
   mode: AppMode;
   onModeChange: (mode: AppMode) => void;
-  endpointId: string;
+  endpointSwitcher: React.ReactNode;
   editorCount?: number;
   facets: LibraryFacetsResponse | null;
   filters: LibraryFilters;
@@ -81,7 +81,7 @@ interface Props {
 export default function LibrarySidebar({
   mode,
   onModeChange,
-  endpointId,
+  endpointSwitcher,
   editorCount,
   facets,
   filters,
@@ -703,16 +703,7 @@ export default function LibrarySidebar({
           </div>
         )}
 
-        <div className="flex items-center gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-[11px]">
-          <span
-            className={clsx(
-              "h-1.5 w-1.5 shrink-0 rounded-full",
-              endpointId ? "bg-success shadow-[0_0_8px_rgb(52_211_153/0.6)]" : "bg-danger shadow-[0_0_8px_rgb(255_92_108/0.6)]",
-            )}
-          />
-          <span className="shrink-0 text-faint">endpoint</span>
-          <span className="truncate font-mono text-muted">{endpointId || "not set"}</span>
-        </div>
+        {endpointSwitcher}
       </div>
     </aside>
   );

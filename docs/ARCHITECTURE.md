@@ -42,6 +42,7 @@ flowchart LR
 - **`api.ts`**: TypeScript interfaces (`WorkflowParam` incl. `targets`, `InspectedWidget` incl. `connected`/`consumer_hint`, `Workflow`, `InspectWorkflowResult`, `WorkflowValidationResult`, etc.) and client methods (`validateWorkflow`, `syncComfyCloudWorkflow`, etc.).
 - **`components/SettingsDialog.tsx`**: Comfy Cloud API Key / URL, Partner Nodes opt-in (`comfy_cloud_send_partner_key`), remote cleanup policy (`comfy_cloud_remote_cleanup`), and connection test.
 - **`components/ModeSwitcher.tsx` & `Sidebar.tsx`**: Studio mode tab + `Edit in Studio` / `COMFY` badges.
+- **`components/EndpointSwitcher.tsx`**: Reusable bottom-left RunPod endpoint switcher embedded in `Sidebar.tsx`, `LibrarySidebar.tsx`, and `VideoEditorView.tsx` (via `endpointSwitcherNode` in `App.tsx`); shows the active Pod/Serverless friendly name with full ID/URL on hover, refreshes live endpoints via `GET /runpod/endpoints` on click, and auto-saves selection (plus Network Volume S3 bucket/datacenter) via `PUT /settings`.
 - **`i18n.ts`**: Translations in `en`, `it`, `es`, `pt` (all keys MUST exist in all 4 locales).
 
 ### Tests (`tests/`)
@@ -51,6 +52,7 @@ flowchart LR
 - `tests/test_comfy_cloud_phase3.py` — UI-to-API, subgraphs, `DynamicCombo`, `Primitive*` fan-out, validator, `Prompt Assist`, `Seed -1`, sync, clone.
 - `tests/test_comfy_cloud_phase5_e2e.py` — End-to-end FastAPI `TestClient` lifecycle.
 - `tests/test_meta_v2_roles.py` — Schema v2 roles, v1→v2 migration, validator role rules, multi-seed randomization, `patch_mode: "media_only"`.
+- `tests/test_serverless.py` — RunPod Serverless/Pod URL routing, `_resolve_endpoint_id` precedence (pinned `endpoint_id` > configured Pod URL / Serverless ID > `endpoint_name` fallback), and download deduplication.
 
 ## Data Models & Storage
 

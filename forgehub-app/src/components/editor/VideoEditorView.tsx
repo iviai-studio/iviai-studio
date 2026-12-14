@@ -96,7 +96,7 @@ interface Props {
   onModeChange: (mode: AppMode) => void;
   favoritesCount?: number;
   client: ForgeHubClient;
-  endpointId: string;
+  endpointSwitcher: React.ReactNode;
   sources: OutputFile[];
   setSources: Dispatch<SetStateAction<OutputFile[]>>;
   activeKey: string | null;
@@ -144,7 +144,7 @@ export default function VideoEditorView({
   onModeChange,
   favoritesCount,
   client,
-  endpointId,
+  endpointSwitcher,
   sources,
   setSources,
   activeKey,
@@ -1443,18 +1443,7 @@ export default function VideoEditorView({
               {t.editorAddAllFull}
             </button>
           )}
-          <div className="flex items-center gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-[11px]">
-            <span
-              className={clsx(
-                "h-1.5 w-1.5 shrink-0 rounded-full",
-                endpointId
-                  ? "bg-success shadow-[0_0_8px_rgb(52_211_153/0.6)]"
-                  : "bg-danger shadow-[0_0_8px_rgb(255_92_108/0.6)]"
-              )}
-            />
-            <span className="shrink-0 text-faint">endpoint</span>
-            <span className="truncate font-mono text-muted">{endpointId || "not set"}</span>
-          </div>
+          {endpointSwitcher}
         </div>
       </aside>
 
