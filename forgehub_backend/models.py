@@ -360,6 +360,7 @@ class JobRecord(BaseModel):
     started_at: float | None = None
     finished_at: float | None = None
     elapsed_ms: int | None = None
+    batch_wait_ms: int | None = None
     delay_ms: int | None = None
     execution_ms: int | None = None
     download_ms: int | None = None

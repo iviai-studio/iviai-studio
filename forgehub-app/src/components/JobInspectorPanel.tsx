@@ -3,7 +3,6 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
-  Clock,
   Copy,
   Download,
   Film,
@@ -21,7 +20,8 @@ import {
 import { useState } from "react";
 import type { ForgeHubClient, JobOutput, JobRecord, OutputFile, OutputJobLookup } from "../api";
 import { useT } from "../i18n";
-import { formatBytes, formatDurationMs } from "./ActiveJobsBar";
+import { formatBytes } from "./ActiveJobsBar";
+import JobTimingMetrics from "./JobTimingMetrics";
 import OutputThumb from "./OutputThumb";
 
 interface Props {
@@ -166,10 +166,6 @@ export default function JobInspectorPanel({
   );
   const hasInputs = rawImages.length > 0 || !!rawVideo || otherInputEntries.length > 0;
 
-  const runtimeMs = job
-    ? job.elapsed_ms ??
-      (job.finished_at && job.started_at ? Math.round((job.finished_at - job.started_at) * 1000) : null)
-    : null;
   const dlBytes = job
     ? job.total_download_bytes > 0
       ? job.total_download_bytes
@@ -384,13 +380,7 @@ export default function JobInspectorPanel({
 
             {/* Metrics strip */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border/70 bg-panel/60 px-2.5 py-2 text-[10px] text-muted">
-              <span className="inline-flex items-center gap-1 font-mono tabular-nums" title={t.execTime}>
-                <Clock size={10} className="text-faint" />
-                {t.execTime}: <strong className="text-text">{formatDurationMs(runtimeMs)}</strong>
-                {job.download_ms != null && job.download_ms > 0 && (
-                  <span className="text-faint"> (dl {formatDurationMs(job.download_ms)})</span>
-                )}
-              </span>
+              <JobTimingMetrics job={job} />
               <span className="inline-flex items-center gap-1 font-mono tabular-nums" title={t.downloadSize}>
                 <HardDrive size={10} className="text-faint" />
                 {t.downloadSize}: <strong className="text-text">{formatBytes(dlBytes)}</strong>

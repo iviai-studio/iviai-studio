@@ -2,7 +2,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronRight,
-  Clock,
   Download,
   Eye,
   EyeOff,
@@ -19,7 +18,8 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import type { ForgeHubClient, JobOutput, JobRecord, OutputFile, Workflow } from "../api";
 import { useT } from "../i18n";
-import { formatBytes, formatDurationMs } from "./ActiveJobsBar";
+import { formatBytes } from "./ActiveJobsBar";
+import JobTimingMetrics from "./JobTimingMetrics";
 import OutputThumb from "./OutputThumb";
 
 interface Props {
@@ -314,11 +314,6 @@ export default function JobsHistoryDrawer({
               const paramEntries = Object.entries(job.parameters || {}).filter(
                 ([k, v]) => k !== "prompt" && v !== undefined && v !== null && v !== ""
               );
-              const runtimeMs =
-                job.elapsed_ms ??
-                (job.finished_at && job.started_at
-                  ? Math.round((job.finished_at - job.started_at) * 1000)
-                  : null);
               const dlBytes =
                 job.total_download_bytes > 0
                   ? job.total_download_bytes
@@ -382,14 +377,8 @@ export default function JobsHistoryDrawer({
                   </div>
 
                   {/* Metrics strip */}
-                  <div className="mt-2 flex flex-wrap items-center gap-3 text-[10px] text-muted">
-                    <span className="inline-flex items-center gap-1 font-mono tabular-nums" title={t.execTime}>
-                      <Clock size={10} className="text-faint" />
-                      {t.execTime}: <strong className="text-text">{formatDurationMs(runtimeMs)}</strong>
-                      {job.download_ms != null && job.download_ms > 0 && (
-                        <span className="text-faint"> (dl {formatDurationMs(job.download_ms)})</span>
-                      )}
-                    </span>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted">
+                    <JobTimingMetrics job={job} />
                     <span className="inline-flex items-center gap-1 font-mono tabular-nums" title={t.downloadSize}>
                       <HardDrive size={10} className="text-faint" />
                       {t.downloadSize}: <strong className="text-text">{formatBytes(dlBytes)}</strong>

@@ -199,3 +199,18 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. Replace the static bottom-left endpoint badge in `Sidebar`, `LibrarySidebar`, and `VideoEditorView` with a shared `EndpointSwitcher.tsx` component (injected from `App.tsx`) that displays the Pod/Serverless friendly name (with full ID/URL on hover), refreshes live RunPod endpoints on click, and auto-saves the selected endpoint (and its Network Volume S3 bucket/datacenter when present) via `PUT /settings`.
 - **Alternatives Considered:** Keeping `meta.endpoint_name` higher priority than Serverless `SETTINGS.runpod_endpoint_id` or adding a separate "force override" checkbox in Settings.
 - **Consequences:** Selecting any Pod or Serverless endpoint in Settings or the bottom-left switcher reliably routes all non-pinned RunPod workflows to that exact endpoint, and users can switch endpoints in two clicks from any main view.
+
+---
+
+## ADR-017: Separated Job Timing Breakdown & Historical SQLite Normalization
+
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** `JobsHistoryDrawer.tsx` and `JobInspectorPanel.tsx` previously displayed only `elapsed_ms` (`delay_ms + execution_ms`) labeled as "Runtime"/"Execução", hiding how much time was spent waiting in the provider/Pod queue versus actual execution. Additionally, `executor.py` coerced `delay_ms = 0` to `NULL` via `delay_ms or None`, `_normalize_comfy_cloud_status` discarded Comfy Cloud v2 timestamps, and batch jobs (`repeat_count > 1`) did not track local batch queue wait (`batch_wait_ms`).
+- **Decision:**
+  1. Add `batch_wait_ms` to `JobRecord` and SQLite `jobs`, recorded at dispatch in `executor.py` (`0` for the first `max_in_flight` items, `submit_started_at - batch.created_at` for queued batch items).
+  2. Preserve explicit `0ms` values in `_extract_timing_ms()` instead of coercing `0` to `None`, and parse Comfy Cloud v2 timestamps (`create_time`, `execution_start_time`, `execution_end_time` / ISO-8601) with a polling-transition fallback (`IN_QUEUE` → `IN_PROGRESS`).
+  3. Run an idempotent SQLite migration (`timing_breakdown_migrated_v1`) on startup to normalize historical Pod jobs (`delay_ms = 0` where `elapsed_ms = execution_ms`), queue-cancelled jobs (`execution_ms = 0`), and historical `batch_wait_ms` from `batches.created_at`. Do **not** run an online API backfill for older Comfy Cloud jobs; display `DL` + `Total` gracefully when split data is unavailable.
+  4. Render separated metrics via `JobTimingMetrics.tsx` (`Batch queue`, `Queue`, `Exec`, `DL`, `Total`), with `Total` summing the entire end-to-end process including `batch_wait_ms` and `download_ms`.
+- **Alternatives Considered:** Keeping `Total` as `delay_ms + execution_ms` only (excluding download and batch wait), or running an online backfill against Comfy Cloud `/api/v2/jobs/{id}` for older records.
+- **Consequences:** ~94% of completed historical non-legacy jobs immediately show separated queue and execution times, all new RunPod/Pod/Comfy Cloud/batch jobs record full end-to-end breakdowns, and legacy records degrade cleanly without fabricated numbers.

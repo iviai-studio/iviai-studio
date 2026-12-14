@@ -14,6 +14,8 @@ GPU_HOURLY_USD = {
 import asyncio
 import base64
 import copy
+import datetime as dt
+import json
 import mimetypes
 import threading
 import time
@@ -344,6 +346,47 @@ async def _upload_and_patch_comfy_cloud_media(
     return patched
 
 
+def _parse_ts_ms(val: Any) -> int | None:
+    """Parse a Unix timestamp (seconds or milliseconds) or ISO-8601 string into epoch milliseconds."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        if val <= 0:
+            return None
+        return int(val * 1000) if val < 1e11 else int(val)
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return None
+        try:
+            num = float(s)
+            if num > 0:
+                return int(num * 1000) if num < 1e11 else int(num)
+        except ValueError:
+            pass
+        try:
+            parsed = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            return int(parsed.timestamp() * 1000)
+        except ValueError:
+            return None
+    return None
+
+
+def _extract_timing_ms(result: dict[str, Any]) -> tuple[int | None, int | None, int | None]:
+    """Extract (delay_ms, execution_ms, elapsed_ms) while preserving explicit 0ms values."""
+    raw_delay = result.get("delayTime")
+    raw_exec = result.get("executionTime")
+    delay_ms = max(0, int(raw_delay)) if raw_delay is not None else None
+    exec_ms = max(0, int(raw_exec)) if raw_exec is not None else None
+    if delay_ms is not None or exec_ms is not None:
+        elapsed_ms = (delay_ms or 0) + (exec_ms or 0)
+    else:
+        elapsed_ms = None
+    return delay_ms, exec_ms, elapsed_ms
+
+
 def _normalize_comfy_cloud_status(raw: dict[str, Any], client: ComfyCloudClient) -> dict[str, Any]:
     """Normalize Comfy API v2 job status payload to RunPod-compatible structure."""
     status_raw = str(raw.get("status") or "").strip().lower()
@@ -410,12 +453,43 @@ def _normalize_comfy_cloud_status(raw: dict[str, Any], client: ComfyCloudClient)
                             _append_file_entry(entry, idx)
                             idx += 1
 
-    return {
+    create_ms = _parse_ts_ms(raw.get("create_time") or raw.get("created_at"))
+    start_ms = _parse_ts_ms(raw.get("execution_start_time") or raw.get("started_at"))
+    end_ms = _parse_ts_ms(
+        raw.get("execution_end_time") or raw.get("completed_at") or raw.get("finished_at")
+    )
+    now_ms = int(time.time() * 1000)
+
+    delay_time: int | None = (
+        max(0, int(raw["delayTime"])) if raw.get("delayTime") is not None else None
+    )
+    exec_time: int | None = (
+        max(0, int(raw["executionTime"])) if raw.get("executionTime") is not None else None
+    )
+    if delay_time is None and exec_time is None and create_ms is not None:
+        if start_ms is not None:
+            delay_time = max(0, start_ms - create_ms)
+            if end_ms is not None:
+                exec_time = max(0, end_ms - start_ms)
+            elif mapped == "IN_PROGRESS":
+                exec_time = max(0, now_ms - start_ms)
+        elif mapped == "IN_QUEUE":
+            delay_time = max(0, now_ms - create_ms)
+        elif end_ms is not None and mapped in ("CANCELLED", "FAILED"):
+            delay_time = max(0, end_ms - create_ms)
+            exec_time = 0
+
+    normalized: dict[str, Any] = {
         "id": raw.get("id") or raw.get("job_id"),
         "status": mapped,
         "error": err_msg,
         "output": {"outputs": out_list, "texts": texts},
     }
+    if delay_time is not None:
+        normalized["delayTime"] = delay_time
+    if exec_time is not None:
+        normalized["executionTime"] = exec_time
+    return normalized
 
 
 def _record_to_status(rec: JobRecord) -> ExecutionStatus:
@@ -476,6 +550,7 @@ class RunPodServerlessBackend:
         self._job_gpu_rate: dict[str, float] = {}
         self._endpoint_rates: dict[str, float] = {}
         self._job_meta: dict[str, dict[str, Any]] = {}
+        self._job_exec_started_at: dict[str, float] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._finalize_tasks: dict[str, asyncio.Task[ExecutionStatus]] = {}
         self._cancel_events: dict[str, threading.Event] = {}
@@ -556,6 +631,7 @@ class RunPodServerlessBackend:
         self._job_providers.clear()
         self._job_gpu_rate.clear()
         self._job_meta.clear()
+        self._job_exec_started_at.clear()
         self._cancel_events.clear()
         self._cancelled_jobs.clear()
         self._job_batches.clear()
@@ -616,6 +692,7 @@ class RunPodServerlessBackend:
         self._job_providers.pop(job_id, None)
         self._job_gpu_rate.pop(job_id, None)
         self._job_meta.pop(job_id, None)
+        self._job_exec_started_at.pop(job_id, None)
         self._cancel_events.pop(job_id, None)
         self._tasks.pop(job_id, None)
         batch_id = self._job_batches.pop(job_id, None)
@@ -674,6 +751,7 @@ class RunPodServerlessBackend:
                     provider: str = "runpod",
                     send_partner_key: bool = False,
                     remote_media_cleanup: str = "off") -> str:
+        submit_started_at = time.time()
         payload = dict(job_input or {})
         endpoint_id = payload.pop("endpoint_id", "")
         graph_params = {k: v for k, v in parameters.items() if ":" in k}
@@ -761,8 +839,19 @@ class RunPodServerlessBackend:
         batch_id = meta_dict.get("batch_id")
         batch_index = meta_dict.get("batch_index")
         batch_total = meta_dict.get("batch_total")
+        batch_wait_ms: int | None = None
         if batch_id:
             self._job_batches[job_id] = str(batch_id)
+            try:
+                batch_rec = self.store.get_batch(str(batch_id))
+                if batch_rec is not None:
+                    b_idx = int(batch_index) if batch_index is not None else None
+                    if b_idx is not None and b_idx <= max(1, batch_rec.max_in_flight):
+                        batch_wait_ms = 0
+                    else:
+                        batch_wait_ms = max(0, int(round((submit_started_at - batch_rec.created_at) * 1000)))
+            except Exception:
+                batch_wait_ms = None
         try:
             self.store.create_job(JobRecord(
                 job_id=job_id,
@@ -774,6 +863,7 @@ class RunPodServerlessBackend:
                 remote_status="IN_QUEUE",
                 created_at=now,
                 started_at=now,
+                batch_wait_ms=batch_wait_ms,
                 parameters=dict(meta_dict.get("parameters") or {}),
                 parameters_expanded=dict(meta_dict.get("parameters_expanded") or {}),
                 inputs=dict(meta_dict.get("inputs") or {}),
@@ -806,9 +896,9 @@ class RunPodServerlessBackend:
             self._endpoint_rates[endpoint_id] = None
         return self._endpoint_rates.get(endpoint_id)
 
-    def _cost(self, job_id: str, elapsed_ms: int) -> float | None:
+    def _cost(self, job_id: str, elapsed_ms: int | None) -> float | None:
         rate = self._job_gpu_rate.get(job_id)
-        return round(elapsed_ms / 3_600_000 * rate, 4) if rate else None
+        return round(elapsed_ms / 3_600_000 * rate, 4) if rate and elapsed_ms else None
 
     def _endpoint_for_job(self, job_id: str) -> str:
         if job_id in self._job_endpoints:
@@ -840,9 +930,39 @@ class RunPodServerlessBackend:
             return ExecutionStatus(prompt_id=job_id, status="cancelled")
 
         state = result.get("status", "")
-        delay_ms = int(result.get("delayTime") or 0)
-        exec_ms = int(result.get("executionTime") or 0)
-        elapsed_ms = delay_ms + exec_ms
+        delay_ms, exec_ms, elapsed_ms = _extract_timing_ms(result)
+
+        if state == "IN_PROGRESS" and job_id not in self._job_exec_started_at:
+            self._job_exec_started_at[job_id] = time.time()
+
+        # Local polling-transition fallback when provider does not return timestamps/durations.
+        if delay_ms is None and exec_ms is None and state in ("IN_QUEUE", "IN_PROGRESS", "CANCELLED", "FAILED", "TIMED_OUT"):
+            rec = self.store.get_job(job_id, check_files=False)
+            if rec is not None:
+                base_ts = rec.started_at or rec.created_at
+                now_ts = time.time()
+                exec_start = self._job_exec_started_at.get(job_id)
+                if state == "IN_QUEUE":
+                    delay_ms = max(0, int((now_ts - base_ts) * 1000))
+                    elapsed_ms = delay_ms
+                elif state == "IN_PROGRESS":
+                    if exec_start is not None:
+                        delay_ms = max(0, int((exec_start - base_ts) * 1000))
+                        exec_ms = max(0, int((now_ts - exec_start) * 1000))
+                        elapsed_ms = delay_ms + exec_ms
+                    else:
+                        elapsed_ms = max(0, int((now_ts - base_ts) * 1000))
+                else:
+                    if exec_start is not None:
+                        delay_ms = max(0, int((exec_start - base_ts) * 1000))
+                        exec_ms = max(0, int((now_ts - exec_start) * 1000))
+                        elapsed_ms = delay_ms + exec_ms
+                    elif state == "CANCELLED":
+                        delay_ms = max(0, int((now_ts - base_ts) * 1000))
+                        exec_ms = 0
+                        elapsed_ms = delay_ms
+                    else:
+                        elapsed_ms = max(0, int((now_ts - base_ts) * 1000))
 
         if state in ("IN_QUEUE", "IN_PROGRESS"):
             phase = "in_progress" if state == "IN_PROGRESS" else "queued"
@@ -851,9 +971,9 @@ class RunPodServerlessBackend:
                 job_id,
                 status=phase,
                 remote_status=state,
-                delay_ms=delay_ms or None,
-                execution_ms=exec_ms or None,
-                elapsed_ms=elapsed_ms or None,
+                delay_ms=delay_ms,
+                execution_ms=exec_ms,
+                elapsed_ms=elapsed_ms,
                 cost_usd=cost,
             )
             return ExecutionStatus(
@@ -865,14 +985,16 @@ class RunPodServerlessBackend:
             )
 
         if state == "CANCELLED":
+            if delay_ms is not None and exec_ms is None:
+                exec_ms = 0
             self.store.update_job(
                 job_id,
                 status="cancelled",
                 remote_status="CANCELLED",
                 finished_at=time.time(),
-                delay_ms=delay_ms or None,
-                execution_ms=exec_ms or None,
-                elapsed_ms=elapsed_ms or None,
+                delay_ms=delay_ms,
+                execution_ms=exec_ms,
+                elapsed_ms=elapsed_ms,
             )
             self._cleanup_job_runtime(job_id)
             return ExecutionStatus(prompt_id=job_id, status="cancelled")
@@ -884,9 +1006,9 @@ class RunPodServerlessBackend:
                 status="error",
                 remote_status=state or "FAILED",
                 finished_at=time.time(),
-                delay_ms=delay_ms or None,
-                execution_ms=exec_ms or None,
-                elapsed_ms=elapsed_ms or None,
+                delay_ms=delay_ms,
+                execution_ms=exec_ms,
+                elapsed_ms=elapsed_ms,
                 cost_usd=self._cost(job_id, elapsed_ms),
                 error=err_msg,
             )
@@ -960,11 +1082,17 @@ class RunPodServerlessBackend:
             meta["prompt_expanded"] = expanded_job
 
         items = list(job_out.get("outputs") or [])
-        delay_ms = int(result.get("delayTime") or 0)
-        exec_ms = int(result.get("executionTime") or 0)
-        elapsed_ms = delay_ms + exec_ms
-        if elapsed_ms <= 0 and rec and rec.started_at:
-            elapsed_ms = int((time.time() - rec.started_at) * 1000)
+        delay_ms, exec_ms, elapsed_ms = _extract_timing_ms(result)
+        if delay_ms is None and exec_ms is None:
+            now_ts = time.time()
+            exec_start = self._job_exec_started_at.get(job_id)
+            if exec_start is not None and rec is not None:
+                base_ts = rec.started_at or rec.created_at
+                delay_ms = max(0, int((exec_start - base_ts) * 1000))
+                exec_ms = max(0, int((now_ts - exec_start) * 1000))
+                elapsed_ms = delay_ms + exec_ms
+            elif (elapsed_ms is None or elapsed_ms <= 0) and rec and rec.started_at:
+                elapsed_ms = max(0, int((now_ts - rec.started_at) * 1000))
 
         cancel_event = self._cancel_events.setdefault(job_id, threading.Event())
         if job_id in self._cancelled_jobs or cancel_event.is_set():
@@ -980,9 +1108,9 @@ class RunPodServerlessBackend:
             files_done=0,
             bytes_downloaded=0,
             bytes_total=None,
-            delay_ms=delay_ms or None,
-            execution_ms=exec_ms or None,
-            elapsed_ms=elapsed_ms or None,
+            delay_ms=delay_ms,
+            execution_ms=exec_ms,
+            elapsed_ms=elapsed_ms,
         )
 
         outputs: list[OutputFile] = []
@@ -1139,9 +1267,9 @@ class RunPodServerlessBackend:
             status="success",
             remote_status="COMPLETED",
             finished_at=time.time(),
-            delay_ms=delay_ms or None,
-            execution_ms=exec_ms or None,
-            elapsed_ms=elapsed_ms or None,
+            delay_ms=delay_ms,
+            execution_ms=exec_ms,
+            elapsed_ms=elapsed_ms,
             download_ms=download_ms,
             cost_usd=cost_usd,
             texts=texts,

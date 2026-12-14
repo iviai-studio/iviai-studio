@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     started_at REAL,
     finished_at REAL,
     elapsed_ms INTEGER,
+    batch_wait_ms INTEGER,
     delay_ms INTEGER,
     execution_ms INTEGER,
     download_ms INTEGER,
@@ -275,6 +276,7 @@ _SCALAR_FIELDS = {
     "started_at",
     "finished_at",
     "elapsed_ms",
+    "batch_wait_ms",
     "delay_ms",
     "execution_ms",
     "download_ms",
@@ -720,6 +722,7 @@ def _row_to_record(row: sqlite3.Row, check_files: bool = True) -> JobRecord:
         started_at=row["started_at"],
         finished_at=row["finished_at"],
         elapsed_ms=row["elapsed_ms"],
+        batch_wait_ms=row["batch_wait_ms"] if "batch_wait_ms" in row.keys() else None,
         delay_ms=row["delay_ms"],
         execution_ms=row["execution_ms"],
         download_ms=row["download_ms"],
@@ -794,6 +797,7 @@ class JobStore:
                 ("batch_index", "INTEGER"),
                 ("batch_total", "INTEGER"),
                 ("provider", "TEXT NOT NULL DEFAULT 'runpod'"),
+                ("batch_wait_ms", "INTEGER"),
             ):
                 if col_name not in cols:
                     conn.execute(f"ALTER TABLE jobs ADD COLUMN {col_name} {col_type}")
@@ -801,6 +805,51 @@ class JobStore:
             if "provider" not in batch_cols:
                 conn.execute("ALTER TABLE batches ADD COLUMN provider TEXT NOT NULL DEFAULT 'runpod'")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_batch_id ON jobs(batch_id)")
+            timing_migrated = conn.execute(
+                "SELECT value FROM store_meta WHERE key = 'timing_breakdown_migrated_v1'"
+            ).fetchone()
+            if timing_migrated is None:
+                # Pod jobs that started immediately had delay_ms=0 saved as NULL via `0 or None`.
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET delay_ms = 0
+                    WHERE delay_ms IS NULL
+                      AND execution_ms IS NOT NULL
+                      AND elapsed_ms = execution_ms
+                    """
+                )
+                # Jobs cancelled while still in queue never entered execution.
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET execution_ms = 0
+                    WHERE execution_ms IS NULL
+                      AND delay_ms IS NOT NULL
+                      AND status = 'cancelled'
+                    """
+                )
+                # Derive historical local batch queue wait from batches.created_at -> jobs.created_at.
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET batch_wait_ms = (
+                        SELECT CASE
+                            WHEN jobs.batch_index IS NOT NULL AND jobs.batch_index <= MAX(1, b.max_in_flight) THEN 0
+                            ELSE MAX(0, CAST(ROUND((jobs.created_at - b.created_at) * 1000) AS INTEGER))
+                        END
+                        FROM batches b
+                        WHERE b.batch_id = jobs.batch_id
+                    )
+                    WHERE batch_id IS NOT NULL
+                      AND batch_wait_ms IS NULL
+                      AND EXISTS (SELECT 1 FROM batches b WHERE b.batch_id = jobs.batch_id)
+                    """
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO store_meta (key, value) VALUES ('timing_breakdown_migrated_v1', ?)",
+                    (str(int(time.time())),),
+                )
             indexed = conn.execute(
                 "SELECT value FROM store_meta WHERE key = 'job_outputs_indexed'"
             ).fetchone()
@@ -910,7 +959,7 @@ class JobStore:
                     INSERT OR REPLACE INTO jobs (
                         job_id, workflow_id, workflow_name, endpoint_id, provider,
                         status, remote_status, created_at, started_at, finished_at,
-                        elapsed_ms, delay_ms, execution_ms, download_ms, cost_usd, error,
+                        elapsed_ms, batch_wait_ms, delay_ms, execution_ms, download_ms, cost_usd, error,
                         parameters_json, parameters_expanded_json, inputs_json, texts_json,
                         total_download_bytes, bytes_downloaded, bytes_total,
                         files_done, files_total, outputs_json,
@@ -918,7 +967,7 @@ class JobStore:
                     ) VALUES (
                         ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?,
-                        ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?,
                         ?, ?, ?,
                         ?, ?, ?,
@@ -937,6 +986,7 @@ class JobStore:
                         record.started_at,
                         record.finished_at,
                         record.elapsed_ms,
+                        record.batch_wait_ms,
                         record.delay_ms,
                         record.execution_ms,
                         record.download_ms,

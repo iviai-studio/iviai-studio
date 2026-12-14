@@ -546,6 +546,7 @@ export interface JobRecord {
   started_at?: number | null;
   finished_at?: number | null;
   elapsed_ms?: number | null;
+  batch_wait_ms?: number | null;
   delay_ms?: number | null;
   execution_ms?: number | null;
   download_ms?: number | null;

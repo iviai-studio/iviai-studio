@@ -56,6 +56,10 @@ export interface Translations {
   fileRemoved: string;
   downloadSize: string;
   execTime: string;
+  queueTime: string;
+  batchQueueTime: string;
+  downloadTime: string;
+  totalTime: string;
   parametersLabel: string;
   missingInputsNotice: string;
   workflowMissingNotice: string;
@@ -904,7 +908,11 @@ export const translations: Record<Language, Translations> = {
     openFullHistory: "Open full job history",
     fileRemoved: "File removed",
     downloadSize: "Download",
-    execTime: "Runtime",
+    execTime: "Exec",
+    queueTime: "Queue",
+    batchQueueTime: "Batch queue",
+    downloadTime: "DL",
+    totalTime: "Total",
     parametersLabel: "Parameters",
     missingInputsNotice: "Imported parameters, but some previous input files are no longer on disk: {0}",
     workflowMissingNotice: "Workflow '{0}' is no longer available in the catalog.",
@@ -1729,7 +1737,11 @@ export const translations: Record<Language, Translations> = {
     openFullHistory: "Apri cronologia completa",
     fileRemoved: "File rimosso",
     downloadSize: "Download",
-    execTime: "Durata",
+    execTime: "Esecuzione",
+    queueTime: "Coda",
+    batchQueueTime: "Coda batch",
+    downloadTime: "DL",
+    totalTime: "Totale",
     parametersLabel: "Parametri",
     missingInputsNotice: "Parametri importati, ma alcuni file di input non sono più su disco: {0}",
     workflowMissingNotice: "Il workflow '{0}' non è più disponibile nel catalogo.",
@@ -2554,7 +2566,11 @@ export const translations: Record<Language, Translations> = {
     openFullHistory: "Abrir historial completo",
     fileRemoved: "Archivo eliminado",
     downloadSize: "Descarga",
-    execTime: "Duración",
+    execTime: "Ejecución",
+    queueTime: "Cola",
+    batchQueueTime: "Cola batch",
+    downloadTime: "DL",
+    totalTime: "Total",
     parametersLabel: "Parámetros",
     missingInputsNotice: "Parámetros importados, pero algunos archivos de entrada ya no están en disco: {0}",
     workflowMissingNotice: "El workflow '{0}' ya no está disponible en el catálogo.",
@@ -3380,6 +3396,10 @@ export const translations: Record<Language, Translations> = {
     fileRemoved: "Arquivo removido",
     downloadSize: "Download",
     execTime: "Execução",
+    queueTime: "Fila",
+    batchQueueTime: "Fila batch",
+    downloadTime: "DL",
+    totalTime: "Total",
     parametersLabel: "Parâmetros",
     missingInputsNotice: "Parâmetros importados, mas alguns arquivos de entrada anteriores não estão mais no disco: {0}",
     workflowMissingNotice: "O workflow '{0}' não está mais disponível no catálogo.",

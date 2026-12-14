@@ -27,11 +27,11 @@ flowchart LR
 - **`param_roles.py`**: Schema v2 semantic roles (`VALID_ROLES`), `effective_role()` with v1 legacy fallback, `node_addresses()` / `collect_media_params_multi()` (ordered `targets`), idempotent `migrate_meta_dict_to_v2()`, and `runpod_media_only_plan()`.
 - **`workflow_inspector.py`**: `ui_to_api()` / `_ui_to_api_with_promoted()` (subgraph flattening, promoted widget tracking, `COMFY_DYNAMICCOMBO_V3`, selective `Primitive*` synthesis), `_analyze_image_loaders()` (semantic multi-`LoadImage` auto-grouping & orphan detection), `inspect_workflow()` (emits v2), `merge_meta_on_update()`, `validate_workflow_meta()` (role-aware & multi-target).
 - **`workflow_catalog.py`**: Discovers official `workflows/`, `storage/custom_workflows/runpod/`, and `storage/custom_workflows/comfy-cloud/`. Blocks editing/deleting official RunPod workflows (`403`). Auto-migrates custom workflows to `schema_version: 2` on load/save.
-- **`executor.py`**: Dispatches jobs to `comfy_cloud` or `runpod` (with `patch_mode: "media_only"` for graph-resolved custom v2), prunes unfed & orphaned media loaders (`_prune_nodes`, `_connected_node_ids`), uploads input media (`_upload_and_patch_comfy_cloud_media` + `core/ASSET`), patches graph parameters (`_apply_parameters`), bypasses nodes (`_bypass_nodes`), polls status (`_normalize_comfy_cloud_status`), downloads outputs with auth headers, and performs best-effort remote asset cleanup after confirmed download.
+- **`executor.py`**: Dispatches jobs to `comfy_cloud` or `runpod` (with `patch_mode: "media_only"` for graph-resolved custom v2), prunes unfed & orphaned media loaders (`_prune_nodes`, `_connected_node_ids`), uploads input media (`_upload_and_patch_comfy_cloud_media` + `core/ASSET`), patches graph parameters (`_apply_parameters`), bypasses nodes (`_bypass_nodes`), polls status (`_normalize_comfy_cloud_status` with v2 timestamp parsing + polling-transition fallback, `_extract_timing_ms` preserving `0ms`), tracks `batch_wait_ms`, downloads outputs with auth headers, and performs best-effort remote asset cleanup after confirmed download.
 - **`main.py`**: HTTP routes (`/comfy-cloud/*`, `/workflows/inspect`, `/workflows/validate`, `/workflows/custom*`, `/workflows/{id}/clone`), role-driven `_split_parameters()`, `Prompt Assist`, multi-`random_seed` (`-1`), multi-target `media_bindings` + `unfed_media_nodes`, `remote_media_cleanup` resolution, and `patch_mode: "media_only"` in `_submit_single_job()`.
-- **`models.py`**: `WorkflowParameter` (`role`, `targets`), `WorkflowMeta` (`schema_version`, `provider`, `comfy_cloud_url`, `remote_source_path`, `base_workflow_id`, `is_custom`, `send_comfy_org_key`, `remote_media_cleanup`), `OutputFile` / `JobOutput` (`remote_deleted`), `JobRecord` (`provider`), `BatchRecord` (`provider`), `ExecuteRequest` (`audio`, `media_slots`).
+- **`models.py`**: `WorkflowParameter` (`role`, `targets`), `WorkflowMeta` (`schema_version`, `provider`, `comfy_cloud_url`, `remote_source_path`, `base_workflow_id`, `is_custom`, `send_comfy_org_key`, `remote_media_cleanup`), `OutputFile` / `JobOutput` (`remote_deleted`), `JobRecord` (`provider`, `batch_wait_ms`, `delay_ms`, `execution_ms`, `download_ms`, `elapsed_ms`), `BatchRecord` (`provider`), `ExecuteRequest` (`audio`, `media_slots`).
 - **`config.py`**: `SETTINGS.comfy_cloud_api_key`, `SETTINGS.comfy_cloud_base_url`, `SETTINGS.comfy_cloud_send_partner_key`, `SETTINGS.comfy_cloud_remote_cleanup`, `custom_runpod_workflows_dir`, `custom_comfy_cloud_workflows_dir`.
-- **`job_store.py`**: SQLite persistence of `provider` on jobs and batches, plus `_remote_cleanup` and `_remote_input_asset_ids` in `jobs.inputs_json`.
+- **`job_store.py`**: SQLite persistence of `provider` on jobs/batches, `batch_wait_ms` and timing columns (`delay_ms`, `execution_ms`, `download_ms`, `elapsed_ms`) with idempotent historical normalization (`timing_breakdown_migrated_v1`), plus `_remote_cleanup` and `_remote_input_asset_ids` in `jobs.inputs_json`.
 - **`files.py`**: Authenticated output file downloads (`headers` passed to `aiohttp`).
 
 ### Frontend (`forgehub-app/src/`)
@@ -43,6 +43,7 @@ flowchart LR
 - **`components/SettingsDialog.tsx`**: Comfy Cloud API Key / URL, Partner Nodes opt-in (`comfy_cloud_send_partner_key`), remote cleanup policy (`comfy_cloud_remote_cleanup`), and connection test.
 - **`components/ModeSwitcher.tsx` & `Sidebar.tsx`**: Studio mode tab + `Edit in Studio` / `COMFY` badges.
 - **`components/EndpointSwitcher.tsx`**: Reusable bottom-left RunPod endpoint switcher embedded in `Sidebar.tsx`, `LibrarySidebar.tsx`, and `VideoEditorView.tsx` (via `endpointSwitcherNode` in `App.tsx`); shows the active Pod/Serverless friendly name with full ID/URL on hover, refreshes live endpoints via `GET /runpod/endpoints` on click, and auto-saves selection (plus Network Volume S3 bucket/datacenter) via `PUT /settings`.
+- **`components/JobTimingMetrics.tsx`**: Shared timing breakdown renderer (`computeJobTimings`) used in `JobsHistoryDrawer.tsx` and `JobInspectorPanel.tsx` to display `Batch queue`, `Queue`, `Exec`, `DL`, and end-to-end `Total` (`batch_wait_ms + delay_ms + execution_ms + download_ms`).
 - **`i18n.ts`**: Translations in `en`, `it`, `es`, `pt` (all keys MUST exist in all 4 locales).
 
 ### Tests (`tests/`)
@@ -53,6 +54,7 @@ flowchart LR
 - `tests/test_comfy_cloud_phase5_e2e.py` — End-to-end FastAPI `TestClient` lifecycle.
 - `tests/test_meta_v2_roles.py` — Schema v2 roles, v1→v2 migration, validator role rules, multi-seed randomization, `patch_mode: "media_only"`.
 - `tests/test_serverless.py` — RunPod Serverless/Pod URL routing, `_resolve_endpoint_id` precedence (pinned `endpoint_id` > configured Pod URL / Serverless ID > `endpoint_name` fallback), and download deduplication.
+- `tests/test_job_timing_breakdown.py` — `0ms` timing preservation, Comfy Cloud v2 timestamp extraction, `batch_wait_ms` capture, and idempotent SQLite historical timing migration.
 
 ## Data Models & Storage
 
