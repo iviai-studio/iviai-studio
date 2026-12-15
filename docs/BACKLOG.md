@@ -75,6 +75,13 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Acceptance Criteria:**
   - [ ] Support inspecting and rendering variable-length `COMFY_DYNAMICSLOT_V3` / `COMFY_AUTOGROW_V3` inputs in Studio and `RecipeForm`.
 
+### [P2] Display Available Comfy.org Credits & RunPod Dollar Balance
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Surface the user's remaining account balance directly in ForgeHub (Comfy.org credits when Comfy Cloud is configured, and RunPod USD balance when the RunPod API key is configured) so users can monitor remaining funds before launching large batches.
+- **Acceptance Criteria:**
+  - [ ] Fetch and display available Comfy.org credits and RunPod USD balance in the UI (e.g., Settings or Status Bar) with graceful handling when keys are unset or endpoints are unreachable.
+
 ### [P3] Export / Import Shareable Workflow Bundle (`.zip`)
 - **Type:** Feature
 - **Status:** Open
@@ -106,6 +113,8 @@ Self-contained pending items, technical debt, and next steps so any future promp
 ---
 
 ## Completed (Recent)
+
+- **Paginated Job History, Date Timeline & Text Copy UX:** Extended `GET /jobs` (`limit`, `offset`, `has_more`, `date_from`, `date_to`, `provider`, `sort`) and added `GET /jobs/timeline`; wired `paginationMode` (`continuous` / `paged`) and `pageSize` into `JobsHistoryView` and `JobsHistoryDrawer`, added `DateTimelineBar` period jumping in `JobsHistoryView`, and added top-right `Copy`/`Copied` buttons on all job history text boxes.
 
 - **Left Activity Bar (`Ctrl+1..9`), Unified 3-Pane Job History & Centered Execution Bar:** Reordered the 52px Left Activity Bar to `Ctrl+1..9` (`Workflows`, `Outputs`, `Job History`, `Prompt Assist`, `Video Editor` at top; `Wildcard Manager`, `Workflow Studio`, `Hide/Show Outputs`, `Settings` at bottom), added a full-window 3-pane `JobsHistoryView` (left list/filters with `↑`/`↓` navigation, center media/error preview + filmstrip, right generation parameters inspector) paired with a non-blocking compact `JobsHistoryDrawer` (`Maximize2`/`Minimize2` toggle), centered the Workflows header execution controls (`Reset Defaults`, batch stepper, `Execute`), and added `Ctrl+Alt+Enter` and `Ctrl+Alt++/-` shortcuts.
 

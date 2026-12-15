@@ -257,3 +257,56 @@ def test_output_job_endpoint_sources(tmp_path: Path, monkeypatch):
         assert r4.status_code == 200
         d4 = r4.json()
         assert (d4["source"], d4["job"]) == ("none", None)
+
+
+def test_jobs_pagination_filters_and_timeline(tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from forgehub_backend import main as main_mod
+
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    store = JobStore()
+    base_ts = 1_700_000_000.0  # 2023-11-14 UTC
+    store.create_job(JobRecord(
+        job_id="j1", workflow_id="wf-a", workflow_name="WF A",
+        provider="runpod", status="success", created_at=base_ts,
+        elapsed_ms=5000, cost_usd=0.05,
+    ))
+    store.create_job(JobRecord(
+        job_id="j2", workflow_id="wf-b", workflow_name="WF B",
+        provider="comfy_cloud", status="error", created_at=base_ts + 86400,
+        elapsed_ms=12000, cost_usd=0.20, error="oom",
+    ))
+    store.create_job(JobRecord(
+        job_id="j3", workflow_id="wf-a", workflow_name="WF A",
+        provider="runpod", status="success", created_at=base_ts + 40 * 86400,
+        elapsed_ms=2000, cost_usd=0.01,
+    ))
+
+    with TestClient(main_mod.app) as client:
+        monkeypatch.setattr(main_mod.app.state.backend, "store", store)
+
+        p1 = client.get("/jobs", params={"limit": 2, "offset": 0}).json()
+        assert p1["total"] == 3
+        assert p1["limit"] == 2
+        assert p1["offset"] == 0
+        assert p1["has_more"] is True
+        assert [j["job_id"] for j in p1["jobs"]] == ["j3", "j2"]
+
+        p2 = client.get("/jobs", params={"limit": 2, "offset": 2}).json()
+        assert p2["has_more"] is False
+        assert [j["job_id"] for j in p2["jobs"]] == ["j1"]
+
+        oldest = client.get("/jobs", params={"sort": "oldest", "limit": 2}).json()
+        assert [j["job_id"] for j in oldest["jobs"]] == ["j1", "j2"]
+
+        costly = client.get("/jobs", params={"sort": "cost_desc", "limit": 1}).json()
+        assert [j["job_id"] for j in costly["jobs"]] == ["j2"]
+
+        ranged = client.get("/jobs", params={"date_from": base_ts + 1000, "date_to": base_ts + 90000}).json()
+        assert [j["job_id"] for j in ranged["jobs"]] == ["j2"]
+
+        tl = client.get("/jobs/timeline", params={"tz_offset_minutes": 0}).json()
+        assert tl["total"] == 3
+        assert len(tl["years"]) == 1
+        assert tl["years"][0]["year"] == 2023
+        assert len(tl["years"][0]["months"]) == 2

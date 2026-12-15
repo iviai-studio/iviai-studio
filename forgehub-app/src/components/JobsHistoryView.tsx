@@ -2,6 +2,8 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   EyeOff,
@@ -18,16 +20,29 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ForgeHubClient, JobOutput, JobRecord, OutputFile, Workflow } from "../api";
-import { useT } from "../i18n";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  ForgeHubClient,
+  JobOutput,
+  JobRecord,
+  JobSort,
+  LibraryTimelineResponse,
+  OutputFile,
+  Workflow,
+} from "../api";
+import { format, useT } from "../i18n";
+import { getBrowserTzOffsetMinutes, localDayEndTs, localDayStartTs } from "../utils/libraryDates";
 import { formatBytes } from "./ActiveJobsBar";
+import DateTimelineBar from "./DateTimelineBar";
 import JobTimingMetrics from "./JobTimingMetrics";
+import type { GalleryPaginationMode } from "./OutputsGallery";
 import OutputThumb, { isAudioFile, isVideoFile } from "./OutputThumb";
 
 interface Props {
   client: ForgeHubClient;
   workflows: Workflow[];
+  paginationMode?: GalleryPaginationMode;
+  pageSize?: number;
   mediaHidden?: boolean;
   onImportJob: (job: JobRecord) => void;
   onPreviewOutput: (output: OutputFile, jobOutputs: OutputFile[], job: JobRecord) => void;
@@ -57,6 +72,8 @@ function formatDate(ts: number): string {
 export default function JobsHistoryView({
   client,
   workflows,
+  paginationMode = "continuous",
+  pageSize = 100,
   mediaHidden = false,
   onImportJob,
   onPreviewOutput,
@@ -70,13 +87,23 @@ export default function JobsHistoryView({
   const [statusFilter, setStatusFilter] = useState<(typeof STATUS_TABS)[number]>("all");
   const [workflowFilter, setWorkflowFilter] = useState("");
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<JobSort>("newest");
+  const [dateFromYmd, setDateFromYmd] = useState<string | undefined>(undefined);
+  const [dateToYmd, setDateToYmd] = useState<string | undefined>(undefined);
+  const [timeline, setTimeline] = useState<LibraryTimelineResponse | null>(null);
+  const [timelineLoading, setTimelineLoading] = useState(false);
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedOutputIdx, setSelectedOutputIdx] = useState(0);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const reqIdRef = useRef(0);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
 
   const copyText = (key: string, text: string) => {
     if (!text) return;
@@ -89,30 +116,139 @@ export default function JobsHistoryView({
       .catch(() => {});
   };
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    setPage(0);
+  }, [statusFilter, workflowFilter, query, dateFromYmd, dateToYmd, sort, paginationMode, pageSize]);
+
+  const fetchPage = useCallback(
+    async (targetPage: number, append: boolean) => {
+      const reqId = ++reqIdRef.current;
+      if (append) setLoadingMore(true);
+      else setLoading(true);
+      try {
+        const offset = targetPage * pageSize;
+        const res = await client.listJobs({
+          status: statusFilter === "all" ? undefined : statusFilter,
+          workflow_id: workflowFilter || undefined,
+          q: query.trim() || undefined,
+          date_from: dateFromYmd ? localDayStartTs(dateFromYmd) : undefined,
+          date_to: dateToYmd ? localDayEndTs(dateToYmd) : undefined,
+          sort,
+          limit: pageSize,
+          offset,
+        });
+        if (reqId !== reqIdRef.current) return;
+
+        if (!append && paginationMode === "paged" && targetPage > 0 && res.jobs.length === 0 && res.total > 0) {
+          const lastPage = Math.max(0, Math.ceil(res.total / pageSize) - 1);
+          setPage(lastPage);
+          return;
+        }
+
+        setTotal(res.total);
+        setHasMore(Boolean(res.has_more));
+        if (append) {
+          setJobs((prev) => {
+            const seen = new Set(prev.map((j) => j.job_id));
+            return [...prev, ...res.jobs.filter((j) => !seen.has(j.job_id))];
+          });
+        } else {
+          setJobs(res.jobs);
+        }
+      } catch {
+        /* ignore transient fetch failures */
+      } finally {
+        if (reqId === reqIdRef.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [client, statusFilter, workflowFilter, query, dateFromYmd, dateToYmd, sort, pageSize, paginationMode],
+  );
+
+  const load = useCallback(() => {
+    return fetchPage(paginationMode === "paged" ? page : 0, false);
+  }, [fetchPage, paginationMode, page]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      if (paginationMode === "paged") {
+        void fetchPage(page, false);
+      } else {
+        void fetchPage(0, false);
+      }
+    }, query ? 200 : 0);
+    return () => window.clearTimeout(handle);
+  }, [fetchPage, refreshToken, query, paginationMode, page]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const handle = window.setTimeout(() => {
+      setTimelineLoading(true);
+      client
+        .getJobsTimeline({
+          status: statusFilter === "all" ? undefined : statusFilter,
+          workflow_id: workflowFilter || undefined,
+          q: query.trim() || undefined,
+          tz_offset_minutes: getBrowserTzOffsetMinutes(),
+        })
+        .then((res) => {
+          if (!cancelled) setTimeline(res);
+        })
+        .catch(() => {
+          /* ignore transient timeline errors */
+        })
+        .finally(() => {
+          if (!cancelled) setTimelineLoading(false);
+        });
+    }, query ? 250 : 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [client, statusFilter, workflowFilter, query, refreshToken]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.min(page, totalPages - 1);
+  const remaining = Math.max(0, total - jobs.length);
+  const rangeStart = total === 0 ? 0 : paginationMode === "paged" ? currentPage * pageSize + 1 : 1;
+  const rangeEnd = paginationMode === "paged" ? currentPage * pageSize + jobs.length : jobs.length;
+
+  const handleLoadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    const reqId = ++reqIdRef.current;
+    setLoadingMore(true);
     try {
       const res = await client.listJobs({
         status: statusFilter === "all" ? undefined : statusFilter,
         workflow_id: workflowFilter || undefined,
         q: query.trim() || undefined,
-        limit: 100,
+        date_from: dateFromYmd ? localDayStartTs(dateFromYmd) : undefined,
+        date_to: dateToYmd ? localDayEndTs(dateToYmd) : undefined,
+        sort,
+        limit: pageSize,
+        offset: jobs.length,
       });
-      setJobs(res.jobs);
+      if (reqId !== reqIdRef.current) return;
       setTotal(res.total);
+      setHasMore(Boolean(res.has_more));
+      setJobs((prev) => {
+        const seen = new Set(prev.map((j) => j.job_id));
+        return [...prev, ...res.jobs.filter((j) => !seen.has(j.job_id))];
+      });
     } catch {
       /* ignore transient fetch failures */
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoadingMore(false);
     }
-  }, [client, statusFilter, workflowFilter, query]);
+  };
 
-  useEffect(() => {
-    const handle = window.setTimeout(() => {
-      void load();
-    }, query ? 200 : 0);
-    return () => window.clearTimeout(handle);
-  }, [load, refreshToken, query]);
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.max(0, Math.min(nextPage, totalPages - 1));
+    setPage(clamped);
+    listScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   useEffect(() => {
     if (!externalQuery) return;
@@ -300,7 +436,7 @@ export default function JobsHistoryView({
               {t.jobsHistory}
             </h1>
             <span className="rounded-md border border-border bg-panel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted">
-              {total}
+              {total > 0 && rangeEnd > 0 ? `${rangeStart}–${rangeEnd} / ${total}` : total}
             </span>
           </div>
           <div className="flex items-center gap-1">
@@ -362,24 +498,53 @@ export default function JobsHistoryView({
             ))}
           </div>
 
-          <select
-            value={workflowFilter}
-            onChange={(e) => setWorkflowFilter(e.target.value)}
-            className="w-full rounded-md border border-border bg-bg-elev px-2 py-1 text-[11px] text-text outline-none focus:border-accent"
-          >
-            <option value="">
-              {t.jobsAll} ({workflows.length})
-            </option>
-            {workflows.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
+          <div className="flex gap-1.5">
+            <select
+              value={workflowFilter}
+              onChange={(e) => setWorkflowFilter(e.target.value)}
+              className="min-w-0 flex-1 rounded-md border border-border bg-bg-elev px-2 py-1 text-[11px] text-text outline-none focus:border-accent"
+            >
+              <option value="">
+                {t.jobsAll} ({workflows.length})
               </option>
-            ))}
-          </select>
+              {workflows.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as JobSort)}
+              aria-label="Sort jobs"
+              className="shrink-0 rounded-md border border-border bg-bg-elev px-2 py-1 text-[11px] text-text outline-none focus:border-accent"
+            >
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="cost_desc">Highest cost</option>
+              <option value="duration_desc">Longest</option>
+            </select>
+          </div>
         </div>
 
+        <DateTimelineBar
+          timeline={timeline}
+          loading={timelineLoading}
+          activeFromYmd={dateFromYmd}
+          activeToYmd={dateToYmd}
+          hasActiveDateFilter={Boolean(dateFromYmd || dateToYmd)}
+          onSelectRange={(from, to) => {
+            setDateFromYmd(from);
+            setDateToYmd(to);
+          }}
+          onClearDate={() => {
+            setDateFromYmd(undefined);
+            setDateToYmd(undefined);
+          }}
+        />
+
         {/* Compact Job List */}
-        <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
+        <div ref={listScrollRef} className="flex-1 space-y-1.5 overflow-y-auto p-2">
           {loading && jobs.length === 0 ? (
             <div className="flex items-center justify-center gap-2 py-14 text-[12px] text-muted">
               <Loader2 size={14} className="animate-spin" />
@@ -441,7 +606,45 @@ export default function JobsHistoryView({
               );
             })
           )}
+          {paginationMode === "continuous" && hasMore && (
+            <div className="pt-2 pb-1 text-center">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => void handleLoadMore()}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-panel px-3 py-1.5 text-[11px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-text disabled:opacity-50"
+              >
+                {loadingMore && <Loader2 size={12} className="animate-spin" />}
+                {format(t.loadMore, remaining)}
+              </button>
+            </div>
+          )}
         </div>
+        {paginationMode === "paged" && total > pageSize && (
+          <div className="flex items-center justify-between gap-2 border-t border-border bg-panel/60 px-3 py-2 text-[11px] text-muted">
+            <button
+              type="button"
+              disabled={currentPage <= 0 || loading}
+              onClick={() => goToPage(currentPage - 1)}
+              className="flex items-center gap-1 rounded-md border border-border px-2 py-1 font-medium transition-colors hover:border-border-strong hover:text-text disabled:opacity-40"
+            >
+              <ChevronLeft size={12} />
+              {t.prevPage}
+            </button>
+            <span className="font-mono text-[10px] tabular-nums">
+              {format(t.pageOf, currentPage + 1, totalPages)}
+            </span>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages - 1 || loading}
+              onClick={() => goToPage(currentPage + 1)}
+              className="flex items-center gap-1 rounded-md border border-border px-2 py-1 font-medium transition-colors hover:border-border-strong hover:text-text disabled:opacity-40"
+            >
+              {t.nextPage}
+              <ChevronRight size={12} />
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Center Stage: Media Preview */}
@@ -673,18 +876,61 @@ export default function JobsHistoryView({
                 </div>
               </div>
 
-              {/* Prompt */}
+              {/* Prompt & Expanded prompt */}
               {(rawPrompt || expandedPrompt) && (
-                <div className="space-y-2">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
-                    Prompt
+                <div className="space-y-2 rounded-xl border border-border bg-panel/60 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                      {t.promptLabel}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyText("prompt", rawPrompt || expandedPrompt)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] text-muted transition-colors hover:border-border-strong hover:text-text"
+                    >
+                      {copiedKey === "prompt" ? (
+                        <>
+                          <Check size={9} className="text-emerald-400" />
+                          {t.copied}
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={9} />
+                          {t.copy}
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <div className="rounded-xl border border-border bg-panel/60 p-3 text-[11.5px] leading-relaxed text-text whitespace-pre-wrap break-words">
+                  <div className="max-h-48 select-text overflow-y-auto whitespace-pre-wrap break-words text-[11.5px] leading-relaxed text-text">
                     {rawPrompt || expandedPrompt}
                   </div>
                   {expandedPrompt && expandedPrompt !== rawPrompt && (
-                    <div className="rounded-xl border border-border/60 bg-bg/60 p-2.5 text-[10.5px] leading-relaxed text-muted whitespace-pre-wrap break-words">
-                      {expandedPrompt}
+                    <div className="border-t border-border/60 pt-2">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-faint">
+                          {t.expandedPromptLabel}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyText("expandedPrompt", expandedPrompt)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] text-muted transition-colors hover:border-border-strong hover:text-text"
+                        >
+                          {copiedKey === "expandedPrompt" ? (
+                            <>
+                              <Check size={9} className="text-emerald-400" />
+                              {t.copied}
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={9} />
+                              {t.copy}
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <div className="max-h-36 select-text overflow-y-auto whitespace-pre-wrap break-words text-[10.5px] leading-relaxed text-muted">
+                        {expandedPrompt}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -709,11 +955,30 @@ export default function JobsHistoryView({
 
               {/* Inputs */}
               {selectedJob.inputs && Object.keys(selectedJob.inputs).length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
-                    Inputs
+                <div className="space-y-2 rounded-xl border border-border bg-panel/60 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                      Inputs
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyText("inputs", JSON.stringify(selectedJob.inputs, null, 2))}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] text-muted transition-colors hover:border-border-strong hover:text-text"
+                    >
+                      {copiedKey === "inputs" ? (
+                        <>
+                          <Check size={9} className="text-emerald-400" />
+                          {t.copied}
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={9} />
+                          {t.copy}
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <pre className="overflow-x-auto rounded-xl border border-border bg-panel/60 p-3 font-mono text-[10px] text-muted">
+                  <pre className="select-text overflow-x-auto font-mono text-[10px] text-muted">
                     {JSON.stringify(selectedJob.inputs, null, 2)}
                   </pre>
                 </div>
@@ -727,8 +992,27 @@ export default function JobsHistoryView({
                   </div>
                   {Object.entries(selectedJob.texts).map(([label, text]) => (
                     <div key={label} className="rounded-xl border border-border bg-panel/60 p-3">
-                      <div className="mb-1 text-[10.5px] font-semibold text-muted">{label}</div>
-                      <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[10px] text-text/85">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <span className="truncate text-[10.5px] font-semibold text-muted">{label}</span>
+                        <button
+                          type="button"
+                          onClick={() => copyText(`trace:${label}`, text)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] text-muted transition-colors hover:border-border-strong hover:text-text"
+                        >
+                          {copiedKey === `trace:${label}` ? (
+                            <>
+                              <Check size={9} className="text-emerald-400" />
+                              {t.copied}
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={9} />
+                              {t.copy}
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <pre className="max-h-40 select-text overflow-y-auto whitespace-pre-wrap break-words font-mono text-[10px] text-text/85">
                         {text}
                       </pre>
                     </div>

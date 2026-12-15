@@ -328,6 +328,37 @@ def _normalize_subfolder(subfolder: str | None) -> str:
     return subfolder.replace("\\", "/").strip("/")
 
 
+def _build_timeline_from_day_rows(rows: list[sqlite3.Row]) -> dict[str, Any]:
+    years_map: dict[int, dict[str, list[dict[str, Any]]]] = {}
+    total = 0
+    for r in rows:
+        day_str = str(r["day"] or "")
+        cnt = int(r["cnt"] or 0)
+        if len(day_str) != 10 or cnt <= 0:
+            continue
+        try:
+            yr = int(day_str[:4])
+        except ValueError:
+            continue
+        ym = day_str[:7]
+        years_map.setdefault(yr, {}).setdefault(ym, []).append({"day": day_str, "count": cnt})
+        total += cnt
+
+    years_out: list[dict[str, Any]] = []
+    for yr in sorted(years_map.keys(), reverse=True):
+        months_map = years_map[yr]
+        months_out: list[dict[str, Any]] = []
+        yr_count = 0
+        for ym in sorted(months_map.keys(), reverse=True):
+            days_list = sorted(months_map[ym], key=lambda d: d["day"], reverse=True)
+            m_count = sum(d["count"] for d in days_list)
+            yr_count += m_count
+            months_out.append({"month": ym, "count": m_count, "days": days_list})
+        years_out.append({"year": yr, "count": yr_count, "months": months_out})
+
+    return {"total": total, "years": years_out}
+
+
 def _sync_job_outputs(conn: sqlite3.Connection, job_id: str, outputs: list[Any]) -> None:
     conn.execute("DELETE FROM job_outputs WHERE job_id = ?", (job_id,))
     rows: list[tuple[str, str, str]] = []
@@ -1095,16 +1126,16 @@ class JobStore:
             finally:
                 conn.close()
 
-    def list_jobs(
+    def _build_jobs_where(
         self,
         *,
         status: str | None = None,
         workflow_id: str | None = None,
         q: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-        check_files: bool = True,
-    ) -> tuple[list[JobRecord], int]:
+        date_from: float | None = None,
+        date_to: float | None = None,
+        provider: str | None = None,
+    ) -> tuple[list[str], list[Any]]:
         where: list[str] = []
         params: list[Any] = []
         if status and status != "all":
@@ -1122,6 +1153,15 @@ class JobStore:
         if workflow_id:
             where.append("workflow_id = ?")
             params.append(workflow_id)
+        if provider and provider != "all":
+            where.append("provider = ?")
+            params.append(provider)
+        if date_from is not None:
+            where.append("created_at >= ?")
+            params.append(float(date_from))
+        if date_to is not None:
+            where.append("created_at <= ?")
+            params.append(float(date_to))
         if q and q.strip():
             like = f"%{q.strip().lower()}%"
             where.append(
@@ -1137,9 +1177,42 @@ class JobStore:
                 ")"
             )
             params.extend([like] * 8)
+        return where, params
+
+    def list_jobs(
+        self,
+        *,
+        status: str | None = None,
+        workflow_id: str | None = None,
+        q: str | None = None,
+        date_from: float | None = None,
+        date_to: float | None = None,
+        provider: str | None = None,
+        sort: str = "newest",
+        limit: int = 50,
+        offset: int = 0,
+        check_files: bool = True,
+    ) -> tuple[list[JobRecord], int]:
+        where, params = self._build_jobs_where(
+            status=status,
+            workflow_id=workflow_id,
+            q=q,
+            date_from=date_from,
+            date_to=date_to,
+            provider=provider,
+        )
+
+        order_map = {
+            "newest": "created_at DESC",
+            "oldest": "created_at ASC",
+            "cost_desc": "COALESCE(cost_usd, -1) DESC, created_at DESC",
+            "duration_desc": "COALESCE(elapsed_ms, -1) DESC, created_at DESC",
+        }
+        order_sql = order_map.get((sort or "newest").strip().lower(), "created_at DESC")
 
         clause = f"WHERE {' AND '.join(where)}" if where else ""
-        limit = max(1, min(int(limit), 200))
+        max_lim = max(500, int(SETTINGS.max_outputs_limit))
+        limit = max(1, min(int(limit), max_lim))
         offset = max(0, int(offset))
 
         with self._lock:
@@ -1147,12 +1220,49 @@ class JobStore:
             try:
                 total = int(conn.execute(f"SELECT COUNT(*) FROM jobs {clause}", params).fetchone()[0])
                 rows = conn.execute(
-                    f"SELECT * FROM jobs {clause} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    f"SELECT * FROM jobs {clause} ORDER BY {order_sql} LIMIT ? OFFSET ?",
                     [*params, limit, offset],
                 ).fetchall()
                 return [_row_to_record(r, check_files=check_files) for r in rows], total
             finally:
                 conn.close()
+
+    def get_jobs_timeline(
+        self,
+        *,
+        status: str | None = None,
+        workflow_id: str | None = None,
+        q: str | None = None,
+        provider: str | None = None,
+        tz_offset_minutes: int = 0,
+    ) -> dict[str, Any]:
+        clamped_tz = max(-840, min(840, int(tz_offset_minutes)))
+        offset_sec = clamped_tz * 60
+        where, params = self._build_jobs_where(
+            status=status,
+            workflow_id=workflow_id,
+            q=q,
+            provider=provider,
+        )
+        where.append("created_at > 0")
+        clause = f"WHERE {' AND '.join(where)}" if where else ""
+        with self._lock:
+            conn = self._connect()
+            try:
+                rows = conn.execute(
+                    f"""
+                    SELECT strftime('%Y-%m-%d', created_at + ?, 'unixepoch') AS day,
+                           COUNT(*) AS cnt
+                    FROM jobs
+                    {clause}
+                    GROUP BY day
+                    ORDER BY day DESC
+                    """,
+                    [offset_sec, *params],
+                ).fetchall()
+            finally:
+                conn.close()
+        return _build_timeline_from_day_rows(rows)
 
     def delete_job(self, job_id: str) -> bool:
         with self._lock:
@@ -2390,34 +2500,7 @@ class JobStore:
         else:
             rows = _run_query(use_fts=False)
 
-        years_map: dict[int, dict[str, list[dict[str, Any]]]] = {}
-        total = 0
-        for r in rows:
-            day_str = str(r["day"] or "")
-            cnt = int(r["cnt"] or 0)
-            if len(day_str) != 10 or cnt <= 0:
-                continue
-            try:
-                yr = int(day_str[:4])
-            except ValueError:
-                continue
-            ym = day_str[:7]
-            years_map.setdefault(yr, {}).setdefault(ym, []).append({"day": day_str, "count": cnt})
-            total += cnt
-
-        years_out: list[dict[str, Any]] = []
-        for yr in sorted(years_map.keys(), reverse=True):
-            months_map = years_map[yr]
-            months_out: list[dict[str, Any]] = []
-            yr_count = 0
-            for ym in sorted(months_map.keys(), reverse=True):
-                days_list = sorted(months_map[ym], key=lambda d: d["day"], reverse=True)
-                m_count = sum(d["count"] for d in days_list)
-                yr_count += m_count
-                months_out.append({"month": ym, "count": m_count, "days": days_list})
-            years_out.append({"year": yr, "count": yr_count, "months": months_out})
-
-        return {"total": total, "years": years_out}
+        return _build_timeline_from_day_rows(rows)
 
     # --- Tags, notes & virtual collections ------------------------------------
 

@@ -617,9 +617,14 @@ export interface JobRecord {
   batch_total?: number | null;
 }
 
+export type JobSort = "newest" | "oldest" | "cost_desc" | "duration_desc";
+
 export interface JobListResponse {
   jobs: JobRecord[];
   total: number;
+  limit?: number;
+  offset?: number;
+  has_more?: boolean;
 }
 
 export interface BatchRecord {
@@ -1878,6 +1883,10 @@ export class ForgeHubClient {
     status?: string;
     workflow_id?: string;
     q?: string;
+    date_from?: number;
+    date_to?: number;
+    provider?: string;
+    sort?: JobSort;
     limit?: number;
     offset?: number;
   } = {}): Promise<JobListResponse> {
@@ -1885,11 +1894,40 @@ export class ForgeHubClient {
     if (opts.status) sp.set("status", opts.status);
     if (opts.workflow_id) sp.set("workflow_id", opts.workflow_id);
     if (opts.q) sp.set("q", opts.q);
+    if (opts.date_from !== undefined) sp.set("date_from", String(opts.date_from));
+    if (opts.date_to !== undefined) sp.set("date_to", String(opts.date_to));
+    if (opts.provider) sp.set("provider", opts.provider);
+    if (opts.sort) sp.set("sort", opts.sort);
     if (opts.limit !== undefined) sp.set("limit", String(opts.limit));
     if (opts.offset !== undefined) sp.set("offset", String(opts.offset));
     const qs = sp.toString() ? `?${sp.toString()}` : "";
     const data = await this.request<JobListResponse>(`/jobs${qs}`);
-    return { total: data.total, jobs: (data.jobs ?? []).map((j) => this.absJob(j)) };
+    const mapped = (data.jobs ?? []).map((j) => this.absJob(j));
+    const effOffset = data.offset ?? opts.offset ?? 0;
+    return {
+      total: data.total,
+      limit: data.limit ?? opts.limit,
+      offset: effOffset,
+      has_more: data.has_more ?? effOffset + mapped.length < data.total,
+      jobs: mapped,
+    };
+  }
+
+  async getJobsTimeline(opts: {
+    status?: string;
+    workflow_id?: string;
+    q?: string;
+    provider?: string;
+    tz_offset_minutes?: number;
+  } = {}): Promise<LibraryTimelineResponse> {
+    const sp = new URLSearchParams();
+    if (opts.status) sp.set("status", opts.status);
+    if (opts.workflow_id) sp.set("workflow_id", opts.workflow_id);
+    if (opts.q) sp.set("q", opts.q);
+    if (opts.provider) sp.set("provider", opts.provider);
+    if (opts.tz_offset_minutes !== undefined) sp.set("tz_offset_minutes", String(opts.tz_offset_minutes));
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return this.request<LibraryTimelineResponse>(`/jobs/timeline${qs}`);
   }
 
   async getJob(jobId: string): Promise<JobRecord> {

@@ -2310,18 +2310,54 @@ async def list_jobs(
     status: str | None = None,
     workflow_id: str | None = None,
     q: str | None = None,
+    date_from: float | None = None,
+    date_to: float | None = None,
+    provider: str | None = None,
+    sort: str = "newest",
     limit: int = 50,
     offset: int = 0,
 ) -> JobListResponse:
+    max_lim = max(500, int(SETTINGS.max_outputs_limit))
+    clamped_limit = max(1, min(int(limit), max_lim))
+    clamped_offset = max(0, int(offset))
     jobs, total = app.state.backend.store.list_jobs(
         status=status,
         workflow_id=workflow_id,
         q=q,
-        limit=limit,
-        offset=offset,
+        date_from=date_from,
+        date_to=date_to,
+        provider=provider,
+        sort=sort,
+        limit=clamped_limit,
+        offset=clamped_offset,
         check_files=True,
     )
-    return JobListResponse(jobs=jobs, total=total)
+    return JobListResponse(
+        jobs=jobs,
+        total=total,
+        limit=clamped_limit,
+        offset=clamped_offset,
+        has_more=(clamped_offset + len(jobs)) < total,
+    )
+
+
+@app.get("/jobs/timeline")
+async def jobs_timeline(
+    status: str | None = None,
+    workflow_id: str | None = None,
+    q: str | None = None,
+    provider: str | None = None,
+    tz_offset_minutes: int = 0,
+) -> LibraryTimelineResponse:
+    data = await asyncio.to_thread(
+        app.state.backend.store.get_jobs_timeline,
+        status=status,
+        workflow_id=workflow_id,
+        q=q,
+        provider=provider,
+        tz_offset_minutes=tz_offset_minutes,
+    )
+    return LibraryTimelineResponse(**data)
 
 
 @app.get("/jobs/{job_id}")

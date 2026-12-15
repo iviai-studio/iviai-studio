@@ -2390,6 +2390,8 @@ export default function App() {
         <JobsHistoryView
           client={client}
           workflows={workflows}
+          paginationMode={galleryMode}
+          pageSize={galleryPageSize}
           mediaHidden={outputsHidden}
           onImportJob={(job) => void importJobToForm(job)}
           onPreviewOutput={(output, list, job) => openLightbox(output, list, job)}
@@ -2867,6 +2869,8 @@ export default function App() {
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         workflows={workflows}
+        paginationMode={galleryMode}
+        pageSize={galleryPageSize}
         mediaHidden={outputsHidden}
         onImportJob={(job) => void importJobToForm(job)}
         onPreviewOutput={(output, list, job) => openLightbox(output, list, job)}

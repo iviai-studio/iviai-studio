@@ -386,6 +386,9 @@ class JobRecord(BaseModel):
 class JobListResponse(BaseModel):
     jobs: list[JobRecord] = Field(default_factory=list)
     total: int = 0
+    limit: int = 50
+    offset: int = 0
+    has_more: bool = False
 
 
 class BatchRecord(BaseModel):

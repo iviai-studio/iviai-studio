@@ -31,7 +31,7 @@ flowchart LR
 - **`main.py`**: HTTP routes (`/comfy-cloud/*`, `/workflows/inspect`, `/workflows/validate`, `/workflows/custom*`, `/workflows/{id}/clone`), role-driven `_split_parameters()`, `Prompt Assist`, multi-`random_seed` (`-1`), multi-target `media_bindings` + `unfed_media_nodes`, `remote_media_cleanup` resolution, and `patch_mode: "media_only"` in `_submit_single_job()`.
 - **`models.py`**: `WorkflowParameter` (`role`, `targets`), `WorkflowMeta` (`schema_version`, `provider`, `comfy_cloud_url`, `remote_source_path`, `base_workflow_id`, `is_custom`, `send_comfy_org_key`, `remote_media_cleanup`), `OutputFile` / `JobOutput` (`remote_deleted`), `JobRecord` (`provider`, `batch_wait_ms`, `delay_ms`, `execution_ms`, `download_ms`, `elapsed_ms`), `BatchRecord` (`provider`), `ExecuteRequest` (`audio`, `media_slots`).
 - **`config.py`**: `SETTINGS.comfy_cloud_api_key`, `SETTINGS.comfy_cloud_base_url`, `SETTINGS.comfy_cloud_send_partner_key`, `SETTINGS.comfy_cloud_remote_cleanup`, `custom_runpod_workflows_dir`, `custom_comfy_cloud_workflows_dir`.
-- **`job_store.py`**: SQLite persistence of `provider` on jobs/batches, `batch_wait_ms` and timing columns (`delay_ms`, `execution_ms`, `download_ms`, `elapsed_ms`) with idempotent historical normalization (`timing_breakdown_migrated_v1`), plus `_remote_cleanup` and `_remote_input_asset_ids` in `jobs.inputs_json`.
+- **`job_store.py`**: SQLite persistence of `provider` on jobs/batches, `batch_wait_ms` and timing columns (`delay_ms`, `execution_ms`, `download_ms`, `elapsed_ms`) with idempotent historical normalization (`timing_breakdown_migrated_v1`), paginated/filtered `list_jobs()` (`date_from`, `date_to`, `provider`, `sort`), `get_jobs_timeline()` (sharing `_build_timeline_from_day_rows()` with `get_media_timeline()`), plus `_remote_cleanup` and `_remote_input_asset_ids` in `jobs.inputs_json`.
 - **`files.py`**: Authenticated output file downloads (`headers` passed to `aiohttp`).
 
 ### Frontend (`forgehub-app/src/`)
@@ -44,6 +44,7 @@ flowchart LR
 - **`components/ModeSwitcher.tsx` & `Sidebar.tsx`**: Studio mode tab + `Edit in Studio` / `COMFY` badges.
 - **`components/EndpointSwitcher.tsx`**: Reusable bottom-left RunPod endpoint switcher embedded in `Sidebar.tsx`, `LibrarySidebar.tsx`, and `VideoEditorView.tsx` (via `endpointSwitcherNode` in `App.tsx`); shows the active Pod/Serverless friendly name with full ID/URL on hover, refreshes live endpoints via `GET /runpod/endpoints` on click, and auto-saves selection (plus Network Volume S3 bucket/datacenter) via `PUT /settings`.
 - **`components/JobTimingMetrics.tsx`**: Shared timing breakdown renderer (`computeJobTimings`) used in `JobsHistoryDrawer.tsx` and `JobInspectorPanel.tsx` to display `Batch queue`, `Queue`, `Exec`, `DL`, and end-to-end `Total` (`batch_wait_ms + delay_ms + execution_ms + download_ms`).
+- **`components/JobsHistoryView.tsx` & `JobsHistoryDrawer.tsx`**: Paginated job history (`continuous` load-more vs `paged` controls synced with gallery settings), `reqIdRef` stale-response guard, `sort` selector, `DateTimelineBar` date-range jumping (`/jobs/timeline` in `JobsHistoryView`), and top-right `Copy`/`Copied` buttons on Prompt, Expanded Prompt, Inputs, and `job.texts` boxes.
 - **`i18n.ts`**: Translations in `en`, `it`, `es`, `pt` (all keys MUST exist in all 4 locales).
 
 ### Tests (`tests/`)
@@ -55,6 +56,7 @@ flowchart LR
 - `tests/test_meta_v2_roles.py` — Schema v2 roles, v1→v2 migration, validator role rules, multi-seed randomization, `patch_mode: "media_only"`.
 - `tests/test_serverless.py` — RunPod Serverless/Pod URL routing, `_resolve_endpoint_id` precedence (pinned `endpoint_id` > configured Pod URL / Serverless ID > `endpoint_name` fallback), and download deduplication.
 - `tests/test_job_timing_breakdown.py` — `0ms` timing preservation, Comfy Cloud v2 timestamp extraction, `batch_wait_ms` capture, and idempotent SQLite historical timing migration.
+- `tests/test_job_store.py` — Job CRUD, legacy output migration, `/outputs/{filename}/job` lookup, `/jobs` pagination/date/sort filters, and `/jobs/timeline`.
 
 ## Data Models & Storage
 
