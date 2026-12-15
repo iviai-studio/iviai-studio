@@ -54,6 +54,15 @@ export default function ChatDrawer({ client, workflowId, open, onClose, onInsert
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   const send = async () => {
     const text = input.trim();
     if (!text || busy) return;
@@ -74,10 +83,10 @@ export default function ChatDrawer({ client, workflowId, open, onClose, onInsert
   if (!open) return null;
 
   return (
-    <div className="flex w-[340px] shrink-0 flex-col border-l border-border bg-bg-elev/70 backdrop-blur-md">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+    <div className="fixed top-0 bottom-7 left-[52px] z-40 flex w-[360px] max-w-[calc(100vw-52px)] flex-col border-r border-border bg-bg-elev/95 shadow-2xl backdrop-blur-md">
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border px-4">
         <div className="flex items-center gap-2 text-[13px] font-semibold tracking-tight">
-          <MessageSquare size={14} className="text-accent" /> Prompt assist
+          <MessageSquare size={14} className="text-accent" /> {t.promptAssist}
         </div>
         <button onClick={onClose} className="rounded-md p-1.5 text-muted transition-colors hover:bg-panel-hover hover:text-text"><X size={15} /></button>
       </div>
@@ -85,7 +94,7 @@ export default function ChatDrawer({ client, workflowId, open, onClose, onInsert
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {messages.length === 0 && (
           <div className="rounded-xl border border-dashed border-border-strong bg-panel/40 p-5 text-center text-[12px] leading-relaxed text-faint">
-            Ask for help writing your prompt — the reply can be pasted into the form's Prompt field.
+            {t.chatEmptyHint}
           </div>
         )}
         {messages.map((m, i) => (
@@ -105,7 +114,7 @@ export default function ChatDrawer({ client, workflowId, open, onClose, onInsert
                 onClick={() => onInsertPrompt(extractPrompt(m.content))}
                 className="mt-2 flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] text-accent transition-colors hover:bg-accent/20"
               >
-                <CornerDownLeft size={11} /> Use as prompt
+                <CornerDownLeft size={11} /> {t.chatUseAsPrompt}
               </button>
             )}
           </div>

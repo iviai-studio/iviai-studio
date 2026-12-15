@@ -1,0 +1,744 @@
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  EyeOff,
+  HardDrive,
+  History,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Music,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+  XCircle,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ForgeHubClient, JobOutput, JobRecord, OutputFile, Workflow } from "../api";
+import { useT } from "../i18n";
+import { formatBytes } from "./ActiveJobsBar";
+import JobTimingMetrics from "./JobTimingMetrics";
+import OutputThumb, { isAudioFile, isVideoFile } from "./OutputThumb";
+
+interface Props {
+  client: ForgeHubClient;
+  workflows: Workflow[];
+  mediaHidden?: boolean;
+  onImportJob: (job: JobRecord) => void;
+  onPreviewOutput: (output: OutputFile, jobOutputs: OutputFile[], job: JobRecord) => void;
+  onCancelJob: (jobId: string) => Promise<void>;
+  onCollapseToCompact: () => void;
+  refreshToken: number;
+  externalQuery?: { q: string; seq: number } | null;
+  activeJobsBar?: React.ReactNode;
+}
+
+const STATUS_TABS = ["all", "active", "success", "error", "cancelled"] as const;
+
+function formatDate(ts: number): string {
+  try {
+    return new Date(ts * 1000).toLocaleString(undefined, {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
+export default function JobsHistoryView({
+  client,
+  workflows,
+  mediaHidden = false,
+  onImportJob,
+  onPreviewOutput,
+  onCancelJob,
+  onCollapseToCompact,
+  refreshToken,
+  externalQuery = null,
+  activeJobsBar,
+}: Props) {
+  const t = useT();
+  const [statusFilter, setStatusFilter] = useState<(typeof STATUS_TABS)[number]>("all");
+  const [workflowFilter, setWorkflowFilter] = useState("");
+  const [query, setQuery] = useState("");
+  const [jobs, setJobs] = useState<JobRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [selectedOutputIdx, setSelectedOutputIdx] = useState(0);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const copyText = (key: string, text: string) => {
+    if (!text) return;
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopiedKey(key);
+        window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
+      })
+      .catch(() => {});
+  };
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await client.listJobs({
+        status: statusFilter === "all" ? undefined : statusFilter,
+        workflow_id: workflowFilter || undefined,
+        q: query.trim() || undefined,
+        limit: 100,
+      });
+      setJobs(res.jobs);
+      setTotal(res.total);
+    } catch {
+      /* ignore transient fetch failures */
+    } finally {
+      setLoading(false);
+    }
+  }, [client, statusFilter, workflowFilter, query]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      void load();
+    }, query ? 200 : 0);
+    return () => window.clearTimeout(handle);
+  }, [load, refreshToken, query]);
+
+  useEffect(() => {
+    if (!externalQuery) return;
+    setStatusFilter("all");
+    setWorkflowFilter("");
+    setQuery(externalQuery.q);
+  }, [externalQuery]);
+
+  useEffect(() => {
+    if (jobs.length === 0) {
+      setSelectedJobId(null);
+      return;
+    }
+    if (!selectedJobId || !jobs.some((j) => j.job_id === selectedJobId)) {
+      setSelectedJobId(jobs[0].job_id);
+      setSelectedOutputIdx(0);
+    }
+  }, [jobs, selectedJobId]);
+
+  const selectedJob = useMemo(
+    () => jobs.find((j) => j.job_id === selectedJobId) ?? null,
+    [jobs, selectedJobId],
+  );
+
+  useEffect(() => {
+    setSelectedOutputIdx(0);
+  }, [selectedJobId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (jobs.length === 0) return;
+      e.preventDefault();
+      const idx = jobs.findIndex((j) => j.job_id === selectedJobId);
+      const delta = e.key === "ArrowDown" ? 1 : -1;
+      const nextIdx =
+        idx < 0 ? 0 : Math.max(0, Math.min(jobs.length - 1, idx + delta));
+      setSelectedJobId(jobs[nextIdx].job_id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [jobs, selectedJobId]);
+
+  const tabLabel = (tab: (typeof STATUS_TABS)[number]) => {
+    switch (tab) {
+      case "all":
+        return t.jobsAll;
+      case "active":
+        return t.jobsActive;
+      case "success":
+        return t.jobsSuccess;
+      case "error":
+        return t.jobsError;
+      case "cancelled":
+        return t.jobsCancelled;
+    }
+  };
+
+  const renderStatusBadge = (job: JobRecord) => {
+    switch (job.status) {
+      case "success":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+            <CheckCircle2 size={11} />
+            {t.jobsSuccess}
+          </span>
+        );
+      case "error":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-danger/15 px-2 py-0.5 text-[10px] font-semibold text-danger">
+            <AlertCircle size={11} />
+            {t.jobsError}
+          </span>
+        );
+      case "cancelled":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+            <XCircle size={11} />
+            {t.jobsCancelled}
+          </span>
+        );
+      case "downloading":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+            <Download size={11} className="animate-bounce" />
+            {t.jobsDownloading}
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 rounded-md bg-accent/20 px-2 py-0.5 text-[10px] font-semibold text-accent-hover">
+            <Loader2 size={11} className="animate-spin" />
+            {job.status === "in_progress" ? t.jobsGenerating : t.jobsQueued}
+          </span>
+        );
+    }
+  };
+
+  const statusDotClass = (status: JobRecord["status"]) => {
+    switch (status) {
+      case "success":
+        return "bg-emerald-400";
+      case "error":
+        return "bg-danger";
+      case "cancelled":
+        return "bg-amber-400";
+      default:
+        return "bg-accent animate-pulse";
+    }
+  };
+
+  const handleDelete = async (job: JobRecord) => {
+    setBusyId(job.job_id);
+    try {
+      await client.deleteJob(job.job_id, false);
+      setJobs((prev) => prev.filter((j) => j.job_id !== job.job_id));
+      setTotal((n) => Math.max(0, n - 1));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancel = async (job: JobRecord) => {
+    setBusyId(job.job_id);
+    try {
+      await onCancelJob(job.job_id);
+      await load();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openLightboxFor = (out: JobOutput, job: JobRecord) => {
+    if (out.exists === false) return;
+    const valid = job.outputs.filter((o) => o.exists !== false);
+    onPreviewOutput(out, valid.length ? valid : [out], job);
+  };
+
+  const activeOutput: JobOutput | null =
+    selectedJob && selectedJob.outputs.length > 0
+      ? selectedJob.outputs[Math.min(selectedOutputIdx, selectedJob.outputs.length - 1)]
+      : null;
+
+  const isSelectedActive =
+    selectedJob !== null &&
+    (selectedJob.status === "queued" ||
+      selectedJob.status === "in_progress" ||
+      selectedJob.status === "downloading");
+
+  const rawPrompt = selectedJob ? String((selectedJob.parameters?.prompt as string) || "").trim() : "";
+  const expandedPrompt = selectedJob
+    ? String((selectedJob.parameters_expanded?.prompt as string) || "").trim()
+    : "";
+  const paramEntries = selectedJob
+    ? Object.entries(selectedJob.parameters || {}).filter(
+        ([k, v]) => k !== "prompt" && v !== undefined && v !== null && v !== "",
+      )
+    : [];
+  const dlBytes = selectedJob
+    ? selectedJob.total_download_bytes > 0
+      ? selectedJob.total_download_bytes
+      : selectedJob.bytes_downloaded > 0
+      ? selectedJob.bytes_downloaded
+      : null
+    : null;
+
+  return (
+    <div className="flex min-w-0 flex-1 overflow-hidden">
+      {/* Left Pane: Filters & Job List */}
+      <aside className="flex w-[360px] shrink-0 flex-col border-r border-border bg-bg-elev/70 xl:w-[400px]">
+        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border px-4">
+          <div className="flex items-center gap-2">
+            <History size={15} className="text-accent" />
+            <h1 className="text-[13px] font-bold uppercase tracking-[0.08em] text-text">
+              {t.jobsHistory}
+            </h1>
+            <span className="rounded-md border border-border bg-panel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted">
+              {total}
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void load()}
+              title="Refresh"
+              className="rounded-lg border border-border p-1.5 text-muted transition-colors hover:border-border-strong hover:text-text"
+            >
+              <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+            </button>
+            <button
+              type="button"
+              onClick={onCollapseToCompact}
+              title={t.collapseToCompact}
+              aria-label={t.collapseToCompact}
+              className="rounded-lg border border-border p-1.5 text-muted transition-colors hover:border-border-strong hover:text-text"
+            >
+              <Minimize2 size={13} />
+            </button>
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="space-y-2 border-b border-border bg-panel/40 px-3 py-2.5">
+          <div className="relative">
+            <Search size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t.jobsSearch}
+              className="w-full rounded-md border border-border bg-bg-elev py-1.5 pl-8 pr-7 text-[11px] text-text placeholder:text-faint outline-none focus:border-accent"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-text"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1">
+            {STATUS_TABS.map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setStatusFilter(tab)}
+                className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                  statusFilter === tab
+                    ? "border-accent/60 bg-accent/15 text-accent-hover"
+                    : "border-border bg-bg-elev text-muted hover:border-border-strong hover:text-text"
+                }`}
+              >
+                {tabLabel(tab)}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={workflowFilter}
+            onChange={(e) => setWorkflowFilter(e.target.value)}
+            className="w-full rounded-md border border-border bg-bg-elev px-2 py-1 text-[11px] text-text outline-none focus:border-accent"
+          >
+            <option value="">
+              {t.jobsAll} ({workflows.length})
+            </option>
+            {workflows.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Compact Job List */}
+        <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
+          {loading && jobs.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 py-14 text-[12px] text-muted">
+              <Loader2 size={14} className="animate-spin" />
+              {t.historyLoading}
+            </div>
+          ) : jobs.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border py-14 text-center text-[11px] text-faint">
+              {t.jobsEmpty}
+            </div>
+          ) : (
+            jobs.map((job) => {
+              const isSelected = job.job_id === selectedJobId;
+              const thumb = job.outputs[0];
+              const snippet = String((job.parameters?.prompt as string) || (job.parameters_expanded?.prompt as string) || "").trim();
+              return (
+                <button
+                  key={job.job_id}
+                  type="button"
+                  onClick={() => setSelectedJobId(job.job_id)}
+                  className={`flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition-all ${
+                    isSelected
+                      ? "border-accent/60 bg-accent/14 ring-1 ring-accent/40"
+                      : "border-border/70 bg-panel/50 hover:border-border-strong hover:bg-panel-hover"
+                  }`}
+                >
+                  <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-bg">
+                    {mediaHidden ? (
+                      <div className="flex h-full w-full items-center justify-center text-faint">
+                        <EyeOff size={14} />
+                      </div>
+                    ) : thumb && thumb.exists !== false ? (
+                      <OutputThumb output={thumb} compact />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center">
+                        <span className={`h-2.5 w-2.5 rounded-full ${statusDotClass(job.status)}`} />
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass(job.status)}`} />
+                      <span className="truncate text-[11.5px] font-semibold text-text">
+                        {job.workflow_name || job.workflow_id}
+                      </span>
+                      {job.outputs.length > 1 && (
+                        <span className="ml-auto shrink-0 rounded bg-bg-elev px-1 font-mono text-[9px] text-muted">
+                          ×{job.outputs.length}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 truncate text-[10.5px] text-muted">
+                      {snippet || job.error || job.job_id}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[9.5px] text-faint">
+                      {formatDate(job.created_at)}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* Center Stage: Media Preview */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-bg/40">
+        <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border bg-panel/70 px-5 backdrop-blur-md">
+          {selectedJob ? (
+            <>
+              <div className="flex min-w-0 items-center gap-2.5">
+                {renderStatusBadge(selectedJob)}
+                <span className="truncate text-[13px] font-bold text-text">
+                  {selectedJob.workflow_name || selectedJob.workflow_id}
+                </span>
+                {selectedJob.batch_index != null && selectedJob.batch_total != null && (
+                  <span className="rounded border border-accent/35 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-hover">
+                    #{selectedJob.batch_index}/{selectedJob.batch_total}
+                  </span>
+                )}
+                <span className="hidden font-mono text-[11px] text-faint md:inline">
+                  {formatDate(selectedJob.created_at)}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {activeOutput && activeOutput.exists !== false && !mediaHidden && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openLightboxFor(activeOutput, selectedJob)}
+                      title="Lightbox"
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-panel px-2.5 py-1.5 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
+                    >
+                      <Maximize2 size={13} />
+                    </button>
+                    <a
+                      href={activeOutput.url}
+                      download={activeOutput.filename}
+                      title={t.download}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-panel px-2.5 py-1.5 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
+                    >
+                      <Download size={13} />
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onImportJob(selectedJob)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-accent/50 bg-accent/12 px-3 py-1.5 text-[11px] font-semibold text-accent-hover transition-colors hover:bg-accent/22"
+                >
+                  <RotateCcw size={12} />
+                  {t.importToForm}
+                </button>
+                {isSelectedActive ? (
+                  <button
+                    type="button"
+                    disabled={busyId === selectedJob.job_id}
+                    onClick={() => void handleCancel(selectedJob)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[11px] font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-40"
+                  >
+                    <X size={12} />
+                    {t.cancel}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyId === selectedJob.job_id}
+                    onClick={() => void handleDelete(selectedJob)}
+                    title={t.delete}
+                    className="rounded-lg border border-border bg-panel p-1.5 text-muted transition-colors hover:border-danger/50 hover:text-danger disabled:opacity-40"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="text-[12px] text-muted">{t.jobsHistory}</div>
+          )}
+        </header>
+
+        {activeJobsBar}
+
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden p-5">
+          {!selectedJob ? (
+            <div className="rounded-xl border border-dashed border-border-strong bg-panel/30 px-6 py-10 text-center text-[12px] text-faint">
+              {t.selectJobHint}
+            </div>
+          ) : selectedJob.error ? (
+            <div className="w-full max-w-2xl rounded-xl border border-danger/40 bg-danger/10 p-5 shadow-lg">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[12px] font-bold text-danger">
+                  <AlertCircle size={14} />
+                  {t.jobsError}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyText("error", selectedJob.error || "")}
+                  className="inline-flex items-center gap-1 rounded-md border border-danger/40 bg-bg-elev/80 px-2 py-1 text-[10px] font-semibold text-danger hover:bg-danger/20"
+                >
+                  {copiedKey === "error" ? <Check size={11} /> : <Copy size={11} />}
+                  {t.copyError}
+                </button>
+              </div>
+              <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-danger/90">
+                {selectedJob.error}
+              </pre>
+            </div>
+          ) : mediaHidden ? (
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border-strong bg-panel/40 px-8 py-12 text-center text-[12px] text-muted">
+              <EyeOff size={24} className="text-accent" />
+              <span>{t.outputsHiddenNotice}</span>
+            </div>
+          ) : activeOutput && activeOutput.exists !== false ? (
+            isVideoFile(activeOutput.filename) ? (
+              <video
+                key={activeOutput.url}
+                src={activeOutput.url}
+                controls
+                autoPlay
+                loop
+                playsInline
+                className="max-h-full max-w-full rounded-xl border border-border bg-black shadow-2xl"
+              />
+            ) : isAudioFile(activeOutput.filename) ? (
+              <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-2xl border border-border bg-panel/80 p-6 shadow-2xl">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/15 text-accent">
+                  <Music size={28} />
+                </div>
+                <div className="truncate text-[13px] font-semibold text-text">
+                  {activeOutput.filename}
+                </div>
+                <audio key={activeOutput.url} src={activeOutput.url} controls className="w-full" />
+              </div>
+            ) : (
+              <img
+                key={activeOutput.url}
+                src={activeOutput.url}
+                alt={activeOutput.filename}
+                onClick={() => openLightboxFor(activeOutput, selectedJob)}
+                className="max-h-full max-w-full cursor-zoom-in rounded-xl border border-border object-contain shadow-2xl"
+              />
+            )
+          ) : activeOutput && activeOutput.exists === false ? (
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border-strong bg-panel/40 px-8 py-12 text-center text-[12px] text-faint">
+              <AlertCircle size={22} />
+              <span>{t.fileRemoved}</span>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-3 text-center text-[12px] text-muted">
+              {isSelectedActive ? <Loader2 size={22} className="animate-spin text-accent" /> : <History size={22} className="text-faint" />}
+              <span>{isSelectedActive ? t.jobsGenerating : t.outputsEmpty}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Filmstrip for multi-output jobs */}
+        {selectedJob && selectedJob.outputs.length > 1 && (
+          <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-border bg-panel/50 px-4 py-2.5">
+            {selectedJob.outputs.map((out, idx) => {
+              const active = idx === selectedOutputIdx;
+              const missing = out.exists === false;
+              return (
+                <button
+                  key={`${selectedJob.job_id}-${out.subfolder}/${out.filename}-${idx}`}
+                  type="button"
+                  onClick={() => setSelectedOutputIdx(idx)}
+                  title={missing ? t.fileRemoved : out.filename}
+                  className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border bg-bg transition-all ${
+                    active
+                      ? "border-accent ring-1 ring-accent shadow-[0_0_10px_rgb(124_92_255/0.35)]"
+                      : "border-border opacity-75 hover:border-border-strong hover:opacity-100"
+                  }`}
+                >
+                  {mediaHidden ? (
+                    <div className="flex h-full w-full items-center justify-center text-faint">
+                      <EyeOff size={13} />
+                    </div>
+                  ) : missing ? (
+                    <div className="flex h-full w-full items-center justify-center text-faint">
+                      <AlertCircle size={13} />
+                    </div>
+                  ) : (
+                    <OutputThumb output={out} compact />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Right Inspector Pane: Generation Parameters */}
+      <aside className="flex w-[380px] shrink-0 flex-col overflow-hidden border-l border-border bg-bg-elev/70 xl:w-[420px]">
+        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border px-4">
+          <span className="text-[12px] font-bold uppercase tracking-[0.08em] text-text">
+            {t.parametersLabel}
+          </span>
+          {(rawPrompt || expandedPrompt) && (
+            <button
+              type="button"
+              onClick={() => copyText("prompt", rawPrompt || expandedPrompt)}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-panel px-2 py-1 text-[10px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-text"
+            >
+              {copiedKey === "prompt" ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+              {t.copyPrompt}
+            </button>
+          )}
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          {!selectedJob ? (
+            <div className="py-10 text-center text-[11px] text-faint">{t.selectJobHint}</div>
+          ) : (
+            <>
+              {/* Timing & Metrics */}
+              <div className="space-y-2 rounded-xl border border-border bg-panel/60 p-3 text-[11px]">
+                <JobTimingMetrics job={selectedJob} />
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-muted">
+                  <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                    <HardDrive size={10} className="text-faint" />
+                    {t.downloadSize}: <strong className="text-text">{formatBytes(dlBytes)}</strong>
+                  </span>
+                  {selectedJob.cost_usd != null && selectedJob.cost_usd > 0 && (
+                    <span className="font-mono tabular-nums text-muted">
+                      ~${selectedJob.cost_usd.toFixed(4)}
+                    </span>
+                  )}
+                </div>
+                <div className="truncate font-mono text-[10px] text-faint" title={selectedJob.job_id}>
+                  ID: {selectedJob.job_id}
+                </div>
+              </div>
+
+              {/* Prompt */}
+              {(rawPrompt || expandedPrompt) && (
+                <div className="space-y-2">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    Prompt
+                  </div>
+                  <div className="rounded-xl border border-border bg-panel/60 p-3 text-[11.5px] leading-relaxed text-text whitespace-pre-wrap break-words">
+                    {rawPrompt || expandedPrompt}
+                  </div>
+                  {expandedPrompt && expandedPrompt !== rawPrompt && (
+                    <div className="rounded-xl border border-border/60 bg-bg/60 p-2.5 text-[10.5px] leading-relaxed text-muted whitespace-pre-wrap break-words">
+                      {expandedPrompt}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Parameters */}
+              {paramEntries.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    {t.parametersLabel} ({paramEntries.length})
+                  </div>
+                  <div className="divide-y divide-border/60 rounded-xl border border-border bg-panel/60">
+                    {paramEntries.map(([k, v]) => (
+                      <div key={k} className="flex items-start justify-between gap-3 px-3 py-2 text-[11px]">
+                        <span className="shrink-0 font-mono text-faint">{k}</span>
+                        <span className="break-all text-right font-mono text-text">{String(v)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Inputs */}
+              {selectedJob.inputs && Object.keys(selectedJob.inputs).length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    Inputs
+                  </div>
+                  <pre className="overflow-x-auto rounded-xl border border-border bg-panel/60 p-3 font-mono text-[10px] text-muted">
+                    {JSON.stringify(selectedJob.inputs, null, 2)}
+                  </pre>
+                </div>
+              )}
+
+              {/* Texts / Traces */}
+              {selectedJob.texts && Object.keys(selectedJob.texts).length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    Texts
+                  </div>
+                  {Object.entries(selectedJob.texts).map(([label, text]) => (
+                    <div key={label} className="rounded-xl border border-border bg-panel/60 p-3">
+                      <div className="mb-1 text-[10.5px] font-semibold text-muted">{label}</div>
+                      <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[10px] text-text/85">
+                        {text}
+                      </pre>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

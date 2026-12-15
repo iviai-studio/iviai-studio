@@ -25,7 +25,6 @@ import {
   Save,
   Scissors,
   ScissorsLineDashed,
-  Settings,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -61,7 +60,7 @@ import type {
 } from "../../api";
 import { format, useT } from "../../i18n";
 import { copyImageToClipboard } from "../../utils/mediaFormat";
-import ModeSwitcher, { type AppMode } from "../ModeSwitcher";
+import type { AppMode } from "../ModeSwitcher";
 import OutputThumb from "../OutputThumb";
 import AudioTrackPanel from "./AudioTrackPanel";
 import FrameCaptureMenu, { type FrameCaptureAction } from "./FrameCaptureMenu";
@@ -94,9 +93,7 @@ import {
 interface Props {
   mode: AppMode;
   onModeChange: (mode: AppMode) => void;
-  favoritesCount?: number;
   client: ForgeHubClient;
-  endpointSwitcher: React.ReactNode;
   sources: OutputFile[];
   setSources: Dispatch<SetStateAction<OutputFile[]>>;
   activeKey: string | null;
@@ -117,11 +114,6 @@ interface Props {
   missingFilesNotice: string[];
   onDismissMissingFiles: () => void;
   onRequestRestoreProject: (loaded: EditorProjectLoadResponse) => void;
-  activeJobsCount?: number;
-  historyOpen?: boolean;
-  onToggleHistory?: () => void;
-  settingsOpen?: boolean;
-  onOpenSettings?: () => void;
   activeJobsBar?: React.ReactNode;
   onOutputsChanged: () => void;
   onOpenExport?: (items: OutputFile[]) => void;
@@ -142,9 +134,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export default function VideoEditorView({
   mode,
   onModeChange,
-  favoritesCount,
   client,
-  endpointSwitcher,
   sources,
   setSources,
   activeKey,
@@ -165,11 +155,6 @@ export default function VideoEditorView({
   missingFilesNotice,
   onDismissMissingFiles,
   onRequestRestoreProject,
-  activeJobsCount = 0,
-  historyOpen = false,
-  onToggleHistory,
-  settingsOpen = false,
-  onOpenSettings,
   activeJobsBar,
   onOutputsChanged,
   onOpenExport,
@@ -1310,15 +1295,12 @@ export default function VideoEditorView({
 
   return (
     <div className="flex min-w-0 flex-1 overflow-hidden">
-      {/* Left Sidebar: ModeSwitcher + Selected Source Clips */}
+      {/* Left Sidebar: Selected Source Clips */}
       <aside className="flex w-[290px] shrink-0 flex-col border-r border-border bg-bg-elev/70">
-        <div className="border-b border-border px-4 py-4">
-          <ModeSwitcher
-            mode={mode}
-            onChange={onModeChange}
-            favoritesCount={favoritesCount}
-            editorCount={sources.length}
-          />
+        <div className="flex h-[52px] shrink-0 items-center border-b border-border px-4">
+          <h1 className="text-[13px] font-bold uppercase tracking-[0.08em] text-text">
+            {t.modeEditor}
+          </h1>
         </div>
 
         <div className="flex items-center justify-between gap-1.5 border-b border-border/70 px-4 py-2.5">
@@ -1443,7 +1425,6 @@ export default function VideoEditorView({
               {t.editorAddAllFull}
             </button>
           )}
-          {endpointSwitcher}
         </div>
       </aside>
 
@@ -1553,44 +1534,6 @@ export default function VideoEditorView({
               <FileUp size={13} />
               <span className="hidden xl:inline">{t.editorImportProjectFile}</span>
             </button>
-
-            {onToggleHistory && (
-              <button
-                type="button"
-                onClick={onToggleHistory}
-                title={t.jobsHistory}
-                aria-pressed={historyOpen}
-                className={clsx(
-                  "relative rounded-lg border p-2.5 transition-all duration-150",
-                  historyOpen
-                    ? "border-accent/60 bg-accent/10 text-accent shadow-[0_0_14px_rgb(124_92_255/0.18)]"
-                    : "border-border bg-panel text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
-                )}
-              >
-                <History size={17} />
-                {activeJobsCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[9px] font-bold text-white">
-                    {activeJobsCount}
-                  </span>
-                )}
-              </button>
-            )}
-            {onOpenSettings && (
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                title={t.settings}
-                aria-pressed={settingsOpen}
-                className={clsx(
-                  "rounded-lg border p-2.5 transition-all duration-150",
-                  settingsOpen
-                    ? "border-accent/60 bg-accent/10 text-accent shadow-[0_0_14px_rgb(124_92_255/0.18)]"
-                    : "border-border bg-panel text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
-                )}
-              >
-                <Settings size={17} />
-              </button>
-            )}
           </div>
         </header>
 

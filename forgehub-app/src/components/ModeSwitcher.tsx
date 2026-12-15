@@ -1,118 +1,262 @@
 import clsx from "clsx";
-import { Images, Layers, Scissors, Wrench } from "lucide-react";
+import { Braces, Eye, EyeOff, History, Images, Layers, MessageSquare, Settings } from "lucide-react";
+import type { KeyboardEvent } from "react";
 import { useT } from "../i18n";
+import { VideoEditorIcon, WorkflowStudioIcon } from "./ModeIcons";
 
-export type AppMode = "workflows" | "outputs" | "editor" | "studio";
+export type AppMode = "workflows" | "outputs" | "history" | "editor" | "studio";
+
+const MODE_ORDER: AppMode[] = ["workflows", "outputs", "history", "editor", "studio"];
 
 interface Props {
   mode: AppMode;
   onChange: (mode: AppMode) => void;
   favoritesCount?: number;
   editorCount?: number;
+  outputsCompactOpen?: boolean;
+  onToggleOutputsCompact?: () => void;
+  wildcardsOpen?: boolean;
+  onOpenWildcards?: () => void;
+  chatOpen?: boolean;
+  onToggleChat?: () => void;
+  outputsHidden?: boolean;
+  onToggleOutputsHidden?: () => void;
+  activeJobsCount?: number;
+  historyOpen?: boolean;
+  onToggleHistory?: () => void;
+  settingsOpen?: boolean;
+  onOpenSettings?: () => void;
 }
 
-export default function ModeSwitcher({ mode, onChange, favoritesCount, editorCount }: Props) {
+interface RailItem {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  active: boolean;
+  isWorkspaceMode?: boolean;
+  badge?: number;
+  badgeTone?: "amber" | "accent";
+  onClick: () => void;
+}
+
+export default function ModeSwitcher({
+  mode,
+  onChange,
+  favoritesCount,
+  editorCount,
+  outputsCompactOpen = false,
+  onToggleOutputsCompact,
+  wildcardsOpen = false,
+  onOpenWildcards,
+  chatOpen = false,
+  onToggleChat,
+  outputsHidden = false,
+  onToggleOutputsHidden,
+  activeJobsCount = 0,
+  historyOpen = false,
+  onToggleHistory,
+  settingsOpen = false,
+  onOpenSettings,
+}: Props) {
   const t = useT();
 
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const idx = MODE_ORDER.indexOf(mode);
+    const delta = e.key === "ArrowDown" ? 1 : -1;
+    const nextIdx = (idx + delta + MODE_ORDER.length) % MODE_ORDER.length;
+    onChange(MODE_ORDER[nextIdx]);
+  };
+
+  const topItems: RailItem[] = [
+    {
+      id: "workflows",
+      label: `${t.modeWorkflows} (Ctrl+1)`,
+      icon: <Layers size={19} />,
+      active: mode === "workflows",
+      isWorkspaceMode: true,
+      onClick: () => onChange("workflows"),
+    },
+    {
+      id: "outputs",
+      label: `${t.modeOutputs} (Ctrl+2)`,
+      icon: <Images size={19} />,
+      active: mode === "outputs" || outputsCompactOpen,
+      isWorkspaceMode: true,
+      badge:
+        typeof favoritesCount === "number" && favoritesCount > 0 && mode !== "outputs" && !outputsCompactOpen
+          ? favoritesCount
+          : undefined,
+      badgeTone: "amber",
+      onClick: () => {
+        if (outputsCompactOpen && onToggleOutputsCompact) {
+          onToggleOutputsCompact();
+          return;
+        }
+        onChange("outputs");
+      },
+    },
+    {
+      id: "history",
+      label: `${t.jobsHistory} (Ctrl+3)`,
+      icon: <History size={19} />,
+      active: mode === "history" || historyOpen,
+      isWorkspaceMode: true,
+      badge: activeJobsCount > 0 ? activeJobsCount : undefined,
+      badgeTone: "accent",
+      onClick: () => {
+        if (historyOpen && onToggleHistory) {
+          onToggleHistory();
+          return;
+        }
+        onChange("history");
+      },
+    },
+  ];
+
+  if (onToggleChat) {
+    topItems.push({
+      id: "chat",
+      label: `${t.promptAssist} (Ctrl+4)`,
+      icon: <MessageSquare size={19} />,
+      active: chatOpen,
+      isWorkspaceMode: false,
+      onClick: onToggleChat,
+    });
+  }
+
+  topItems.push({
+    id: "editor",
+    label: `${t.modeEditor} (Ctrl+5)`,
+    icon: <VideoEditorIcon size={19} />,
+    active: mode === "editor",
+    isWorkspaceMode: true,
+    badge: typeof editorCount === "number" && editorCount > 0 && mode !== "editor" ? editorCount : undefined,
+    badgeTone: "accent",
+    onClick: () => onChange("editor"),
+  });
+
+  const bottomItems: RailItem[] = [];
+
+  if (onOpenWildcards) {
+    bottomItems.push({
+      id: "wildcards",
+      label: `${t.wildcardsManager} (Ctrl+6)`,
+      icon: <Braces size={19} />,
+      active: wildcardsOpen,
+      isWorkspaceMode: false,
+      onClick: onOpenWildcards,
+    });
+  }
+
+  bottomItems.push({
+    id: "studio",
+    label: `${t.modeStudio} (Ctrl+7)`,
+    icon: <WorkflowStudioIcon size={19} />,
+    active: mode === "studio",
+    isWorkspaceMode: true,
+    onClick: () => onChange("studio"),
+  });
+
+  if (onToggleOutputsHidden) {
+    bottomItems.push({
+      id: "outputs-visibility",
+      label: `${outputsHidden ? t.showOutputs : t.hideOutputs} (Ctrl+8)`,
+      icon: outputsHidden ? <EyeOff size={19} /> : <Eye size={19} />,
+      active: outputsHidden,
+      isWorkspaceMode: false,
+      onClick: onToggleOutputsHidden,
+    });
+  }
+
+  if (onOpenSettings) {
+    bottomItems.push({
+      id: "settings",
+      label: `${t.settings} (Ctrl+9)`,
+      icon: <Settings size={19} />,
+      active: settingsOpen,
+      isWorkspaceMode: false,
+      onClick: onOpenSettings,
+    });
+  }
+
+  const renderItem = (item: RailItem) => (
+    <button
+      key={item.id}
+      type="button"
+      role={item.isWorkspaceMode ? "tab" : undefined}
+      aria-selected={item.isWorkspaceMode ? item.active : undefined}
+      aria-pressed={!item.isWorkspaceMode ? item.active : undefined}
+      aria-label={item.label}
+      title={item.label}
+      onClick={item.onClick}
+      className={clsx(
+        "group relative flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-150",
+        item.active
+          ? "bg-accent/18 text-accent-hover ring-1 ring-accent/50 shadow-[0_0_12px_rgb(124_92_255/0.18)]"
+          : "text-muted hover:bg-panel-hover hover:text-text",
+      )}
+    >
+      {item.active && item.isWorkspaceMode && (
+        <span
+          aria-hidden="true"
+          className="absolute -left-[6px] top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-accent"
+        />
+      )}
+      {item.icon}
+      {typeof item.badge === "number" && (
+        <span
+          aria-hidden="true"
+          className={clsx(
+            "absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[9px] font-bold",
+            item.badgeTone === "amber"
+              ? "bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40"
+              : "bg-accent text-white",
+          )}
+        >
+          {item.badge}
+        </span>
+      )}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-[calc(100%+10px)] top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-md border border-border-strong bg-panel px-2.5 py-1 text-[11px] font-medium text-text opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+      >
+        {item.label}
+      </span>
+    </button>
+  );
+
   return (
-    <div>
-      <div className="flex items-center gap-2.5">
+    <aside
+      aria-label="Workspace mode"
+      className="relative z-50 flex h-full w-[52px] shrink-0 select-none flex-col items-center border-r border-border bg-bg-elev/90 py-2.5"
+    >
+      <div title={`ForgeHub — ${t.tagline}`} className="flex items-center justify-center">
         <img
           src="./logo.png"
           alt="ForgeHub"
-          className="h-9 w-9 rounded-xl object-cover ring-1 ring-border-strong shadow-[0_0_16px_rgb(124_92_255/0.15)]"
+          className="h-8 w-8 rounded-lg object-cover ring-1 ring-border-strong shadow-[0_0_16px_rgb(124_92_255/0.15)]"
         />
-        <div>
-          <div className="bg-gradient-to-r from-text to-accent-hover bg-clip-text text-[15px] font-bold tracking-tight text-transparent">
-            ForgeHub
-          </div>
-          <div className="text-[11px] tracking-wide text-faint">{t.tagline}</div>
-        </div>
       </div>
+
+      <div className="my-2.5 h-px w-7 bg-border" />
 
       <div
         role="tablist"
         aria-label="Workspace mode"
-        className="mt-3.5 grid grid-cols-4 gap-1 rounded-xl border border-border bg-panel/80 p-1"
+        aria-orientation="vertical"
+        onKeyDown={handleTabKeyDown}
+        className="flex flex-col items-center gap-1.5"
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "workflows"}
-          onClick={() => onChange("workflows")}
-          title={`${t.modeWorkflows} (Ctrl+1)`}
-          className={clsx(
-            "flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition-all duration-150",
-            mode === "workflows"
-              ? "bg-accent/18 text-text ring-1 ring-accent/50 shadow-[0_0_12px_rgb(124_92_255/0.18)]"
-              : "text-muted hover:bg-panel-hover hover:text-text",
-          )}
-        >
-          <Layers size={12} className={mode === "workflows" ? "shrink-0 text-accent-hover" : "shrink-0"} />
-          <span className="truncate">{t.modeWorkflows}</span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "outputs"}
-          onClick={() => onChange("outputs")}
-          title={`${t.modeOutputs} (Ctrl+2)`}
-          className={clsx(
-            "flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition-all duration-150",
-            mode === "outputs"
-              ? "bg-accent/18 text-text ring-1 ring-accent/50 shadow-[0_0_12px_rgb(124_92_255/0.18)]"
-              : "text-muted hover:bg-panel-hover hover:text-text",
-          )}
-        >
-          <Images size={12} className={mode === "outputs" ? "shrink-0 text-accent-hover" : "shrink-0"} />
-          <span className="truncate">{t.modeOutputs}</span>
-          {typeof favoritesCount === "number" && favoritesCount > 0 && mode !== "outputs" && (
-            <span className="rounded bg-amber-400/15 px-1 font-mono text-[9px] font-bold text-amber-300">
-              {favoritesCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "editor"}
-          onClick={() => onChange("editor")}
-          title={`${t.modeEditor} (Ctrl+3)`}
-          className={clsx(
-            "flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition-all duration-150",
-            mode === "editor"
-              ? "bg-accent/18 text-text ring-1 ring-accent/50 shadow-[0_0_12px_rgb(124_92_255/0.18)]"
-              : "text-muted hover:bg-panel-hover hover:text-text",
-          )}
-        >
-          <Scissors size={12} className={mode === "editor" ? "shrink-0 text-accent-hover" : "shrink-0"} />
-          <span className="truncate">{t.modeEditor}</span>
-          {typeof editorCount === "number" && editorCount > 0 && mode !== "editor" && (
-            <span className="rounded bg-accent/25 px-1 font-mono text-[9px] font-bold text-accent-hover">
-              {editorCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "studio"}
-          onClick={() => onChange("studio")}
-          title={`${t.modeStudio} (Ctrl+4)`}
-          className={clsx(
-            "flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition-all duration-150",
-            mode === "studio"
-              ? "bg-accent/18 text-text ring-1 ring-accent/50 shadow-[0_0_12px_rgb(124_92_255/0.18)]"
-              : "text-muted hover:bg-panel-hover hover:text-text",
-          )}
-        >
-          <Wrench size={12} className={mode === "studio" ? "shrink-0 text-accent-hover" : "shrink-0"} />
-          <span className="truncate">{t.modeStudio}</span>
-        </button>
+        {topItems.map(renderItem)}
       </div>
-    </div>
+
+      {bottomItems.length > 0 && (
+        <div className="mt-auto flex flex-col items-center gap-1.5 border-t border-border/70 pt-2">
+          {bottomItems.map(renderItem)}
+        </div>
+      )}
+    </aside>
   );
 }

@@ -69,6 +69,7 @@ interface Props {
   endpointId: string;
   onEndpointChanged: (endpointId: string, settings?: ForgeHubSettings) => void;
   onOpenRunpodSettings: () => void;
+  compact?: boolean;
 }
 
 export default function EndpointSwitcher({
@@ -76,6 +77,7 @@ export default function EndpointSwitcher({
   endpointId,
   onEndpointChanged,
   onOpenRunpodSettings,
+  compact = false,
 }: Props) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -398,10 +400,16 @@ export default function EndpointSwitcher({
         aria-haspopup="listbox"
         title={endpointId || t.endpointNotSet}
         className={clsx(
-          "group flex w-full items-center gap-2 rounded-lg border bg-panel px-3 py-2 text-left text-[11px] transition-colors",
-          open
-            ? "border-accent/60 bg-panel-hover"
-            : "border-border hover:border-accent/50 hover:bg-panel-hover",
+          compact
+            ? "group flex h-5 max-w-[320px] items-center gap-1.5 rounded px-2 py-0 text-left text-[11px] transition-colors"
+            : "group flex w-full items-center gap-2 rounded-lg border bg-panel px-3 py-2 text-left text-[11px] transition-colors",
+          compact
+            ? open
+              ? "bg-panel-hover text-text"
+              : "bg-transparent hover:bg-panel-hover"
+            : open
+              ? "border-accent/60 bg-panel-hover"
+              : "border-border hover:border-accent/50 hover:bg-panel-hover",
         )}
       >
         <span

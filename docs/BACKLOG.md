@@ -96,13 +96,6 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Acceptance Criteria:**
   - [ ] Extract `widgets_values[0]` from `Note` / `MarkdownNote` nodes during inspection, store them in `.meta.json` (e.g., `notes`), and display them in the job submission UI.
 
-### [P3] Vertical Right-Panel Mode Switcher Navigation
-- **Type:** Improvement
-- **Status:** Open
-- **Context:** Move the mode switcher options (`Workflow`, `Output`, `Video Editor`, `Workflow Studio`) to a vertical bar on the right panel.
-- **Acceptance Criteria:**
-  - [ ] Relocate `ModeSwitcher` to a vertical right-hand bar without breaking `studioModeGuardRef` or `Ctrl+1..3` shortcuts.
-
 ### [P3] RunPod Network Volume Provisioning & Self-Configuring Image Helper
 - **Type:** Feature
 - **Status:** Open
@@ -113,6 +106,8 @@ Self-contained pending items, technical debt, and next steps so any future promp
 ---
 
 ## Completed (Recent)
+
+- **Left Activity Bar (`Ctrl+1..9`), Unified 3-Pane Job History & Centered Execution Bar:** Reordered the 52px Left Activity Bar to `Ctrl+1..9` (`Workflows`, `Outputs`, `Job History`, `Prompt Assist`, `Video Editor` at top; `Wildcard Manager`, `Workflow Studio`, `Hide/Show Outputs`, `Settings` at bottom), added a full-window 3-pane `JobsHistoryView` (left list/filters with `↑`/`↓` navigation, center media/error preview + filmstrip, right generation parameters inspector) paired with a non-blocking compact `JobsHistoryDrawer` (`Maximize2`/`Minimize2` toggle), centered the Workflows header execution controls (`Reset Defaults`, batch stepper, `Execute`), and added `Ctrl+Alt+Enter` and `Ctrl+Alt++/-` shortcuts.
 
 - **Workflow Studio & Comfy Cloud (`cloud.comfy.org`) Integration:** Comfy Cloud v1/v2 client, `ui_to_api` with nested Subgraphs/`Reroute`/`COMFY_DYNAMICCOMBO_V3`/selective `Primitive*`, full 3-pane Studio UI, validation engine + auto-fix, `Seed (-1 = random)`, `Prompt Assist`, and authenticated output downloads.
 - **Schema v2 (`key` / `role` / `target` / `widget`) & RunPod `patch_mode: "media_only"`:** Semantic roles (`param_roles.py` / `paramRoles.ts`), read-only `target` in Studio, automatic v1→v2 migration, and `media_only` execution on `runpod-minimax-h3`.

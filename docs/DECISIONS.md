@@ -238,3 +238,15 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   3. Recognize `target: "ui"` as UI-only across `workflow_inspector.py`, `param_roles.py`, `paramRoles.ts`, and `_split_parameters`.
   4. Match upstream list entries via `WorkflowCatalog.official_stem_to_id()`, and refresh both the upstream list and active diff preview on modal reopen while supporting a `Keep open to import more` workflow.
 - **Consequences:** All upstream ComfyUI workflows (including `Krea2-Turbo-*` and `QwenImage21-Turbo-*`) transpile to 100% V2 Pure with 0 errors/warnings, graphless endpoints can be imported/replaced cleanly, and multi-workflow upstream syncs no longer show stale diffs.
+
+
+---
+
+## ADR-020: Persistent Left Activity Bar (`Ctrl+1..9`), Unified Left-Overlay Drawers & Safe `Ctrl+Alt+Enter` Execution
+
+- **Date:** 2026-12-15
+- **Status:** Accepted
+- **Context:** The original `[P3] Vertical Right-Panel Mode Switcher Navigation` backlog item proposed moving `ModeSwitcher` to a right-hand bar, while `ModeSwitcher` was duplicated inside all 4 mode sidebars, `JobsHistoryDrawer` and `OutputsGallery` opened on the right over the main form, `EndpointSwitcher` was repeated across 3 sidebars (and missing in Workflow Studio), and `Ctrl+Enter` risked accidental job submission while editing multi-line prompts.
+- **Decision:** Implement a persistent 52px VSCode-style **Left Activity Bar** (`ModeSwitcher.tsx`) at the root of `App.tsx` ordered `Ctrl+1..9` (`Workflows`, `Outputs`, `Job History`, `Prompt Assist`, `Video Editor` at top; `Wildcard Manager`, `Workflow Studio`, `Hide/Show Outputs`, `Settings` at bottom, keeping `Ctrl+,` as an alias for Settings). Unify `Outputs` and `Job History` (`JobsHistoryView.tsx`) between full-window 3-pane views and mutually-exclusive non-blocking left compact panels (`left-[52px]`, `OutputsGallery`, `JobsHistoryDrawer`, `ChatDrawer`). Move `EndpointSwitcher` into a global 28px bottom Status Bar, center the Workflows header execution controls, and require `Ctrl+Alt+Enter` (and `Ctrl+Alt++/-` for batch count) instead of `Ctrl+Enter`.
+- **Alternatives Considered:** Placing the mode rail on the right panel; keeping `Ctrl+Enter` for execution; keeping `JobsHistoryDrawer` as a full-screen modal backdrop.
+- **Consequences:** Maximizes vertical sidebar space, keeps the main workflow form unobstructed when inspecting Outputs/History/Prompt Assist, makes `EndpointSwitcher` available in all 5 modes, and prevents accidental job runs from textareas.

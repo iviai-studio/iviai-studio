@@ -17,7 +17,6 @@ import {
   FolderMinus,
   FolderOpen,
   FolderUp,
-  History,
   ImageDown,
   Images,
   LayoutGrid,
@@ -25,12 +24,12 @@ import {
   ListChecks,
   Loader2,
   Maximize2,
+  Minimize2,
   PanelRight,
   Pencil,
   PlayCircle,
   Scissors,
   Search,
-  Settings,
   Star,
   Tag,
   Trash2,
@@ -89,11 +88,7 @@ interface Props {
   cacheVersion?: number;
   mediaHidden?: boolean;
   onToggleMediaHidden?: () => void;
-  activeJobsCount?: number;
-  historyOpen?: boolean;
-  onToggleHistory?: () => void;
-  settingsOpen?: boolean;
-  onOpenSettings?: () => void;
+  onCollapseToCompact?: () => void;
   lightboxOpen?: boolean;
   canReference?: boolean;
   referenceKinds?: { image?: boolean; audio?: boolean; video?: boolean };
@@ -306,11 +301,7 @@ export default function OutputsLibraryView({
   cacheVersion = 0,
   mediaHidden = false,
   onToggleMediaHidden,
-  activeJobsCount = 0,
-  historyOpen = false,
-  onToggleHistory,
-  settingsOpen = false,
-  onOpenSettings,
+  onCollapseToCompact,
   lightboxOpen = false,
   canReference = false,
   referenceKinds,
@@ -1969,19 +1960,15 @@ export default function OutputsLibraryView({
         </span>
 
         <div className="ml-auto flex items-center gap-2">
-          {onToggleMediaHidden && (
+          {onCollapseToCompact && (
             <button
               type="button"
-              onClick={onToggleMediaHidden}
-              title={mediaHidden ? t.showOutputs : t.hideOutputs}
-              aria-pressed={mediaHidden}
-              className={`rounded-lg border p-2.5 transition-all duration-150 ${
-                mediaHidden
-                  ? "border-accent/60 bg-accent/10 text-accent shadow-[0_0_14px_rgb(124_92_255/0.18)]"
-                  : "border-border bg-panel text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
-              }`}
+              onClick={onCollapseToCompact}
+              title={t.collapseToCompact}
+              aria-label={t.collapseToCompact}
+              className="rounded-lg border border-border bg-panel p-2.5 text-muted transition-all duration-150 hover:border-border-strong hover:bg-panel-hover hover:text-text"
             >
-              {mediaHidden ? <EyeOff size={17} /> : <Eye size={17} />}
+              <Minimize2 size={17} />
             </button>
           )}
           <button
@@ -2010,41 +1997,6 @@ export default function OutputsLibraryView({
           >
             <PanelRight size={17} />
           </button>
-          {onToggleHistory && (
-            <button
-              type="button"
-              onClick={onToggleHistory}
-              title={t.jobsHistory}
-              aria-pressed={historyOpen}
-              className={`relative rounded-lg border p-2.5 transition-all duration-150 ${
-                historyOpen
-                  ? "border-accent/60 bg-accent/10 text-accent shadow-[0_0_14px_rgb(124_92_255/0.18)]"
-                  : "border-border bg-panel text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
-              }`}
-            >
-              <History size={17} />
-              {activeJobsCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[9px] font-bold text-white">
-                  {activeJobsCount}
-                </span>
-              )}
-            </button>
-          )}
-          {onOpenSettings && (
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              title={t.settings}
-              aria-pressed={settingsOpen}
-              className={`rounded-lg border p-2.5 transition-all duration-150 ${
-                settingsOpen
-                  ? "border-accent/60 bg-accent/10 text-accent shadow-[0_0_14px_rgb(124_92_255/0.18)]"
-                  : "border-border bg-panel text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
-              }`}
-            >
-              <Settings size={17} />
-            </button>
-          )}
         </div>
       </header>
 

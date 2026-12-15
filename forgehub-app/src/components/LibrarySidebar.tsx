@@ -26,7 +26,6 @@ import type { LibraryFacetsResponse, LibrarySort } from "../api";
 import { format, useT } from "../i18n";
 import { toLocalYmd } from "../utils/libraryDates";
 import { formatBytes } from "./ActiveJobsBar";
-import ModeSwitcher, { AppMode } from "./ModeSwitcher";
 
 export type LibraryDatePreset = "all" | "today" | "7d" | "30d" | "custom";
 
@@ -61,10 +60,6 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
 };
 
 interface Props {
-  mode: AppMode;
-  onModeChange: (mode: AppMode) => void;
-  endpointSwitcher: React.ReactNode;
-  editorCount?: number;
   facets: LibraryFacetsResponse | null;
   filters: LibraryFilters;
   onUpdateFilters: (patch: Partial<LibraryFilters>) => void;
@@ -79,10 +74,6 @@ interface Props {
 }
 
 export default function LibrarySidebar({
-  mode,
-  onModeChange,
-  endpointSwitcher,
-  editorCount,
   facets,
   filters,
   onUpdateFilters,
@@ -212,8 +203,10 @@ export default function LibrarySidebar({
 
   return (
     <aside className="flex w-[290px] shrink-0 flex-col border-r border-border bg-bg-elev/70">
-      <div className="border-b border-border px-4 py-4">
-        <ModeSwitcher mode={mode} onChange={onModeChange} favoritesCount={favCount} editorCount={editorCount} />
+      <div className="flex h-[52px] shrink-0 items-center border-b border-border px-4">
+        <h1 className="text-[13px] font-bold uppercase tracking-[0.08em] text-text">
+          {t.modeOutputs}
+        </h1>
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-3">
@@ -703,7 +696,6 @@ export default function LibrarySidebar({
           </div>
         )}
 
-        {endpointSwitcher}
       </div>
     </aside>
   );

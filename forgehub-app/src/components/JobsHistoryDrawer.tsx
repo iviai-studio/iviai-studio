@@ -3,11 +3,11 @@ import {
   CheckCircle2,
   ChevronRight,
   Download,
-  Eye,
   EyeOff,
   HardDrive,
   History,
   Loader2,
+  Maximize2,
   RefreshCw,
   RotateCcw,
   Search,
@@ -28,10 +28,10 @@ interface Props {
   onClose: () => void;
   workflows: Workflow[];
   mediaHidden?: boolean;
-  onToggleMediaHidden?: () => void;
   onImportJob: (job: JobRecord) => void;
   onPreviewOutput: (output: OutputFile, jobOutputs: OutputFile[], job: JobRecord) => void;
   onCancelJob: (jobId: string) => Promise<void>;
+  onExpandToFull?: () => void;
   refreshToken: number;
   lightboxOpen?: boolean;
   externalQuery?: { q: string; seq: number } | null;
@@ -59,10 +59,10 @@ export default function JobsHistoryDrawer({
   onClose,
   workflows,
   mediaHidden = false,
-  onToggleMediaHidden,
   onImportJob,
   onPreviewOutput,
   onCancelJob,
+  onExpandToFull,
   refreshToken,
   lightboxOpen = false,
   externalQuery = null,
@@ -203,13 +203,9 @@ export default function JobsHistoryDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-3xl flex-col border-l border-border bg-bg shadow-2xl"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-border bg-panel/80 px-5 py-3.5">
+    <div className="fixed top-0 bottom-7 left-[52px] z-40 flex w-[420px] max-w-[calc(100vw-52px)] flex-col border-r border-border bg-bg-elev/95 shadow-2xl backdrop-blur-md">
+      {/* Header */}
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border bg-panel/80 px-5">
           <div className="flex items-center gap-2.5">
             <History size={16} className="text-accent" />
             <h2 className="text-[14px] font-bold tracking-tight text-text">{t.jobsHistory}</h2>
@@ -218,18 +214,15 @@ export default function JobsHistoryDrawer({
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            {onToggleMediaHidden && (
+            {onExpandToFull && (
               <button
                 type="button"
-                onClick={onToggleMediaHidden}
-                title={mediaHidden ? t.showOutputs : t.hideOutputs}
-                className={`rounded-lg border p-1.5 transition-colors ${
-                  mediaHidden
-                    ? "border-accent/60 bg-accent/10 text-accent"
-                    : "border-border text-muted hover:text-text"
-                }`}
+                onClick={onExpandToFull}
+                title={t.expandHistory}
+                aria-label={t.expandHistory}
+                className="rounded-lg border border-border p-1.5 text-muted transition-colors hover:border-border-strong hover:text-accent"
               >
-                {mediaHidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                <Maximize2 size={14} />
               </button>
             )}
             <button
@@ -513,7 +506,6 @@ export default function JobsHistoryDrawer({
               );
             })
           )}
-        </div>
       </div>
     </div>
   );

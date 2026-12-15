@@ -1,4 +1,4 @@
-import { AlertTriangle, Braces, Check, ChevronDown, ChevronUp, Copy, Download, Eye, EyeOff, History, Images, Maximize2, MessageSquare, Music, Play, RotateCcw, Scissors, Settings, Wrench, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Download, EyeOff, History, Images, Maximize2, Music, Play, RotateCcw, Scissors, Wrench, X } from "lucide-react";
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BatchNotesMode,
@@ -22,8 +22,9 @@ import ChatDrawer from "./components/ChatDrawer";
 import EndpointSwitcher from "./components/EndpointSwitcher";
 import ExportMediaModal from "./components/ExportMediaModal";
 import JobsHistoryDrawer from "./components/JobsHistoryDrawer";
+import JobsHistoryView from "./components/JobsHistoryView";
 import LibrarySidebar, { DEFAULT_LIBRARY_FILTERS, LibraryFilters } from "./components/LibrarySidebar";
-import type { AppMode } from "./components/ModeSwitcher";
+import ModeSwitcher, { type AppMode } from "./components/ModeSwitcher";
 import OnboardingWizard from "./components/OnboardingWizard";
 import OutputsGallery, { GALLERY_PAGE_SIZES, GalleryPaginationMode } from "./components/OutputsGallery";
 import OutputLightbox from "./components/OutputLightbox";
@@ -556,9 +557,12 @@ export default function App() {
   const [appMode, setAppModeState] = useState<AppMode>("workflows");
   const appModeRef = useRef<AppMode>("workflows");
   appModeRef.current = appMode;
+  const lastNonOutputsModeRef = useRef<AppMode>("workflows");
+  if (appMode !== "outputs" && appMode !== "history") lastNonOutputsModeRef.current = appMode;
   const studioModeGuardRef = useRef<((next: AppMode) => boolean) | null>(null);
   const forceSetAppMode = useCallback((next: AppMode) => {
     if (next === "outputs") setGalleryOpen(false);
+    if (next === "history") setHistoryOpen(false);
     setAppModeState(next);
   }, []);
   const setAppMode = useCallback((next: AppMode) => {
@@ -572,6 +576,78 @@ export default function App() {
     }
     forceSetAppMode(next);
   }, [forceSetAppMode]);
+
+  const openHistoryDrawer = useCallback(() => {
+    setChatOpen(false);
+    setGalleryOpen(false);
+    setHistoryOpen(true);
+  }, []);
+
+  const toggleHistoryDrawer = useCallback(() => {
+    setHistoryOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setChatOpen(false);
+        setGalleryOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleChatDrawer = useCallback(() => {
+    setChatOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setHistoryOpen(false);
+        setGalleryOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const openCompactOutputs = useCallback(() => {
+    setHistoryOpen(false);
+    setChatOpen(false);
+    setGalleryOpen(true);
+  }, []);
+
+  const toggleCompactOutputs = useCallback(() => {
+    setGalleryOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setHistoryOpen(false);
+        setChatOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const collapseOutputsToCompact = useCallback(() => {
+    const target =
+      lastNonOutputsModeRef.current === "outputs" || lastNonOutputsModeRef.current === "history"
+        ? "workflows"
+        : lastNonOutputsModeRef.current;
+    forceSetAppMode(target);
+    setHistoryOpen(false);
+    setChatOpen(false);
+    setGalleryOpen(true);
+  }, [forceSetAppMode]);
+
+  const collapseHistoryToCompact = useCallback(() => {
+    const target =
+      lastNonOutputsModeRef.current === "outputs" || lastNonOutputsModeRef.current === "history"
+        ? "workflows"
+        : lastNonOutputsModeRef.current;
+    forceSetAppMode(target);
+    setChatOpen(false);
+    setGalleryOpen(false);
+    setHistoryOpen(true);
+  }, [forceSetAppMode]);
+
+  const expandHistoryToFull = useCallback(() => {
+    setHistoryOpen(false);
+    setAppMode("history");
+  }, [setAppMode]);
   const [libraryFilters, setLibraryFilters] = useState<LibraryFilters>(DEFAULT_LIBRARY_FILTERS);
   const [libraryFacets, setLibraryFacets] = useState<LibraryFacetsResponse | null>(null);
   const [editorSources, setEditorSources] = useState<OutputFile[]>([]);
@@ -1491,6 +1567,14 @@ export default function App() {
     editorActiveProjectName,
   ]);
 
+  const executeRef = useRef<() => void>(() => {});
+  const stepRepeatCountRef = useRef<(delta: number) => void>(() => {});
+  stepRepeatCountRef.current = stepRepeatCount;
+  const openWildcardsRef = useRef<() => void>(() => {});
+  const toggleOutputsHiddenRef = useRef<() => void>(() => {});
+  const hasWorkflowRef = useRef(false);
+  const blockingModalOpenRef = useRef(false);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
@@ -1502,16 +1586,56 @@ export default function App() {
           setAppMode("outputs");
         } else if (e.key === "3") {
           e.preventDefault();
-          setAppMode("editor");
+          setAppMode("history");
         } else if (e.key === "4") {
           e.preventDefault();
+          toggleChatDrawer();
+        } else if (e.key === "5") {
+          e.preventDefault();
+          setAppMode("editor");
+        } else if (e.key === "6") {
+          e.preventDefault();
+          openWildcardsRef.current();
+        } else if (e.key === "7") {
+          e.preventDefault();
           setAppMode("studio");
+        } else if (e.key === "8") {
+          e.preventDefault();
+          toggleOutputsHiddenRef.current();
+        } else if (e.key === "9" || e.key === ",") {
+          e.preventDefault();
+          setSettingsInitialSection(null);
+          setSettingsOpen((o) => !o);
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey) {
+        if (
+          e.key === "Enter" &&
+          appModeRef.current === "workflows" &&
+          hasWorkflowRef.current &&
+          !blockingModalOpenRef.current
+        ) {
+          e.preventDefault();
+          executeRef.current();
+        } else if (
+          appModeRef.current === "workflows" &&
+          !blockingModalOpenRef.current &&
+          (e.key === "+" || e.key === "=" || e.code === "Equal" || e.code === "NumpadAdd")
+        ) {
+          e.preventDefault();
+          stepRepeatCountRef.current(1);
+        } else if (
+          appModeRef.current === "workflows" &&
+          !blockingModalOpenRef.current &&
+          (e.key === "-" || e.code === "Minus" || e.code === "NumpadSubtract")
+        ) {
+          e.preventDefault();
+          stepRepeatCountRef.current(-1);
         }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setAppMode]);
+  }, [setAppMode, toggleChatDrawer]);
 
   const handleReindexLibrary = useCallback(async () => {
     if (reindexing) return;
@@ -2097,7 +2221,7 @@ export default function App() {
       onCancelJob={(id) => void cancelJob(id)}
       onCancelBatch={(id) => void cancelBatch(id)}
       onCancelAll={() => void cancelAllJobs()}
-      onOpenHistory={() => setHistoryOpen(true)}
+      onOpenHistory={openHistoryDrawer}
     />
   );
 
@@ -2116,31 +2240,50 @@ export default function App() {
     };
   }, [client, endpointId]);
 
-  const endpointSwitcherNode = (
-    <EndpointSwitcher
-      client={client}
-      endpointId={endpointId}
-      onEndpointChanged={(epId) => setEndpointId(epId)}
-      onOpenRunpodSettings={() => {
-        setSettingsInitialSection("runpod");
-        setSettingsOpen(true);
-      }}
-    />
-  );
+  const openWildcards = useCallback(() => {
+    const wp = firstWithRole(workflow?.parameters, "primary_prompt")?.wildcard_prefix || "";
+    setWildcardsInitialPrefix(wp);
+    setWildcardsInitialDraft("");
+    setWildcardsOpen(true);
+  }, [workflow]);
+
+  executeRef.current = execute;
+  openWildcardsRef.current = openWildcards;
+  toggleOutputsHiddenRef.current = toggleOutputsHidden;
+  hasWorkflowRef.current = Boolean(workflow);
+  blockingModalOpenRef.current = settingsOpen || wildcardsOpen || onboarding || Boolean(lightboxState);
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
-    <div className="flex h-full text-text">
+    <div className="flex h-full flex-col text-text">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <ModeSwitcher
+        mode={appMode}
+        onChange={setAppMode}
+        favoritesCount={libraryFacets?.favorites}
+        editorCount={editorSources.length}
+        outputsCompactOpen={galleryOpen}
+        onToggleOutputsCompact={toggleCompactOutputs}
+        wildcardsOpen={wildcardsOpen}
+        onOpenWildcards={openWildcards}
+        chatOpen={chatOpen}
+        onToggleChat={toggleChatDrawer}
+        outputsHidden={outputsHidden}
+        onToggleOutputsHidden={toggleOutputsHidden}
+        activeJobsCount={activeJobs.length}
+        historyOpen={historyOpen}
+        onToggleHistory={toggleHistoryDrawer}
+        settingsOpen={settingsOpen}
+        onOpenSettings={() => {
+          setSettingsInitialSection(null);
+          setSettingsOpen(true);
+        }}
+      />
       {appMode === "workflows" ? (
         <Sidebar
-          mode={appMode}
-          onModeChange={setAppMode}
-          favoritesCount={libraryFacets?.favorites}
-          editorCount={editorSources.length}
           workflows={workflows}
           selectedId={selectedId}
           onSelect={selectWorkflow}
-          endpointSwitcher={endpointSwitcherNode}
           favoriteIds={favoriteIds}
           onToggleFavorite={toggleFavorite}
           favoritesOnly={favoritesOnly}
@@ -2154,10 +2297,6 @@ export default function App() {
         />
       ) : appMode === "outputs" ? (
         <LibrarySidebar
-          mode={appMode}
-          onModeChange={setAppMode}
-          endpointSwitcher={endpointSwitcherNode}
-          editorCount={editorSources.length}
           facets={libraryFacets}
           filters={libraryFilters}
           onUpdateFilters={updateLibraryFilters}
@@ -2181,13 +2320,10 @@ export default function App() {
 
       {appMode === "studio" ? (
         <WorkflowStudioView
-          mode={appMode}
           onModeChange={forceSetAppMode}
           registerModeGuard={(fn) => {
             studioModeGuardRef.current = fn;
           }}
-          favoritesCount={libraryFacets?.favorites}
-          editorCount={editorSources.length}
           client={client}
           workflows={workflows}
           initialWorkflowId={studioInitialWorkflowId}
@@ -2202,9 +2338,7 @@ export default function App() {
         <VideoEditorView
           mode={appMode}
           onModeChange={setAppMode}
-          favoritesCount={libraryFacets?.favorites}
           client={client}
-          endpointSwitcher={endpointSwitcherNode}
           sources={editorSources}
           setSources={setEditorSources}
           activeKey={editorActiveKey}
@@ -2225,11 +2359,6 @@ export default function App() {
           missingFilesNotice={editorMissingFilesNotice}
           onDismissMissingFiles={() => setEditorMissingFilesNotice([])}
           onRequestRestoreProject={requestRestoreEditorProject}
-          activeJobsCount={activeJobs.length}
-          historyOpen={historyOpen}
-          onToggleHistory={() => setHistoryOpen((o) => !o)}
-          settingsOpen={settingsOpen}
-          onOpenSettings={() => { setSettingsInitialSection(null); setSettingsOpen(true); }}
           activeJobsBar={activeJobsBarNode}
           onOutputsChanged={() => {
             void refreshHeroOutputs();
@@ -2257,6 +2386,19 @@ export default function App() {
           onUseFileAsInput={(file) => useAsInput(file)}
           onNotify={(msg) => showUiToast(msg, false)}
         />
+      ) : appMode === "history" ? (
+        <JobsHistoryView
+          client={client}
+          workflows={workflows}
+          mediaHidden={outputsHidden}
+          onImportJob={(job) => void importJobToForm(job)}
+          onPreviewOutput={(output, list, job) => openLightbox(output, list, job)}
+          onCancelJob={cancelJob}
+          onCollapseToCompact={collapseHistoryToCompact}
+          refreshToken={historyRefreshToken}
+          externalQuery={historyExternalQuery}
+          activeJobsBar={activeJobsBarNode}
+        />
       ) : appMode === "outputs" ? (
         <OutputsLibraryView
           client={client}
@@ -2270,11 +2412,7 @@ export default function App() {
           cacheVersion={historyRefreshToken + dataDirVersion * 10000}
           mediaHidden={outputsHidden}
           onToggleMediaHidden={toggleOutputsHidden}
-          activeJobsCount={activeJobs.length}
-          historyOpen={historyOpen}
-          onToggleHistory={() => setHistoryOpen((o) => !o)}
-          settingsOpen={settingsOpen}
-          onOpenSettings={() => { setSettingsInitialSection(null); setSettingsOpen(true); }}
+          onCollapseToCompact={collapseOutputsToCompact}
           lightboxOpen={!!lightboxState}
           canReference={!!(imageParam || audioParam || videoParam)}
           referenceKinds={{ image: !!imageParam, audio: !!audioParam, video: !!videoParam }}
@@ -2342,7 +2480,7 @@ export default function App() {
       ) : (
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Header */}
-        <header className="flex items-center justify-between border-b border-border bg-panel/70 px-6 py-3.5 backdrop-blur-md">
+        <header className="grid h-[52px] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-border bg-panel/70 px-6 backdrop-blur-md">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
               <div className="truncate text-[15px] font-bold tracking-tight">
@@ -2380,51 +2518,7 @@ export default function App() {
                 </div>
               )}
           </div>
-          <div className="flex items-center gap-2">
-            {([
-              { id: "outputs-visibility", icon: outputsHidden ? <EyeOff size={17} /> : <Eye size={17} />, title: outputsHidden ? t.showOutputs : t.hideOutputs, active: outputsHidden, onClick: toggleOutputsHidden },
-              { id: "jobs-history", icon: <History size={17} />, title: t.jobsHistory, active: historyOpen, badge: activeJobs.length > 0 ? activeJobs.length : undefined, onClick: () => setHistoryOpen((o) => !o) },
-              { id: "gallery", icon: <Images size={17} />, title: t.outputsTitle, active: galleryOpen, onClick: () => setGalleryOpen((o) => !o) },
-              {
-                id: "wildcards",
-                icon: <Braces size={17} />,
-                title: t.wildcardsManager,
-                active: wildcardsOpen,
-                onClick: () => {
-                  const wp = firstWithRole(workflow?.parameters, "primary_prompt")?.wildcard_prefix || "";
-                  setWildcardsInitialPrefix(wp);
-                  setWildcardsInitialDraft("");
-                  setWildcardsOpen(true);
-                },
-              },
-              { id: "chat", icon: <MessageSquare size={17} />, title: t.promptAssist, active: chatOpen, onClick: () => setChatOpen((o) => !o) },
-              { id: "settings", icon: <Settings size={17} />, title: t.settings, active: settingsOpen, onClick: () => { setSettingsInitialSection(null); setSettingsOpen(true); } },
-            ]).map((b) => (
-              <button
-                key={b.id}
-                onClick={b.onClick}
-                title={b.title}
-                aria-label={b.title}
-                aria-pressed={b.active}
-                className={`relative rounded-lg border p-2.5 transition-all duration-150 ${
-                  b.active
-                    ? "border-accent/60 bg-accent/10 text-accent shadow-[0_0_14px_rgb(124_92_255/0.18)]"
-                    : "border-border bg-panel text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
-                }`}
-              >
-                {b.icon}
-                {"badge" in b && b.badge !== undefined && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[9px] font-bold text-white">
-                    {b.badge}
-                  </span>
-                )}
-              </button>
-            ))}
-            {workflow?.price_hint && (
-              <span className="rounded-lg border border-border bg-panel px-2.5 py-1.5 text-[11px] tabular-nums text-muted" title="Per-use price (RunPod Public Endpoint)">
-                {workflow.price_hint}
-              </span>
-            )}
+          <div className="flex items-center justify-center gap-2">
             <button
               type="button"
               onClick={resetCurrentWorkflow}
@@ -2436,7 +2530,7 @@ export default function App() {
               {t.resetDefaults}
             </button>
             <div
-              title={t.repeatCountTitle}
+              title={`${t.repeatCountTitle} (Ctrl+Alt++ / Ctrl+Alt+-)`}
               className="flex items-stretch overflow-hidden rounded-lg border border-border bg-panel text-[12px] text-muted focus-within:border-accent"
             >
               <button
@@ -2508,11 +2602,19 @@ export default function App() {
             <button
               onClick={execute}
               disabled={!workflow}
+              title={`${t.execute} (Ctrl+Alt+Enter)`}
               className="ml-1 flex items-center gap-2 rounded-lg bg-gradient-to-b from-accent-hover to-accent px-5 py-2 text-[13px] font-bold text-white shadow-[0_1px_0_rgb(255_255_255/0.18)_inset,0_4px_18px_rgb(124_92_255/0.35)] transition-all duration-150 hover:shadow-[0_1px_0_rgb(255_255_255/0.25)_inset,0_6px_26px_rgb(124_92_255/0.5)] hover:brightness-110 active:scale-[0.98] disabled:cursor-default disabled:opacity-50 disabled:shadow-none"
             >
               <Play size={14} />
               {t.execute}
             </button>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            {workflow?.price_hint && (
+              <span className="rounded-lg border border-border bg-panel px-2.5 py-1.5 text-[11px] tabular-nums text-muted" title="Per-use price (RunPod Public Endpoint)">
+                {workflow.price_hint}
+              </span>
+            )}
           </div>
         </header>
 
@@ -2586,7 +2688,7 @@ export default function App() {
                     {t.outputsTitle}
                   </div>
                   <button
-                    onClick={() => setGalleryOpen(true)}
+                    onClick={openCompactOutputs}
                     className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[10px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-text"
                   >
                     <Images size={11} />
@@ -2695,7 +2797,7 @@ export default function App() {
                         })}
                         {Math.max(outputsTotal, outputs.length) > 8 && (
                           <button
-                            onClick={() => setGalleryOpen(true)}
+                            onClick={openCompactOutputs}
                             title={t.library}
                             className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border text-[10px] font-semibold text-muted transition-colors hover:border-accent/60 hover:text-accent"
                           >
@@ -2729,7 +2831,7 @@ export default function App() {
                   jobTexts={jobTexts}
                   mediaHidden={outputsHidden}
                   onImportJob={(job) => void importJobToForm(job)}
-                  onOpenHistory={() => setHistoryOpen(true)}
+                  onOpenHistory={openHistoryDrawer}
                   dataDirVersion={dataDirVersion}
                   wildcardsVersion={wildcardsVersion}
                   chatEnabled={chatEnabled}
@@ -2766,10 +2868,10 @@ export default function App() {
         onClose={() => setHistoryOpen(false)}
         workflows={workflows}
         mediaHidden={outputsHidden}
-        onToggleMediaHidden={toggleOutputsHidden}
         onImportJob={(job) => void importJobToForm(job)}
         onPreviewOutput={(output, list, job) => openLightbox(output, list, job)}
         onCancelJob={cancelJob}
+        onExpandToFull={expandHistoryToFull}
         refreshToken={historyRefreshToken}
         lightboxOpen={!!lightboxState}
         externalQuery={historyExternalQuery}
@@ -2817,7 +2919,7 @@ export default function App() {
           setGalleryOpen(false);
           historyQuerySeqRef.current += 1;
           setHistoryExternalQuery({ q: jobId ?? "", seq: historyQuerySeqRef.current });
-          setHistoryOpen(true);
+          openHistoryDrawer();
         }}
         onOpenExport={(targetItems) =>
           setExportModalState({
@@ -3024,6 +3126,44 @@ export default function App() {
           </button>
         </div>
       )}
+      </div>
+      <footer className="relative z-50 flex h-7 shrink-0 select-none items-center justify-between border-t border-border bg-bg-elev/95 px-2.5 text-[11px] text-muted">
+        <div className="flex items-center gap-2">
+          <EndpointSwitcher
+            compact
+            client={client}
+            endpointId={endpointId}
+            onEndpointChanged={(epId) => setEndpointId(epId)}
+            onOpenRunpodSettings={() => {
+              setSettingsInitialSection("runpod");
+              setSettingsOpen(true);
+            }}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          {activeJobs.length > 0 && (
+            <button
+              type="button"
+              onClick={toggleHistoryDrawer}
+              className="flex h-5 items-center gap-1.5 rounded px-2 text-[11px] font-medium text-accent-hover transition-colors hover:bg-panel-hover"
+            >
+              <History size={11} />
+              <span>{activeJobs.length}</span>
+            </button>
+          )}
+          {outputsHidden && (
+            <button
+              type="button"
+              onClick={toggleOutputsHidden}
+              title={t.showOutputs}
+              className="flex h-5 items-center gap-1 rounded px-2 text-[11px] text-amber-300 transition-colors hover:bg-panel-hover"
+            >
+              <EyeOff size={11} />
+              <span>{t.hideOutputs}</span>
+            </button>
+          )}
+        </div>
+      </footer>
     </div>
     </LangContext.Provider>
   );

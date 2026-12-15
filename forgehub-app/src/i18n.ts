@@ -351,6 +351,13 @@ export interface Translations {
   modeWorkflows: string;
   modeOutputs: string;
   expandToLibrary: string;
+  collapseToCompact: string;
+  chatEmptyHint: string;
+  chatUseAsPrompt: string;
+  expandHistory: string;
+  selectJobHint: string;
+  copyPrompt: string;
+  copyError: string;
   librarySearchPlaceholder: string;
   libraryFavorites: string;
   libraryAllMedia: string;
@@ -1194,6 +1201,13 @@ export const translations: Record<Language, Translations> = {
     modeWorkflows: "Workflows",
     modeOutputs: "Outputs",
     expandToLibrary: "Expand to Library",
+    collapseToCompact: "Compact panel",
+    chatEmptyHint: "Ask for help writing your prompt — the reply can be pasted into the form's Prompt field.",
+    chatUseAsPrompt: "Use as prompt",
+    expandHistory: "Expand History",
+    selectJobHint: "Select a job from the list to inspect its preview and generation parameters.",
+    copyPrompt: "Copy prompt",
+    copyError: "Copy error",
     librarySearchPlaceholder: "Search prompts, metadata, parameters, workflows… (/)",
     libraryFavorites: "Favorites",
     libraryAllMedia: "All Media",
@@ -1340,8 +1354,8 @@ export const translations: Record<Language, Translations> = {
     libraryCleanupPreset: "Cleanup: non-fav 30d+",
     libraryExcludeFavoritesChip: "Non-favorites only",
 
-    modeEditor: "Editor",
-    modeStudio: "Studio",
+    modeEditor: "Video Editor",
+    modeStudio: "Workflow Studio",
     studioEditMeta: "Edit in Studio (.meta)",
     studioCloneToCustom: "Clone to Custom",
     studioTabCustom: "Custom",
@@ -2028,6 +2042,13 @@ export const translations: Record<Language, Translations> = {
     modeWorkflows: "Workflow",
     modeOutputs: "Output",
     expandToLibrary: "Espandi in Libreria",
+    collapseToCompact: "Pannello compatto",
+    chatEmptyHint: "Chiedi aiuto per scrivere il prompt — la risposta può essere inserita nel campo Prompt.",
+    chatUseAsPrompt: "Usa come prompt",
+    expandHistory: "Espandi Cronologia",
+    selectJobHint: "Seleziona un job dalla lista per vedere anteprima e parametri di generazione.",
+    copyPrompt: "Copia prompt",
+    copyError: "Copia errore",
     librarySearchPlaceholder: "Cerca prompt, metadati, parametri, workflow… (/)",
     libraryFavorites: "Preferiti",
     libraryAllMedia: "Tutti i media",
@@ -2174,8 +2195,8 @@ export const translations: Record<Language, Translations> = {
     libraryCleanupPreset: "Pulizia: non pref. +30g",
     libraryExcludeFavoritesChip: "Solo non preferiti",
 
-    modeEditor: "Editor",
-    modeStudio: "Studio",
+    modeEditor: "Editor video",
+    modeStudio: "Workflow Studio",
     studioEditMeta: "Modifica in Studio (.meta)",
     studioCloneToCustom: "Clona in Custom",
     studioTabCustom: "Custom",
@@ -2862,6 +2883,13 @@ export const translations: Record<Language, Translations> = {
     modeWorkflows: "Workflows",
     modeOutputs: "Salidas",
     expandToLibrary: "Expandir a Biblioteca",
+    collapseToCompact: "Panel compacto",
+    chatEmptyHint: "Pide ayuda para escribir tu prompt — la respuesta se puede insertar en el campo Prompt.",
+    chatUseAsPrompt: "Usar como prompt",
+    expandHistory: "Expandir Historial",
+    selectJobHint: "Selecciona un trabajo de la lista para ver la vista previa y los parámetros.",
+    copyPrompt: "Copiar prompt",
+    copyError: "Copiar error",
     librarySearchPlaceholder: "Buscar prompts, metadatos, parámetros, workflows… (/)",
     libraryFavorites: "Favoritos",
     libraryAllMedia: "Todos los medios",
@@ -3008,8 +3036,8 @@ export const translations: Record<Language, Translations> = {
     libraryCleanupPreset: "Limpieza: no fav. +30d",
     libraryExcludeFavoritesChip: "Solo no favoritos",
 
-    modeEditor: "Editor",
-    modeStudio: "Studio",
+    modeEditor: "Editor de video",
+    modeStudio: "Workflow Studio",
     studioEditMeta: "Editar en Studio (.meta)",
     studioCloneToCustom: "Clonar a Custom",
     studioTabCustom: "Custom",
@@ -3696,6 +3724,13 @@ export const translations: Record<Language, Translations> = {
     modeWorkflows: "Workflows",
     modeOutputs: "Saídas",
     expandToLibrary: "Expandir para Biblioteca",
+    collapseToCompact: "Modo reduzido",
+    chatEmptyHint: "Peça ajuda para escrever seu prompt — a resposta pode ser inserida no campo Prompt do formulário.",
+    chatUseAsPrompt: "Usar como prompt",
+    expandHistory: "Expandir Histórico",
+    selectJobHint: "Selecione um job na lista para visualizar o preview e os parâmetros de geração.",
+    copyPrompt: "Copiar prompt",
+    copyError: "Copiar erro",
     librarySearchPlaceholder: "Buscar prompts, metadados, parâmetros, workflows… (/)",
     libraryFavorites: "Favoritos",
     libraryAllMedia: "Todas as Mídias",
@@ -3842,8 +3877,8 @@ export const translations: Record<Language, Translations> = {
     libraryCleanupPreset: "Limpeza: não fav. +30d",
     libraryExcludeFavoritesChip: "Somente não favoritos",
 
-    modeEditor: "Editor",
-    modeStudio: "Studio",
+    modeEditor: "Editor de vídeo",
+    modeStudio: "Workflow Studio",
     studioEditMeta: "Editar no Studio (.meta)",
     studioCloneToCustom: "Clonar para Custom",
     studioTabCustom: "Custom",

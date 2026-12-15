@@ -1,0 +1,5 @@
+- Importar arquivos de midia para a pasta de output 
+- Nova ferramenta para criação e manutenção de pods, serverless pods, network storage no runpod visando cria-los, inicializar os repositórios de modelos, custom nodes, etc.
+	- Melhorar script de inicializao e update do runpd-forgehub para baixar e atualizar modelos (do network storage) e atualizar custom nodes na engine de geração
+- Reavaliar saídas multiplas de videos, audios, imagens e textos para fazer parte dos editor de workflow. Verificar como isso ocorre hoje e como pode evoluir.
+- Ferramenta de tradução entre as linguas suportadas para facilitar a construção de prompts usando a lingua nativa. Ex.: Caso a interface esteja configurada em portugues, por padrão, a ferramenta deve  traduzir do portugues para o ingles.

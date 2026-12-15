@@ -3,7 +3,6 @@ import { ChevronDown, ChevronRight, Clapperboard, Image as ImageIcon, Package, S
 import { useMemo, useState } from "react";
 import type { Workflow } from "../api";
 import { useT } from "../i18n";
-import ModeSwitcher, { AppMode } from "./ModeSwitcher";
 
 const OUTPUT_ICONS: Record<string, React.ReactNode> = {
   video: <Video size={13} />,
@@ -24,14 +23,9 @@ function isV1Workflow(w: Workflow): boolean {
 }
 
 interface Props {
-  mode: AppMode;
-  onModeChange: (mode: AppMode) => void;
-  favoritesCount?: number;
-  editorCount?: number;
   workflows: Workflow[];
   selectedId: string;
   onSelect: (id: string) => void;
-  endpointSwitcher: React.ReactNode;
   favoriteIds: Set<string>;
   onToggleFavorite: (id: string) => void;
   favoritesOnly: boolean;
@@ -45,14 +39,9 @@ interface Props {
 }
 
 export default function Sidebar({
-  mode,
-  onModeChange,
-  favoritesCount,
-  editorCount,
   workflows,
   selectedId,
   onSelect,
-  endpointSwitcher,
   favoriteIds,
   onToggleFavorite,
   favoritesOnly,
@@ -115,9 +104,16 @@ export default function Sidebar({
 
   return (
     <aside className="flex w-[290px] shrink-0 flex-col border-r border-border bg-bg-elev/70">
-      <div className="border-b border-border px-4 py-4">
-        <ModeSwitcher mode={mode} onChange={onModeChange} favoritesCount={favoritesCount} editorCount={editorCount} />
-        <div className="mt-3.5 flex items-center gap-1.5">
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border px-4">
+        <h1 className="text-[13px] font-bold uppercase tracking-[0.08em] text-text">
+          {t.modeWorkflows}
+        </h1>
+        <span className="rounded-md border border-border bg-panel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted">
+          {allCount}
+        </span>
+      </div>
+      <div className="border-b border-border px-4 py-3">
+        <div className="flex items-center gap-1.5">
           <div className="relative min-w-0 flex-1">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
             <input
@@ -278,9 +274,6 @@ export default function Sidebar({
         )}
       </div>
 
-      <div className="border-t border-border px-4 py-3">
-        {endpointSwitcher}
-      </div>
     </aside>
   );
 }

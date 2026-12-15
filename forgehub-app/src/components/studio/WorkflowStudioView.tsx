@@ -40,7 +40,7 @@ import type {
 } from "../../api";
 import { useT } from "../../i18n";
 import { PARAM_ROLES, SCHEMA_VERSION, effectiveRole, migrateParamsToV2, nodeAddress, nodeAddresses, runpodExecutionMode } from "../../paramRoles";
-import ModeSwitcher, { AppMode } from "../ModeSwitcher";
+import type { AppMode } from "../ModeSwitcher";
 import RecipeForm from "../RecipeForm";
 import { Badge, Button, Label, Select, TextArea, TextInput } from "../ui";
 import UpstreamV1ImportModal from "./UpstreamV1ImportModal";
@@ -48,10 +48,7 @@ import UpstreamV1ImportModal from "./UpstreamV1ImportModal";
 type SourceTab = "custom" | "clone" | "comfy" | "import";
 
 interface Props {
-  mode: AppMode;
   onModeChange: (mode: AppMode) => void;
-  favoritesCount?: number;
-  editorCount?: number;
   client: ForgeHubClient;
   workflows: Workflow[];
   initialWorkflowId?: string | null;
@@ -112,10 +109,7 @@ function paramTargetPair(p: WorkflowParam): { nodeId: string; widget: string } |
 }
 
 export default function WorkflowStudioView({
-  mode,
   onModeChange,
-  favoritesCount,
-  editorCount,
   client,
   workflows,
   initialWorkflowId,
@@ -1669,16 +1663,13 @@ export default function WorkflowStudioView({
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       {/* Left Studio Sidebar */}
       <aside className="flex w-[310px] shrink-0 flex-col border-r border-border bg-bg-elev/70">
-        <div className="border-b border-border px-4 py-4">
-          <ModeSwitcher
-            mode={mode}
-            onChange={(next) => {
-              if (next !== mode) guardUnsavedChanges(() => onModeChange(next));
-            }}
-            favoritesCount={favoritesCount}
-            editorCount={editorCount}
-          />
-          <div className="mt-3.5 grid grid-cols-4 gap-1 rounded-xl border border-border bg-panel p-1 text-[10.5px] font-semibold">
+        <div className="flex h-[52px] shrink-0 items-center border-b border-border px-4">
+          <h1 className="text-[13px] font-bold uppercase tracking-[0.08em] text-text">
+            {t.modeStudio}
+          </h1>
+        </div>
+        <div className="border-b border-border px-4 py-3">
+          <div className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-panel p-1 text-[10.5px] font-semibold">
             {(
               [
                 { id: "custom", label: t.studioTabCustom },

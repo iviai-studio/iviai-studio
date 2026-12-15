@@ -138,6 +138,15 @@ export default function OutputsGallery({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const reqIdRef = useRef(0);
 
+  useEffect(() => {
+    if (!open || contextMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, contextMenu, onClose]);
+
   function openCardContextMenu(o: OutputFile, e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
@@ -359,8 +368,8 @@ export default function OutputsGallery({
   }
 
   return (
-    <div className="flex w-[400px] shrink-0 flex-col border-l border-border bg-bg-elev/70 backdrop-blur-md">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+    <div className="fixed top-0 bottom-7 left-[52px] z-40 flex w-[400px] max-w-[calc(100vw-52px)] flex-col border-r border-border bg-bg-elev/95 shadow-2xl backdrop-blur-md">
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border px-4">
         <div className="flex items-center gap-2 text-[13px] font-semibold tracking-tight">
           <Images size={14} className="text-accent" /> {t.outputsTitle}
           <span
