@@ -56,6 +56,20 @@ def _apply_parameters(workflow: dict[str, Any], parameters: dict[str, Any]) -> d
             continue
         inputs = node.setdefault("inputs", {})
         inputs[widget] = value
+        if (
+            node.get("class_type") == "PixaromaSeed"
+            and widget == "seed"
+            and isinstance(value, int)
+            and not isinstance(value, bool)
+        ):
+            try:
+                state = json.loads(inputs.get("SeedState") or "{}")
+                if not isinstance(state, dict):
+                    state = {}
+            except Exception:
+                state = {}
+            state["runSeed"] = value
+            inputs["SeedState"] = json.dumps(state)
     return workflow
 
 

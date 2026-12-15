@@ -321,3 +321,20 @@ async def test_runpod_media_only_expands_ordered_targets():
     assert backend.job_input["media_targets"] == {
         "images": ["470:image", "475:image", "503:image"]
     }
+
+
+def test_random_seed_for_param_defaults_and_bounds():
+    from forgehub_backend.main import _random_seed_for_param
+
+    for _ in range(50):
+        s_default = _random_seed_for_param({"key": "seed", "role": "random_seed"})
+        assert 1 <= s_default <= 2**31 - 1
+
+        s_uint32 = _random_seed_for_param({"key": "seed", "min": 1, "max": 4294967295})
+        assert 1 <= s_uint32 <= 4294967295
+
+        s_narrow = _random_seed_for_param({"key": "seed", "min": 10, "max": 20})
+        assert 10 <= s_narrow <= 20
+
+        s_sentinel = _random_seed_for_param({"key": "seed", "min": -1})
+        assert 1 <= s_sentinel <= 2**31 - 1

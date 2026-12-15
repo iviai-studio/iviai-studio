@@ -52,3 +52,32 @@ def test_client_for_reflects_runtime_settings_overrides(monkeypatch):
     client = backend._client_for("")
     assert client.base_url == "https://abc123-8000.proxy.runpod.net"
     assert client.api_key == "key-2"
+
+
+def test_apply_parameters_syncs_pixaroma_seed_state():
+    import json
+
+    workflow = {
+        "548": {
+            "class_type": "PixaromaSeed",
+            "inputs": {
+                "SeedState": json.dumps({"runSeed": 7460733854779319, "mode": "random"}),
+                "seed": 7460733854779319,
+            },
+        },
+        "549": {
+            "class_type": "PixaromaSeed",
+            "inputs": {
+                "SeedState": "{invalid-json",
+                "seed": 1,
+            },
+        },
+    }
+    patched = _apply_parameters(workflow, {"548:seed": 123456789, "549:seed": 987654321})
+    assert patched["548"]["inputs"]["seed"] == 123456789
+    state_548 = json.loads(patched["548"]["inputs"]["SeedState"])
+    assert state_548 == {"runSeed": 123456789, "mode": "random"}
+
+    assert patched["549"]["inputs"]["seed"] == 987654321
+    state_549 = json.loads(patched["549"]["inputs"]["SeedState"])
+    assert state_549 == {"runSeed": 987654321}

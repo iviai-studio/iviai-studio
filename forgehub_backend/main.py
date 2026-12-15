@@ -1724,6 +1724,25 @@ def _is_seed_param(pkey: str | None, node_key: str | None) -> bool:
     return is_seed_name(pkey, node_key)
 
 
+def _random_seed_for_param(param: dict[str, Any]) -> int:
+    """Return a random seed respecting param min/max bounds (safe 32-bit default)."""
+    lo = 1
+    hi = 2**31 - 1
+    raw_max = param.get("max")
+    if isinstance(raw_max, (int, float)) and not isinstance(raw_max, bool):
+        parsed_max = int(float(raw_max))
+        if parsed_max >= 0:
+            hi = min(parsed_max, 2**53 - 1)
+    raw_min = param.get("min")
+    if isinstance(raw_min, (int, float)) and not isinstance(raw_min, bool):
+        parsed_min = int(float(raw_min))
+        if parsed_min > 0:
+            lo = parsed_min
+    if lo > hi:
+        lo = max(0, hi)
+    return lo + secrets.randbelow(hi - lo + 1)
+
+
 def _param_node_key(p: dict[str, Any], meta: WorkflowMeta) -> str | None:
     """Graph address (``<node_id>:<widget>``) of a param.
 
@@ -1964,7 +1983,7 @@ async def _submit_single_job(
         except (TypeError, ValueError):
             continue
         if seed_val < 0:
-            rand_seed = secrets.randbelow(2**53)
+            rand_seed = _random_seed_for_param(p)
             for addr in seed_addrs:
                 node_params[addr] = rand_seed
             if pkey:
