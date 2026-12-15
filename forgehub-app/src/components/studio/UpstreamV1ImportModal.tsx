@@ -9,14 +9,24 @@ import type {
 } from "../../api";
 import { Badge, Button, TextInput } from "../ui";
 
+interface LastImportSummary {
+  workflowName: string;
+  mode: "save_v1" | "save_v1_and_v2" | "save_v2_only";
+  v1Id?: string | null;
+  v2Id?: string | null;
+  v2Name?: string | null;
+  isGraphless: boolean;
+}
+
 interface Props {
   open: boolean;
   client: ForgeHubClient;
   onClose: () => void;
-  onApplied: (res: ImportV1ApplyResponse) => void;
+  onApplied: (res: ImportV1ApplyResponse, options?: { keepOpen?: boolean }) => void;
+  onOpenWorkflow?: (workflowId: string) => void;
 }
 
-export default function UpstreamV1ImportModal({ open, client, onClose, onApplied }: Props) {
+export default function UpstreamV1ImportModal({ open, client, onClose, onApplied, onOpenWorkflow }: Props) {
   const [tab, setTab] = useState<"upstream" | "upload">("upstream");
   const [repo, setRepo] = useState("huchukato/ForgeHub");
   const [branch, setBranch] = useState("main");
@@ -32,6 +42,9 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
   const [v2TargetId, setV2TargetId] = useState<string>("");
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState("");
+  const [selectedUpstreamPath, setSelectedUpstreamPath] = useState<string | null>(null);
+  const [stayOpen, setStayOpen] = useState(false);
+  const [lastImport, setLastImport] = useState<LastImportSummary | null>(null);
 
   const [localFilename, setLocalFilename] = useState("");
   const [localWf, setLocalWf] = useState<Record<string, unknown> | null>(null);
@@ -50,9 +63,51 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
     }
   };
 
+  const refreshCurrentPreview = async () => {
+    if (tab === "upstream" && selectedUpstreamPath) {
+      setPreviewLoading(true);
+      setPreviewError("");
+      try {
+        const res = await client.previewImportV1({
+          source: "upstream",
+          repo: repo.trim(),
+          branch: branch.trim(),
+          path: selectedUpstreamPath,
+        });
+        setPreview(res);
+        setV2TargetId(res.v2_derivatives[0]?.id || "");
+      } catch (err) {
+        setPreviewError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setPreviewLoading(false);
+      }
+    } else if (tab === "upload" && localWf) {
+      setPreviewLoading(true);
+      setPreviewError("");
+      try {
+        const res = await client.previewImportV1({
+          source: "upload",
+          filename: localFilename || "imported-v1.json",
+          workflow: localWf,
+          meta: localMeta,
+        });
+        setPreview(res);
+        setV2TargetId(res.v2_derivatives[0]?.id || "");
+      } catch (err) {
+        setPreviewError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setPreviewLoading(false);
+      }
+    }
+  };
+
   useEffect(() => {
-    if (open && tab === "upstream" && upstreamList.length === 0 && !listLoading) {
+    if (!open) return;
+    if (tab === "upstream") {
       void loadUpstream();
+    }
+    if (preview) {
+      void refreshCurrentPreview();
     }
   }, [open, tab]);
 
@@ -63,6 +118,7 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
   }, [upstreamList, query]);
 
   const handleSelectUpstream = async (item: UpstreamWorkflowItem) => {
+    setSelectedUpstreamPath(item.path);
     setPreviewLoading(true);
     setPreviewError("");
     setApplyError("");
@@ -140,8 +196,24 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
         mode,
         v2_target_id: v2TargetId || undefined,
       });
-      onApplied(res);
-      onClose();
+      onApplied(res, { keepOpen: stayOpen });
+      setLastImport({
+        workflowName: preview.filename_stem || preview.workflow_id,
+        mode,
+        v1Id: res.v1_meta?.id,
+        v2Id: res.v2_meta?.id,
+        v2Name: res.v2_meta?.name,
+        isGraphless: isGraphlessEndpoint,
+      });
+      if (stayOpen) {
+        await Promise.all([
+          tab === "upstream" ? loadUpstream() : Promise.resolve(),
+          refreshCurrentPreview(),
+        ]);
+      } else {
+        setUpstreamList([]);
+        onClose();
+      }
     } catch (err) {
       setApplyError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -153,6 +225,8 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
 
   const gd = preview?.diff.graph_diff;
   const md = preview?.diff.meta_diff;
+  const isPublicEndpoint = Boolean(preview?.transpile_preview.public_endpoint || preview?.meta?.public_endpoint);
+  const isGraphlessEndpoint = isPublicEndpoint || Boolean(preview?.transpile_preview.graphless);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
@@ -224,7 +298,7 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
                       onClick={() => void handleSelectUpstream(item)}
                       className={clsx(
                         "flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[12px] transition-colors",
-                        preview?.workflow_id === item.id
+                        selectedUpstreamPath === item.path
                           ? "border-accent/60 bg-accent/12 text-text"
                           : "border-border bg-panel/60 text-muted hover:border-border-strong hover:text-text",
                       )}
@@ -265,6 +339,50 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
 
           {/* Right: Diff & Apply */}
           <div className="col-span-7 flex min-h-0 flex-col p-4">
+            {lastImport && (
+              <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/35 bg-emerald-400/10 px-3 py-2 text-[12px] text-emerald-200">
+                <div className="flex min-w-0 items-center gap-2">
+                  <CheckCircle2 size={14} className="shrink-0 text-emerald-300" />
+                  <div className="min-w-0 truncate">
+                    <span className="font-semibold">{lastImport.workflowName}</span>
+                    <span className="text-emerald-100/80">
+                      {" — "}
+                      {[
+                        lastImport.v1Id
+                          ? `${lastImport.isGraphless ? "Endpoint" : "V1"}: ${lastImport.v1Id}`
+                          : null,
+                        lastImport.v2Id
+                          ? `V2: ${lastImport.v2Name || lastImport.v2Id} (${lastImport.v2Id})`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "Imported"}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {lastImport.v2Id && onOpenWorkflow && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        onOpenWorkflow(lastImport.v2Id!);
+                        onClose();
+                      }}
+                    >
+                      Open in Studio
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLastImport(null)}
+                    className="rounded p-1 text-emerald-200/70 hover:bg-emerald-400/15 hover:text-emerald-100"
+                    aria-label="Dismiss import summary"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              </div>
+            )}
             {previewLoading ? (
               <div className="flex flex-1 items-center justify-center text-[13px] text-muted">
                 Computing diff & V2 transpilation preview…
@@ -283,11 +401,25 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
                   <div>
                     <div className="text-[13px] font-bold">{preview.filename_stem}</div>
                     <div className="text-[11px] text-muted">
-                      {preview.local_exists ? "Comparing against local V1 workflow" : "New V1 workflow (not in local catalog)"}
+                      {isPublicEndpoint
+                        ? preview.local_exists
+                          ? "Comparing against local Public Endpoint"
+                          : "New RunPod Public Endpoint (not in local catalog)"
+                        : isGraphlessEndpoint
+                          ? preview.local_exists
+                            ? "Comparing against local Serverless Endpoint"
+                            : "New Serverless Endpoint (not in local catalog)"
+                          : preview.local_exists
+                            ? "Comparing against local V1 workflow"
+                            : "New V1 workflow (not in local catalog)"}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {preview.transpile_preview.ready_for_v2_worker ? (
+                    {isGraphlessEndpoint ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/35 bg-sky-400/10 px-2 py-0.5 text-[11px] text-sky-300">
+                        {isPublicEndpoint ? "Public Endpoint" : "Serverless Endpoint"}
+                      </span>
+                    ) : preview.transpile_preview.ready_for_v2_worker ? (
                       <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/35 bg-emerald-400/10 px-2 py-0.5 text-[11px] text-emerald-300">
                         <CheckCircle2 size={12} /> V2 Ready
                       </span>
@@ -299,7 +431,7 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
                   </div>
                 </div>
 
-                {preview.v2_derivatives.length > 0 && (
+                {!isGraphlessEndpoint && preview.v2_derivatives.length > 0 && (
                   <div className="rounded-xl border border-amber-400/35 bg-amber-400/10 p-3 text-[12px]">
                     <div className="font-semibold text-amber-200">
                       Existing V2 derivative(s) found for `{preview.workflow_id}`
@@ -323,7 +455,7 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
                 )}
 
                 <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-[12px]">
-                  {gd && (
+                  {!isGraphlessEndpoint && gd && (
                     <div className="rounded-xl border border-border bg-panel/60 p-3">
                       <div className="mb-2 flex items-center justify-between font-semibold">
                         <span>Graph Changes</span>
@@ -398,16 +530,41 @@ export default function UpstreamV1ImportModal({ open, client, onClose, onApplied
 
                 {applyError && <div className="text-[11px] text-rose-400">{applyError}</div>}
 
-                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                  <Button variant="ghost" disabled={applying} onClick={() => void handleApply("save_v1")}>
-                    Import as V1
-                  </Button>
-                  <Button variant="ghost" disabled={applying} onClick={() => void handleApply("save_v2_only")}>
-                    Transpile to V2 Only
-                  </Button>
-                  <Button variant="primary" disabled={applying} onClick={() => void handleApply("save_v1_and_v2")}>
-                    Import V1 + Transpile V2
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                  <label className="flex cursor-pointer select-none items-center gap-2 text-[11px] text-muted hover:text-text">
+                    <input
+                      type="checkbox"
+                      checked={stayOpen}
+                      onChange={(e) => setStayOpen(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-border bg-panel accent-accent"
+                    />
+                    <span>Keep open to import more</span>
+                  </label>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                  {isGraphlessEndpoint ? (
+                    <Button variant="primary" disabled={applying} onClick={() => void handleApply("save_v1")}>
+                      {isPublicEndpoint
+                        ? preview.local_exists
+                          ? "Replace Public Endpoint"
+                          : "Import Public Endpoint"
+                        : preview.local_exists
+                          ? "Replace Endpoint"
+                          : "Import Endpoint"}
+                    </Button>
+                  ) : (
+                    <>
+                      <Button variant="ghost" disabled={applying} onClick={() => void handleApply("save_v1")}>
+                        Import as V1
+                      </Button>
+                      <Button variant="ghost" disabled={applying} onClick={() => void handleApply("save_v2_only")}>
+                        Transpile to V2 Only
+                      </Button>
+                      <Button variant="primary" disabled={applying} onClick={() => void handleApply("save_v1_and_v2")}>
+                        Import V1 + Transpile V2
+                      </Button>
+                    </>
+                  )}
+                  </div>
                 </div>
               </div>
             )}

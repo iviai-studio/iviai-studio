@@ -3,14 +3,7 @@
   "name": "LTX 2.5 Director",
   "category": "LTX 2.5",
   "description": "Multi-scene long video: stills as keyframes + one prompt per segment, assembled and enhanced by QwenVL in one pass (LTX 2.5 22B distilled, native audio)",
-  "handler": "ltx",
-  "remote_file": "LTX25-Director.json",
-  "endpoint_id": "",
-  "endpoint_name": "LTX 2.5",
-  "outputs": [
-    "video",
-    "audio"
-  ],
+  "tags": [],
   "parameters": [
     {
       "key": "prompt",
@@ -45,6 +38,13 @@
       "type": "int",
       "target": "job",
       "default": 10
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "int",
+      "target": "job",
+      "default": -1
     },
     {
       "key": "enhance",
@@ -93,5 +93,25 @@
         "25"
       ]
     }
-  ]
+  ],
+  "outputs": [
+    "video",
+    "audio"
+  ],
+  "format": "api",
+  "handler": "ltx",
+  "remote_file": "LTX25-Director.json",
+  "endpoint_id": "",
+  "endpoint_name": "LTX 2.5",
+  "requires_endpoint": false,
+  "public_endpoint": false,
+  "price_hint": "",
+  "bypass_groups": {},
+  "bypass_group_overrides": {},
+  "provider": "runpod",
+  "comfy_cloud_url": "",
+  "remote_source_path": "",
+  "base_workflow_id": "",
+  "is_custom": false,
+  "schema_version": 1
 }

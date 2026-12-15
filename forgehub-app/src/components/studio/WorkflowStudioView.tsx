@@ -3453,8 +3453,9 @@ export default function WorkflowStudioView({
         open={upstreamV1ModalOpen}
         client={client}
         onClose={() => setUpstreamV1ModalOpen(false)}
-        onApplied={(res) => {
+        onApplied={(res, opts) => {
           onWorkflowsChanged();
+          if (opts?.keepOpen) return;
           if (res.v2_meta?.id) {
             setSourceTab("custom");
             void loadExistingInStudio(res.v2_meta.id);
@@ -3462,6 +3463,10 @@ export default function WorkflowStudioView({
             setSourceTab("clone");
             setStatusMsg(`Imported V1 workflow ${res.v1_meta.id}`);
           }
+        }}
+        onOpenWorkflow={(id) => {
+          setSourceTab("custom");
+          void loadExistingInStudio(id);
         }}
       />
     </div>

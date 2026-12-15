@@ -1,0 +1,202 @@
+{
+  "id": "krea2-t2i",
+  "name": "Krea 2 Turbo T2I",
+  "category": "Krea 2",
+  "description": "Text to image (Krea 2 Turbo, uncensored 4B VL encoder, serverless)",
+  "tags": [],
+  "parameters": [
+    {
+      "key": "prompt",
+      "label": "Prompt (danbooru tags ok — enhancer rewrites to natural language)",
+      "type": "text",
+      "target": "job",
+      "wildcard_prefix": "pmp/"
+    },
+    {
+      "key": "enhance",
+      "label": "Enhancer QwenVL",
+      "type": "bool",
+      "target": "job",
+      "default": true
+    },
+    {
+      "key": "vl_preset",
+      "label": "Enhancer preset",
+      "type": "select",
+      "target": "job",
+      "default": "KREA › Txt2img",
+      "options": [
+        "KREA › Txt2img",
+        "QWEN › Txt2img",
+        "Enhance",
+        "Detailed Visual",
+        "Creative Rewrite",
+        "Artistic Style"
+      ],
+      "parent": "enhance"
+    },
+    {
+      "key": "217:style_tag",
+      "label": "Style tag",
+      "type": "select",
+      "target": "node",
+      "default": "None",
+      "options": [
+        "None",
+        "[ANIME]",
+        "[PHOTOREALISTIC]",
+        "[SEMIREALANIME]",
+        "[3DCG]",
+        "[CARTOON]",
+        "[CLAYMATION]",
+        "[WATERCOLOR]",
+        "[VINTAGE]",
+        "[NOIR]",
+        "[CYBERPUNK]",
+        "[FANTASY]",
+        "[SOFTFOCUS]",
+        "[HENTAI]"
+      ],
+      "parent": "enhance"
+    },
+    {
+      "key": "image_size",
+      "label": "Image size (generation)",
+      "type": "select",
+      "target": "job",
+      "default": "1024x1024 (1:1)",
+      "options": [
+        "1024x1024 (1:1)",
+        "1152x1152 (1:1)",
+        "1280x720 (16:9)",
+        "1344x768 (16:9)",
+        "1536x864 (16:9)",
+        "1152x864 (4:3)",
+        "864x1152 (3:4)",
+        "720x1280 (9:16)",
+        "768x1344 (9:16)",
+        "864x1536 (9:16)",
+        "768x1152 (2:3)",
+        "832x1248 (2:3)",
+        "1152x768 (3:2)",
+        "1248x832 (3:2)",
+        "1536x640 (21:9)"
+      ]
+    },
+    {
+      "key": "205:scale_by",
+      "label": "Scale by",
+      "type": "select",
+      "target": "node",
+      "default": "1.5",
+      "options": [
+        "1",
+        "1.25",
+        "1.5",
+        "2"
+      ],
+      "cast": "float"
+    },
+    {
+      "key": "163:steps",
+      "label": "Steps",
+      "type": "int",
+      "target": "node",
+      "default": 8,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "key": "163:sampler_name",
+      "label": "Sampler",
+      "type": "select",
+      "target": "node",
+      "default": "euler",
+      "options": [
+        "euler",
+        "euler_ancestral",
+        "lcm",
+        "res_multistep",
+        "res_multistep_ancestral",
+        "dpmpp_2m",
+        "dpmpp_2m_sde",
+        "dpmpp_sde",
+        "uni_pc",
+        "uni_pc_bh2"
+      ]
+    },
+    {
+      "key": "163:scheduler",
+      "label": "Scheduler",
+      "type": "select",
+      "target": "node",
+      "default": "simple",
+      "options": [
+        "simple",
+        "normal",
+        "karras",
+        "exponential",
+        "sgm_uniform",
+        "beta",
+        "ddim_uniform"
+      ]
+    },
+    {
+      "key": "201:steps",
+      "label": "Refine steps",
+      "type": "int",
+      "target": "node",
+      "default": 4,
+      "min": 0,
+      "max": 30
+    },
+    {
+      "key": "201:denoise",
+      "label": "Refine strength",
+      "type": "float",
+      "target": "node",
+      "default": 0.4,
+      "min": 0,
+      "max": 1,
+      "step": 0.05
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "int",
+      "target": "job",
+      "default": -1
+    },
+    {
+      "key": "199:SaveImageState.format",
+      "label": "Output format",
+      "type": "select",
+      "target": "node",
+      "default": "jpg",
+      "options": [
+        "jpg",
+        "png"
+      ],
+      "segmented": true
+    }
+  ],
+  "outputs": [
+    "image"
+  ],
+  "format": "api",
+  "handler": "qwen21",
+  "remote_file": "Krea2-Turbo-T2I.json",
+  "endpoint_id": "",
+  "endpoint_name": "Qwen Image 2.1",
+  "requires_endpoint": false,
+  "public_endpoint": false,
+  "price_hint": "",
+  "bypass_groups": {},
+  "bypass_group_overrides": {},
+  "provider": "runpod",
+  "comfy_cloud_url": "",
+  "remote_source_path": "",
+  "base_workflow_id": "",
+  "is_custom": false,
+  "schema_version": 1
+}

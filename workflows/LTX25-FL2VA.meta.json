@@ -3,14 +3,7 @@
   "name": "LTX 2.5 FL2VA",
   "category": "LTX 2.5",
   "description": "First/last frame → video with audio (LTX 2.5 22B distilled, serverless INT8) — the same still in both slots closes an A→A loop",
-  "handler": "ltx",
-  "remote_file": "LTX25-FL2VA.json",
-  "endpoint_id": "",
-  "endpoint_name": "LTX 2.5",
-  "outputs": [
-    "video",
-    "audio"
-  ],
+  "tags": [],
   "parameters": [
     {
       "key": "prompt",
@@ -59,6 +52,13 @@
         "10",
         "20"
       ]
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "int",
+      "target": "job",
+      "default": -1
     },
     {
       "key": "image_size",
@@ -171,5 +171,25 @@
       "target": "node",
       "default": 19
     }
-  ]
+  ],
+  "outputs": [
+    "video",
+    "audio"
+  ],
+  "format": "api",
+  "handler": "ltx",
+  "remote_file": "LTX25-FL2VA.json",
+  "endpoint_id": "",
+  "endpoint_name": "LTX 2.5",
+  "requires_endpoint": false,
+  "public_endpoint": false,
+  "price_hint": "",
+  "bypass_groups": {},
+  "bypass_group_overrides": {},
+  "provider": "runpod",
+  "comfy_cloud_url": "",
+  "remote_source_path": "",
+  "base_workflow_id": "",
+  "is_custom": false,
+  "schema_version": 1
 }

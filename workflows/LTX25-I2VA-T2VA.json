@@ -123,6 +123,70 @@
       "ver": "d61f7a2379a0466469749e62f0b8064cf310b1be"
     }
   },
+  "500": {
+    "class_type": "StringConcatenate",
+    "_meta": {
+      "title": "Prompt concat"
+    },
+    "inputs": {
+      "string_a": "",
+      "string_b": [
+        "398:423",
+        0
+      ],
+      "delimiter": "\n\n"
+    }
+  },
+  "501": {
+    "class_type": "StringConcatenate",
+    "_meta": {
+      "title": "Expanded prompt"
+    },
+    "inputs": {
+      "string_a": "",
+      "string_b": "",
+      "delimiter": ""
+    }
+  },
+  "600": {
+    "class_type": "PixaromaShowText",
+    "_meta": {
+      "title": "Prompt (expanded + QwenVL)"
+    },
+    "inputs": {
+      "source": [
+        "500",
+        0
+      ],
+      "text": ""
+    }
+  },
+  "601": {
+    "class_type": "PixaromaShowText",
+    "_meta": {
+      "title": "Wildcard expanded"
+    },
+    "inputs": {
+      "source": [
+        "501",
+        0
+      ],
+      "text": ""
+    }
+  },
+  "602": {
+    "class_type": "PixaromaShowText",
+    "_meta": {
+      "title": "Final prompt (QwenVL)"
+    },
+    "inputs": {
+      "source": [
+        "398:423",
+        0
+      ],
+      "text": ""
+    }
+  },
   "398:364": {
     "inputs": {
       "text": [
@@ -934,70 +998,6 @@
       "cnr_id": "Auto-TensorRT-Upscaler",
       "aux_id": "huchukato/ComfyUI-Upscaler-TensorRT-Auto",
       "ver": "cc7141930a69268d37dc16067ed8e3bd8f46e687"
-    }
-  },
-  "500": {
-    "class_type": "StringConcatenate",
-    "_meta": {
-      "title": "Prompt concat"
-    },
-    "inputs": {
-      "string_a": "",
-      "string_b": [
-        "398:423",
-        0
-      ],
-      "delimiter": "\n\n"
-    }
-  },
-  "600": {
-    "class_type": "PixaromaShowText",
-    "_meta": {
-      "title": "Prompt (expanded + QwenVL)"
-    },
-    "inputs": {
-      "source": [
-        "500",
-        0
-      ],
-      "text": ""
-    }
-  },
-  "501": {
-    "class_type": "StringConcatenate",
-    "_meta": {
-      "title": "Expanded prompt"
-    },
-    "inputs": {
-      "string_a": "",
-      "string_b": "",
-      "delimiter": ""
-    }
-  },
-  "601": {
-    "class_type": "PixaromaShowText",
-    "_meta": {
-      "title": "Wildcard expanded"
-    },
-    "inputs": {
-      "source": [
-        "501",
-        0
-      ],
-      "text": ""
-    }
-  },
-  "602": {
-    "class_type": "PixaromaShowText",
-    "_meta": {
-      "title": "Final prompt (QwenVL)"
-    },
-    "inputs": {
-      "source": [
-        "398:423",
-        0
-      ],
-      "text": ""
     }
   }
 }

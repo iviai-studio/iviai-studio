@@ -119,6 +119,15 @@
       "title": "Last Frame"
     }
   },
+  "999": {
+    "class_type": "PixaromaShowText",
+    "inputs": {
+      "source": [
+        "105:255",
+        0
+      ]
+    }
+  },
   "105:11": {
     "inputs": {
       "vae_name": "minimax_h3_video_vae_fp16.safetensors"
@@ -247,7 +256,7 @@
   },
   "105:202": {
     "inputs": {
-      "sampler_name": "res_multistep"
+      "sampler_name": "euler"
     },
     "class_type": "KSamplerSelect",
     "_meta": {
@@ -256,8 +265,8 @@
   },
   "105:9": {
     "inputs": {
-      "scheduler": "simple",
-      "steps": 20,
+      "scheduler": "beta",
+      "steps": 8,
       "denoise": 1,
       "model": [
         "105:203",
@@ -486,15 +495,6 @@
     "class_type": "AutoRifeTensorrt",
     "_meta": {
       "title": "Auto RIFE TensorRT"
-    }
-  },
-  "999": {
-    "class_type": "PixaromaShowText",
-    "inputs": {
-      "source": [
-        "105:255",
-        0
-      ]
     }
   }
 }

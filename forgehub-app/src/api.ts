@@ -73,6 +73,8 @@ export interface DirectorConfig {
 export interface MigrationReport {
   requires_phase_b?: boolean;
   ready_for_v2_worker?: boolean;
+  public_endpoint?: boolean;
+  graphless?: boolean;
   reason?: string;
   migrated?: string[];
   unmapped?: string[];

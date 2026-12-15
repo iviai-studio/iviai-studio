@@ -280,7 +280,7 @@ def runpod_media_only_plan(meta: Any) -> tuple[bool, dict[str, list[str]]]:
         target = str(p.get("target") or "job")
         raw_targets = p.get("targets")
         has_node_targets = isinstance(raw_targets, list) and bool(raw_targets) and all(_is_node_dest(t) for t in raw_targets)
-        if target.startswith(("node:", BYPASS_TARGET_PREFIX)) or has_node_targets or role in _GRAPH_RESOLVED_ROLES:
+        if target == "ui" or target.startswith(("node:", BYPASS_TARGET_PREFIX)) or has_node_targets or role in _GRAPH_RESOLVED_ROLES:
             continue
         if role == ROLE_RESOLUTION_SPLIT and p.get("splits") and all(_is_node_dest(d) for d in p["splits"]):
             continue

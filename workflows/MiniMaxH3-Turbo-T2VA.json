@@ -84,6 +84,24 @@
       "title": "Monitor Pixaroma"
     }
   },
+  "998": {
+    "class_type": "PixaromaShowText",
+    "inputs": {
+      "source": [
+        "224",
+        0
+      ]
+    }
+  },
+  "999": {
+    "class_type": "PixaromaShowText",
+    "inputs": {
+      "source": [
+        "105:256",
+        0
+      ]
+    }
+  },
   "105:10": {
     "inputs": {
       "samples": [
@@ -277,7 +295,7 @@
   },
   "105:9": {
     "inputs": {
-      "scheduler": "simple",
+      "scheduler": "beta",
       "steps": 8,
       "denoise": 1,
       "model": [
@@ -446,24 +464,6 @@
     "class_type": "AutoRifeTensorrt",
     "_meta": {
       "title": "Auto RIFE TensorRT"
-    }
-  },
-  "999": {
-    "class_type": "PixaromaShowText",
-    "inputs": {
-      "source": [
-        "105:256",
-        0
-      ]
-    }
-  },
-  "998": {
-    "class_type": "PixaromaShowText",
-    "inputs": {
-      "source": [
-        "224",
-        0
-      ]
     }
   }
 }

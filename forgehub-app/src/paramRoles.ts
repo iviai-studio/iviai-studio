@@ -134,7 +134,7 @@ export function runpodExecutionMode(
   for (const p of params) {
     const target = String(p.target || "job");
     const role = effectiveRole(p, groups);
-    if (nodeAddresses(p).length > 0 || target.startsWith("bypass_group:") || graphRoles.has(role)) {
+    if (target === "ui" || nodeAddresses(p).length > 0 || target.startsWith("bypass_group:") || graphRoles.has(role)) {
       continue;
     }
     if (p.splits && p.splits.length > 0 && p.splits.every((d) => String(d).includes(":"))) continue;

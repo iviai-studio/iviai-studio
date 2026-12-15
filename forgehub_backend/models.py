@@ -26,6 +26,7 @@ class WorkflowParameter(BaseModel):
     format: str | None = None
     scale: float | None = None
     json_field: str | None = None
+    mp_to_px: bool | None = None
     json_splits: list[str] = Field(default_factory=list)
     option_patches: dict[str, dict[str, Any]] = Field(default_factory=dict)
 

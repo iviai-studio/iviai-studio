@@ -3,13 +3,7 @@
   "name": "RelayVSR x2 (MiniMax H3)",
   "category": "Utility",
   "description": "Video x2 upscale — RelayVSR 1-step diffusion + Flash VAE (works on any input clip)",
-  "handler": "mmh3",
-  "remote_file": "RelayVSR-x2-MiniMaxH3.json",
-  "endpoint_id": "",
-  "endpoint_name": "MiniMax H3",
-  "outputs": [
-    "video"
-  ],
+  "tags": [],
   "parameters": [
     {
       "key": "video",
@@ -38,6 +32,32 @@
       "type": "int",
       "target": "node",
       "default": 18
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "int",
+      "target": "job",
+      "default": -1
     }
-  ]
+  ],
+  "outputs": [
+    "video"
+  ],
+  "format": "api",
+  "handler": "mmh3",
+  "remote_file": "RelayVSR-x2-MiniMaxH3.json",
+  "endpoint_id": "",
+  "endpoint_name": "MiniMax H3",
+  "requires_endpoint": false,
+  "public_endpoint": false,
+  "price_hint": "",
+  "bypass_groups": {},
+  "bypass_group_overrides": {},
+  "provider": "runpod",
+  "comfy_cloud_url": "",
+  "remote_source_path": "",
+  "base_workflow_id": "",
+  "is_custom": false,
+  "schema_version": 1
 }

@@ -1,0 +1,174 @@
+{
+  "id": "qwen21-t2i-turbo",
+  "name": "Qwen Image 2.1 Turbo Text to Image",
+  "category": "Qwen Image 2.1",
+  "description": "Text→image with Pony wildcards + QwenVL enhancer (Qwen Image 2.1 Turbo 8-step, serverless)",
+  "tags": [],
+  "parameters": [
+    {
+      "key": "prompt",
+      "label": "Prompt (wildcard __name__ o tag Pony)",
+      "type": "text",
+      "target": "job"
+    },
+    {
+      "key": "512:mode",
+      "label": "Wildcard mode",
+      "type": "select",
+      "target": "node",
+      "default": "populate",
+      "options": [
+        "populate",
+        "fixed",
+        "reproduce"
+      ]
+    },
+    {
+      "key": "enhance",
+      "label": "Enhancer QwenVL",
+      "type": "bool",
+      "target": "job",
+      "default": true
+    },
+    {
+      "key": "vl_preset",
+      "label": "Enhancer preset",
+      "type": "select",
+      "target": "job",
+      "default": "QWEN › Txt2img",
+      "options": [
+        "QWEN › Txt2img",
+        "PONY › Natural Language",
+        "Enhance",
+        "Detailed Visual",
+        "Creative Rewrite",
+        "Artistic Style"
+      ],
+      "parent": "enhance"
+    },
+    {
+      "key": "544:549:style_tag",
+      "label": "Style tag",
+      "type": "select",
+      "target": "node",
+      "default": "None",
+      "options": [
+        "None",
+        "[ANIME]",
+        "[PHOTOREALISTIC]",
+        "[SEMIREALANIME]",
+        "[3DCG]",
+        "[CARTOON]",
+        "[CLAYMATION]",
+        "[WATERCOLOR]",
+        "[VINTAGE]",
+        "[NOIR]",
+        "[CYBERPUNK]",
+        "[FANTASY]",
+        "[SOFTFOCUS]",
+        "[HENTAI]"
+      ]
+    },
+    {
+      "key": "image_size",
+      "label": "Image size",
+      "type": "select",
+      "target": "job",
+      "default": "1024x1024",
+      "options": [
+        "1024x1024",
+        "1152x1152",
+        "1344x1344",
+        "2048x2048",
+        "1344x768",
+        "1536x864",
+        "1920x1088",
+        "2048x1152",
+        "1152x864",
+        "1440x1088",
+        "2048x1536",
+        "768x1344",
+        "864x1536",
+        "1088x1920",
+        "1152x2048",
+        "864x1152",
+        "1088x1440",
+        "1536x2048",
+        "768x1152",
+        "832x1248",
+        "1344x2016",
+        "1152x768",
+        "1248x832",
+        "2016x1344",
+        "1536x640",
+        "2016x864",
+        "2528x1088",
+        "640x1536",
+        "1280x720",
+        "720x1280"
+      ],
+      "filtered_by": "size_tier"
+    },
+    {
+      "key": "size_tier",
+      "label": "Size tier",
+      "type": "select",
+      "target": "ui",
+      "default": "2MP",
+      "options": [
+        "1MP",
+        "1.5MP",
+        "2MP",
+        "4MP"
+      ]
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "int",
+      "target": "job",
+      "default": -1
+    },
+    {
+      "key": "544:552:strength_model",
+      "label": "Detailer LoRA strength (0 = off)",
+      "type": "float",
+      "target": "node",
+      "default": 0.7,
+      "min": 0,
+      "max": 1,
+      "step": 0.05
+    },
+    {
+      "key": "526:SaveImageState.format",
+      "label": "Output format",
+      "type": "select",
+      "target": "node",
+      "default": "jpg",
+      "options": [
+        "jpg",
+        "png"
+      ],
+      "segmented": true
+    }
+  ],
+  "outputs": [
+    "image"
+  ],
+  "format": "api",
+  "handler": "qwen21",
+  "remote_file": "QwenImage21-Turbo-T2I-Wildcards.json",
+  "endpoint_id": "",
+  "endpoint_name": "Qwen Image 2.1",
+  "requires_endpoint": false,
+  "public_endpoint": false,
+  "price_hint": "",
+  "bypass_groups": {},
+  "bypass_group_overrides": {},
+  "provider": "runpod",
+  "comfy_cloud_url": "",
+  "remote_source_path": "",
+  "base_workflow_id": "",
+  "is_custom": false,
+  "schema_version": 1
+}

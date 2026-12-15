@@ -105,6 +105,15 @@
       "title": "FPS"
     }
   },
+  "999": {
+    "class_type": "PixaromaShowText",
+    "inputs": {
+      "source": [
+        "105:255",
+        0
+      ]
+    }
+  },
   "105:10": {
     "inputs": {
       "samples": [
@@ -302,7 +311,7 @@
   },
   "105:9": {
     "inputs": {
-      "scheduler": "simple",
+      "scheduler": "beta",
       "steps": 8,
       "denoise": 1,
       "model": [
@@ -464,15 +473,6 @@
     "class_type": "LoadUpscalerTensorrtModel",
     "_meta": {
       "title": "Load Upscale Tensorrt Model"
-    }
-  },
-  "999": {
-    "class_type": "PixaromaShowText",
-    "inputs": {
-      "source": [
-        "105:255",
-        0
-      ]
     }
   }
 }

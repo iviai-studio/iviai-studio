@@ -250,6 +250,26 @@ class WorkflowCatalog:
         results.sort(key=lambda m: (m.order if m.order is not None else 9999, m.name.lower()))
         return results
 
+    def official_stem_to_id(self) -> dict[str, str]:
+        """Map slugified official filename stems (and workflow ids) to their official meta.id."""
+        mapping: dict[str, str] = {}
+        directory = self._dir()
+        if not directory.exists():
+            return mapping
+        for path in sorted(directory.rglob("*.json")):
+            if path.name.endswith(".meta.json"):
+                continue
+            try:
+                workflow = load_workflow(path)
+                meta = load_meta(path, workflow, directory, is_custom=False)
+                mapping[_slugify(path.stem)] = meta.id
+                mapping[meta.id] = meta.id
+                if meta.remote_file:
+                    mapping[_slugify(Path(meta.remote_file).stem)] = meta.id
+            except Exception:
+                continue
+        return mapping
+
     def find_workflow_path(self, workflow_id: str) -> tuple[Path, dict[str, Any], WorkflowMeta, bool] | None:
         # Search custom workflows first, then official synced workflows.
         roots: list[tuple[Path, bool]] = []
@@ -436,9 +456,11 @@ class WorkflowCatalog:
         filename_stem: str = "",
     ) -> tuple[Path, WorkflowMeta]:
         """Persist a V1 workflow (.json + .meta.json) into the official workflow directory."""
-        if not _is_api_format(workflow):
-            raise ValueError("V1 import requires ComfyUI API-format JSON (with class_type nodes).")
         raw_meta = dict(meta or {})
+        is_public = bool(raw_meta.get("public_endpoint"))
+        is_graphless = is_public or (isinstance(workflow, dict) and len(workflow) == 0 and bool(raw_meta))
+        if not is_graphless and not _is_api_format(workflow):
+            raise ValueError("V1 import requires ComfyUI API-format JSON (with class_type nodes).")
         stem = Path(filename_stem).stem if filename_stem else ""
         resolved_id = _slugify(workflow_id or str(raw_meta.get("id") or "") or stem or str(raw_meta.get("name") or ""))
         if not resolved_id:
@@ -449,12 +471,16 @@ class WorkflowCatalog:
         raw_meta["id"] = resolved_id
         raw_meta["schema_version"] = 1
         raw_meta["is_custom"] = False
-        raw_meta["format"] = "api"
         raw_meta.setdefault("provider", "runpod")
-        if "category" not in raw_meta or not raw_meta["category"]:
-            raw_meta["category"] = _guess_category(workflow)
-        if "outputs" not in raw_meta or not raw_meta["outputs"]:
-            raw_meta["outputs"] = _extract_outputs(workflow)
+        if is_graphless:
+            if "category" not in raw_meta or not raw_meta["category"]:
+                raw_meta["category"] = "RunPod Cloud" if is_public else "other"
+        else:
+            raw_meta["format"] = "api"
+            if "category" not in raw_meta or not raw_meta["category"]:
+                raw_meta["category"] = _guess_category(workflow)
+            if "outputs" not in raw_meta or not raw_meta["outputs"]:
+                raw_meta["outputs"] = _extract_outputs(workflow)
         saved_meta = WorkflowMeta(**raw_meta)
         dest_dir = self._dir()
         wf_path = dest_dir / f"{file_stem}.json"

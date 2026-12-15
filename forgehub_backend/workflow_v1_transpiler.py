@@ -180,12 +180,13 @@ def transpile_v1_to_v2(
     object_info: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Transpile a V1 RunPod workflow (.json + .meta.json) into a V2-pure meta + report."""
-    if raw_meta.get("public_endpoint"):
+    if raw_meta.get("public_endpoint") or not workflow_graph:
         v2 = migrate_meta_dict_to_v2(raw_meta)
         return v2, {
             "requires_phase_b": False,
             "ready_for_v2_worker": True,
-            "public_endpoint": True,
+            "public_endpoint": bool(raw_meta.get("public_endpoint")),
+            "graphless": True,
             "migrated": [],
             "unmapped": [],
         }
@@ -225,6 +226,17 @@ def transpile_v1_to_v2(
         ptype = str(p.get("type") or "text")
 
         if target == "node" and ":" in key:
+            nid, widget = key.rsplit(":", 1)
+            node_inputs = (workflow_graph.get(nid) or {}).get("inputs") or {}
+            if "." in widget and isinstance(node_inputs, dict) and widget not in node_inputs:
+                base_widget, sub_field = widget.split(".", 1)
+                if base_widget in node_inputs:
+                    p["target"] = f"node:{nid}:{base_widget}"
+                    p["json_field"] = sub_field
+                    p["role"] = effective_role(p, bypass_groups.keys())
+                    params.append(p)
+                    migrated.append(key)
+                    continue
             p["target"] = f"node:{key}"
             p["role"] = effective_role(p, bypass_groups.keys())
             params.append(p)
@@ -593,13 +605,51 @@ def transpile_v1_to_v2(
                 }
                 migrated.append(key)
 
+        elif key in ("edit_lora", "edit_lora_strength"):
+            lora_addrs = [
+                f"node:{nid}:LoraLoaderState"
+                for nid, n in _iter_nodes(workflow_graph)
+                if n.get("class_type") == "PixaromaLoraLoader"
+                and _is_literal(n.get("inputs") or {}, "LoraLoaderState")
+            ]
+            if lora_addrs:
+                p["target"] = lora_addrs[0]
+                if len(lora_addrs) > 1:
+                    p["targets"] = lora_addrs
+                p["json_field"] = "loras.*.on" if key == "edit_lora" else "loras.*.sm"
+                migrated.append(key)
+
+        elif key == "grounding_px":
+            g_addrs = [
+                f"node:{nid}:grounding_px"
+                for nid, n in _iter_nodes(workflow_graph)
+                if n.get("class_type") == "Krea2EditGroundedEncode"
+                and _is_literal(n.get("inputs") or {}, "grounding_px")
+            ]
+            if g_addrs:
+                p["target"] = g_addrs[0]
+                if len(g_addrs) > 1:
+                    p["targets"] = g_addrs
+                p["mp_to_px"] = True
+                migrated.append(key)
+
+        elif key == "seed":
+            seed_addrs = _find_seed_targets(workflow_graph)
+            if seed_addrs:
+                p["target"] = seed_addrs[0]
+                if len(seed_addrs) > 1:
+                    p["targets"] = seed_addrs
+                p["role"] = ROLE_RANDOM_SEED
+                p.setdefault("section", "Generation")
+                migrated.append(key)
+
         p["role"] = effective_role(p, bypass_groups.keys())
         params.append(p)
 
     # Auto-ensure random_seed parameter if none exists
     if not any(effective_role(p, bypass_groups.keys()) == ROLE_RANDOM_SEED for p in params):
         seed_addrs = _find_seed_targets(workflow_graph)
-        if seed_addrs:
+        if seed_addrs and not any(str(p.get("key") or "") == "seed" for p in params):
             seed_param: dict[str, Any] = {
                 "key": "seed",
                 "label": "Seed (-1 = random)",

@@ -3,11 +3,7 @@
   "name": "Flux Dev T2I",
   "category": "RunPod Cloud",
   "description": "FLUX flagship quality generation (RunPod Public Endpoint, $0.02/MP)",
-  "endpoint_id": "black-forest-labs-flux-1-dev",
-  "public_endpoint": true,
-  "outputs": [
-    "image"
-  ],
+  "tags": [],
   "parameters": [
     {
       "key": "prompt",
@@ -67,9 +63,28 @@
       "options": [
         "png",
         "jpeg"
-      ]
+      ],
+      "segmented": true
     }
   ],
+  "outputs": [
+    "image"
+  ],
+  "format": "api",
+  "handler": "",
+  "remote_file": "",
+  "endpoint_id": "black-forest-labs-flux-1-dev",
+  "endpoint_name": "",
+  "requires_endpoint": false,
+  "public_endpoint": true,
   "price_hint": "$0.02/megapixel",
-  "order": 12
+  "order": 12,
+  "bypass_groups": {},
+  "bypass_group_overrides": {},
+  "provider": "runpod",
+  "comfy_cloud_url": "",
+  "remote_source_path": "",
+  "base_workflow_id": "",
+  "is_custom": false,
+  "schema_version": 1
 }

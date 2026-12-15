@@ -3,13 +3,7 @@
   "name": "MiniMax H3 FL2VA",
   "category": "MiniMax H3",
   "description": "First/last frame → video with audio (MiniMax H3 turbo, serverless INT8)",
-  "handler": "mmh3",
-  "remote_file": "MiniMaxH3-Turbo-FL2VA.json",
-  "endpoint_id": "",
-  "outputs": [
-    "video",
-    "audio"
-  ],
+  "tags": [],
   "parameters": [
     {
       "key": "prompt",
@@ -36,6 +30,13 @@
         "10",
         "15"
       ]
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "int",
+      "target": "job",
+      "default": -1
     },
     {
       "key": "image_size",
@@ -160,7 +161,69 @@
       "type": "int",
       "target": "node",
       "default": 20
+    },
+    {
+      "key": "105:9:steps",
+      "label": "Steps",
+      "type": "int",
+      "target": "node",
+      "default": 8
+    },
+    {
+      "key": "105:202:sampler_name",
+      "label": "Sampler",
+      "type": "select",
+      "target": "node",
+      "default": "euler",
+      "options": [
+        "euler",
+        "euler_ancestral",
+        "lcm",
+        "res_multistep",
+        "res_multistep_ancestral",
+        "dpmpp_2m",
+        "dpmpp_2m_sde",
+        "dpmpp_sde",
+        "uni_pc",
+        "uni_pc_bh2"
+      ]
+    },
+    {
+      "key": "105:9:scheduler",
+      "label": "Scheduler",
+      "type": "select",
+      "target": "node",
+      "default": "beta",
+      "options": [
+        "simple",
+        "normal",
+        "karras",
+        "exponential",
+        "sgm_uniform",
+        "beta",
+        "beta57",
+        "ddim_uniform"
+      ]
     }
   ],
-  "endpoint_name": "MiniMax H3"
+  "outputs": [
+    "video",
+    "audio"
+  ],
+  "format": "api",
+  "handler": "mmh3",
+  "remote_file": "MiniMaxH3-Turbo-FL2VA.json",
+  "endpoint_id": "",
+  "endpoint_name": "MiniMax H3",
+  "requires_endpoint": false,
+  "public_endpoint": false,
+  "price_hint": "",
+  "bypass_groups": {},
+  "bypass_group_overrides": {},
+  "provider": "runpod",
+  "comfy_cloud_url": "",
+  "remote_source_path": "",
+  "base_workflow_id": "",
+  "is_custom": false,
+  "schema_version": 1
 }

@@ -958,14 +958,15 @@ async def list_upstream_workflows_route(
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to list upstream workflows: {exc}")
 
-    official_ids = {m.id for m in catalog.list_workflows() if not m.is_custom}
+    stem_to_id = catalog.official_stem_to_id()
     enriched = []
     for item in items:
         wid = item["id"]
-        derivs = catalog.find_v2_derivatives(wid)
+        local_id = stem_to_id.get(wid)
+        derivs = catalog.find_v2_derivatives(local_id or wid)
         enriched.append({
             **item,
-            "local_exists": wid in official_ids,
+            "local_exists": local_id is not None,
             "v2_derivatives": [{"id": d.id, "name": d.name} for d in derivs],
         })
     return {"repo": repo, "branch": branch, "workflows": enriched}
@@ -999,9 +1000,11 @@ async def preview_import_v1_route(body: dict[str, Any]):
         incoming_meta = body.get("meta") if isinstance(body.get("meta"), dict) else None
         filename_stem = Path(str(body.get("filename") or "imported-v1")).stem
 
+    is_public = bool((incoming_meta or {}).get("public_endpoint"))
+    is_graphless = is_public or (isinstance(incoming_wf, dict) and len(incoming_wf) == 0 and isinstance(incoming_meta, dict))
     if not isinstance(incoming_wf, dict):
         raise HTTPException(status_code=422, detail="Workflow payload must be a JSON object.")
-    if not _is_api_format(incoming_wf):
+    if not is_graphless and not _is_api_format(incoming_wf):
         raise HTTPException(
             status_code=422,
             detail="V1 import expects ComfyUI API-format JSON (with class_type nodes). Use the Studio Import tab for UI-canvas JSON.",
@@ -1048,10 +1051,17 @@ async def apply_import_v1_route(body: dict[str, Any]):
     incoming_wf = body.get("workflow")
     incoming_meta = body.get("meta") if isinstance(body.get("meta"), dict) else None
     mode = str(body.get("mode") or "save_v1").strip()
+    is_public = bool((incoming_meta or {}).get("public_endpoint"))
+    is_graphless = is_public or (isinstance(incoming_wf, dict) and len(incoming_wf) == 0 and isinstance(incoming_meta, dict))
     if mode not in ("save_v1", "save_v1_and_v2", "save_v2_only"):
         raise HTTPException(status_code=400, detail=f"Invalid mode '{mode}'")
-    if not isinstance(incoming_wf, dict) or not _is_api_format(incoming_wf):
+    if not isinstance(incoming_wf, dict) or (not is_graphless and not _is_api_format(incoming_wf)):
         raise HTTPException(status_code=422, detail="V1 import expects ComfyUI API-format JSON (with class_type nodes).")
+    if is_graphless and mode != "save_v1":
+        raise HTTPException(
+            status_code=400,
+            detail="Endpoint-only workflows have no ComfyUI graph and cannot be transpiled to V2. Import/replace them as V1 instead.",
+        )
 
     wf_id = str(body.get("workflow_id") or "").strip()
     filename_stem = str(body.get("filename_stem") or "").strip()
@@ -1258,6 +1268,8 @@ def _split_parameters(request: ExecuteRequest, meta: WorkflowMeta) -> tuple[dict
         param_def = params_by_key.get(key)
         target = targets.get(key)
         addrs = node_addresses(param_def) if param_def else []
+        if target == "ui":
+            continue
         if target == "prompt":
             if str(value) not in ("", "None"):
                 (prepend_parts if key in prepends else prompt_parts).append(
@@ -1269,10 +1281,11 @@ def _split_parameters(request: ExecuteRequest, meta: WorkflowMeta) -> tuple[dict
             param_def.get("option_patches")
             or param_def.get("splits")
             or param_def.get("json_splits")
+            or param_def.get("json_field")
         ):
             for addr in addrs:
                 node_params[addr] = value
-        elif target == "job":
+        elif target == "job" or (param_def and param_def.get("json_field")):
             job_params[key] = value
         elif target and target.startswith("node:"):
             node_params[target[5:]] = value
@@ -1524,13 +1537,45 @@ def _workflow_input_value(workflow: dict[str, Any], addr: str) -> Any:
     return inputs.get(widget) if isinstance(inputs, dict) else None
 
 
+def _set_json_path(obj: Any, path: str, value: Any) -> None:
+    """Set a nested key/list path (supports '.', numeric indices, and '*' wildcard)."""
+    parts = [part for part in path.split(".") if part]
+    if not parts:
+        return
+    head, rest = parts[0], parts[1:]
+    if isinstance(obj, list):
+        if head == "*":
+            for item in obj:
+                if rest:
+                    _set_json_path(item, ".".join(rest), value)
+            return
+        try:
+            idx = int(head)
+        except ValueError:
+            return
+        if 0 <= idx < len(obj):
+            if rest:
+                _set_json_path(obj[idx], ".".join(rest), value)
+            else:
+                obj[idx] = value
+        return
+    if isinstance(obj, dict):
+        if not rest:
+            obj[head] = value
+        else:
+            if head not in obj or not isinstance(obj[head], (dict, list)):
+                obj[head] = {}
+            _set_json_path(obj[head], ".".join(rest), value)
+
+
 def _apply_declarative_v2_params(
     workflow: dict[str, Any],
     meta: WorkflowMeta,
     job_params: dict[str, Any],
     node_params: dict[str, Any],
 ) -> None:
-    """Resolve declarative V2 parameter transforms (option_patches, invert, scale, format, json_field, json_splits)."""
+    """Resolve declarative V2 parameter transforms (option_patches, invert, scale, format, json_field, json_splits, mp_to_px)."""
+    raw_image_size = str(job_params.get("image_size") or "")
     for p in meta.parameters:
         if not isinstance(p, dict):
             continue
@@ -1576,18 +1621,47 @@ def _apply_declarative_v2_params(
 
         json_field = p.get("json_field")
         if json_field:
+            popped_val = job_params.pop(pkey) if (pkey and pkey in job_params) else None
             for addr in addrs:
-                if addr not in node_params:
+                raw_val = popped_val if popped_val is not None else node_params.get(addr)
+                if raw_val is None:
                     continue
-                base_raw = _workflow_input_value(workflow, addr)
+                val: Any = raw_val
+                if p.get("type") == "bool":
+                    val = val if isinstance(val, bool) else str(val).strip().lower() not in ("false", "off", "0", "")
+                elif p.get("type") == "float":
+                    try:
+                        val = float(val)
+                    except (TypeError, ValueError):
+                        pass
+                cur_node_val = node_params.get(addr)
+                base_raw = (
+                    cur_node_val
+                    if isinstance(cur_node_val, str) and cur_node_val.strip().startswith("{")
+                    else _workflow_input_value(workflow, addr)
+                )
                 try:
                     state = json.loads(base_raw) if isinstance(base_raw, str) and base_raw.strip() else {}
                 except Exception:
                     state = {}
                 if not isinstance(state, dict):
                     state = {}
-                state[str(json_field)] = node_params[addr]
+                _set_json_path(state, str(json_field), val)
                 node_params[addr] = json.dumps(state)
+
+        if p.get("mp_to_px"):
+            for addr in addrs:
+                if addr not in node_params:
+                    continue
+                raw_mp = node_params[addr]
+                try:
+                    node_params[addr] = int(raw_mp)
+                except (TypeError, ValueError):
+                    gm = re.match(r"([\d.]+)\s*MP", str(raw_mp), re.I)
+                    if gm:
+                        sm = re.match(r"(\d+)\s*[xX*]\s*(\d+)", raw_image_size)
+                        ar = max(int(sm[1]), int(sm[2])) / min(int(sm[1]), int(sm[2])) if sm else 1.0
+                        node_params[addr] = min(4096, round((float(gm[1]) * 1e6 * ar) ** 0.5))
 
         json_splits = p.get("json_splits")
         if isinstance(json_splits, list) and json_splits:

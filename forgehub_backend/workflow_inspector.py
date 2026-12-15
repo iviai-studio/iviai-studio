@@ -1655,6 +1655,8 @@ def validate_workflow_meta(
                     "fixable": False,
                     "fix": None,
                 })
+        elif target == "ui":
+            pass
         else:
             issues.append({
                 "severity": "warning",

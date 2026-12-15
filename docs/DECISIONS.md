@@ -225,3 +225,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   3. Support **ephemeral V1→V2 execution** in `ForgeHub` (`_get_endpoint_capabilities`, `GET /runpod/endpoint-capabilities`, and in-memory `transpile_v1_to_v2()` in `_submit_single_job()`) when targeting `v2_only` workers, without persisting clones to disk.
   4. Provide a standalone **V1 / Upstream GitHub Importer** (`workflow_diff.py`, `UpstreamV1ImportModal.tsx`) with structured graph/meta diffing and V2 derivative customization preservation (`merge_v2_customizations`).
 - **Consequences:** `runpod-forgehub` remains clean and model-agnostic, V1 upstream workflows can be tested immediately on V2-only workers, and upstream updates can be selectively diffed and merged without traumatic full-repo merges.
+
+---
+
+## ADR-019: Upstream V1 Importer Compatibility (`seed`, Dot-JSON, Graphless Endpoints & `target: "ui"`)
+- **Date:** 2026-12-15
+- **Status:** Accepted
+- **Context:** Importing recent upstream `huchukato/ForgeHub` workflows (`MiniMaxH3-Turbo-I2VA`, `FluxDev-T2I`, `Audiobook-TTS`, `Qwen3-TTS`, `Krea2-Turbo-Edit`/`T2I`, `QwenImage21-Turbo-Edit`/`T2I`) exposed edge cases in V1→V2 transpilation, graphless endpoint imports, stem-vs-ID matching, and `target: "ui"` handling.
+- **Decision:**
+  1. Map job-level `seed` and `<node>:<widget>.<field>` declaratively in `workflow_v1_transpiler.py`, and support nested/wildcard `json_field` paths (`_set_json_path`) and `mp_to_px` in `_apply_declarative_v2_params`.
+  2. Treat `{}` + `.meta.json` as graphless endpoints limited to `save_v1` (while still rejecting UI-canvas JSON with HTTP 422).
+  3. Recognize `target: "ui"` as UI-only across `workflow_inspector.py`, `param_roles.py`, `paramRoles.ts`, and `_split_parameters`.
+  4. Match upstream list entries via `WorkflowCatalog.official_stem_to_id()`, and refresh both the upstream list and active diff preview on modal reopen while supporting a `Keep open to import more` workflow.
+- **Consequences:** All upstream ComfyUI workflows (including `Krea2-Turbo-*` and `QwenImage21-Turbo-*`) transpile to 100% V2 Pure with 0 errors/warnings, graphless endpoints can be imported/replaced cleanly, and multi-workflow upstream syncs no longer show stale diffs.
