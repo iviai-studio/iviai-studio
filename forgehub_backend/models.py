@@ -105,6 +105,8 @@ class TranslateRequest(BaseModel):
     provider: Literal["google_free", "google_cloud", "gemini", "llm"] | None = None
     preserve_tokens: bool = True
     images: list[str] = Field(default_factory=list)
+    api_key: str | None = None
+    model: str | None = None
 
 
 class TranslateResponse(BaseModel):

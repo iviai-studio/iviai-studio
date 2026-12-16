@@ -10,6 +10,46 @@ export type ParamRole =
   | "media_audio"
   | "resolution_split";
 
+export interface RunPodBalanceInfo {
+  configured: boolean;
+  available: boolean;
+  balance_usd: number | null;
+  billing_mode?: string | null;
+  spend_per_hr?: number | null;
+  source?: string;
+  error?: string;
+}
+
+export type BalanceProvider = "runpod" | "comfy_cloud" | "google_translate";
+
+export interface ComfyCloudBalanceInfo {
+  configured: boolean;
+  available: boolean;
+  credits: number | null;
+  usd?: number | null;
+  pending_credits?: number | null;
+  portal_url: string;
+  reason?: string;
+  error?: string;
+}
+
+export interface GoogleTranslateQuotaInfo {
+  configured: boolean;
+  active: boolean;
+  provider: string;
+  monthly_chars_used: number;
+  free_tier_chars: number;
+  remaining_free_chars: number;
+  estimated_cost_usd: number;
+}
+
+export interface AccountBalancesResponse {
+  runpod: RunPodBalanceInfo;
+  comfy_cloud: ComfyCloudBalanceInfo;
+  google_translate: GoogleTranslateQuotaInfo;
+  updated_at: number;
+}
+
 export interface WorkflowParam {
   key: string; // unique form-state id (v2: carries no behaviour)
   role?: ParamRole; // v2 semantic role; absent on legacy v1 metas
@@ -511,6 +551,13 @@ export interface TranslateRequest {
   provider?: TranslatorProvider;
   preserve_tokens?: boolean;
   images?: string[];
+  api_key?: string;
+  model?: string;
+}
+
+export interface GeminiModelOption {
+  id: string;
+  display_name: string;
 }
 
 export interface TranslateResponse {
@@ -1136,6 +1183,11 @@ export class ForgeHubClient {
       this.dataDirGeneration = s.data_dir_generation;
     }
     return s;
+  }
+
+  async getBalances(force = false, provider?: BalanceProvider): Promise<AccountBalancesResponse> {
+    const qs = `?force=${force ? "true" : "false"}${provider ? `&provider=${provider}` : ""}`;
+    return this.request<AccountBalancesResponse>(`/balances${qs}`);
   }
 
   async saveSettings(
@@ -1831,6 +1883,13 @@ export class ForgeHubClient {
       method: "POST",
       body: JSON.stringify(req),
       signal,
+    });
+  }
+
+  async listGeminiModels(apiKey?: string): Promise<{ models: GeminiModelOption[] }> {
+    return this.request<{ models: GeminiModelOption[] }>("/translator/gemini-models", {
+      method: "POST",
+      body: JSON.stringify({ api_key: apiKey?.trim() || undefined }),
     });
   }
 

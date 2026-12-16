@@ -79,6 +79,81 @@ class ComfyCloudClient:
         data = await self._request("GET", "/api/user")
         return data if isinstance(data, dict) else {"raw": data}
 
+    async def get_balance(self) -> dict[str, Any]:
+        """Best-effort Comfy.org credit balance lookup; falls back gracefully to portal_url."""
+        portal_url = "https://platform.comfy.org"
+        headers = self.auth_headers()
+        timeout = aiohttp.ClientTimeout(total=10)
+        comfy_credits_per_usd = 211.0
+
+        def _extract_balance(payload: Any) -> dict[str, Any] | None:
+            if not isinstance(payload, dict):
+                return None
+
+            for key in (
+                "effective_balance_cents",
+                "effective_balance_micros",
+                "amount_cents",
+                "amount_micros",
+            ):
+                val = payload.get(key)
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    usd = round(float(val) / 100.0, 2)
+                    credits = int(round((float(val) / 100.0) * comfy_credits_per_usd))
+                    pending_raw = payload.get("pending_charges_cents")
+                    pending_credits = (
+                        int(round((float(pending_raw) / 100.0) * comfy_credits_per_usd))
+                        if isinstance(pending_raw, (int, float)) and not isinstance(pending_raw, bool)
+                        else None
+                    )
+                    return {
+                        "available": True,
+                        "credits": credits,
+                        "usd": usd,
+                        "pending_credits": pending_credits,
+                        "portal_url": portal_url,
+                    }
+
+            for key in ("credits", "credit_balance", "balance", "amount"):
+                val = payload.get(key)
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    return {
+                        "available": True,
+                        "credits": int(round(float(val))),
+                        "usd": None,
+                        "pending_credits": None,
+                        "portal_url": portal_url,
+                    }
+            return None
+
+        async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+            try:
+                async with session.get("https://api.comfy.org/customers/balance") as resp:
+                    if resp.ok:
+                        data = await resp.json(content_type=None)
+                        extracted = _extract_balance(data)
+                        if extracted is not None:
+                            return extracted
+            except Exception:
+                pass
+
+        try:
+            user_data = await self.get_user()
+            extracted = _extract_balance(user_data)
+            if extracted is not None:
+                return extracted
+        except Exception:
+            pass
+
+        return {
+            "available": False,
+            "credits": None,
+            "usd": None,
+            "pending_credits": None,
+            "portal_url": portal_url,
+            "reason": "api_unavailable",
+        }
+
     async def get_object_info(
         self,
         force_refresh: bool = False,

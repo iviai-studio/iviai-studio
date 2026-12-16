@@ -272,3 +272,29 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Expose `translate` as a full-screen Left Activity Bar mode (`PromptTranslatorView.tsx`) split into 2 large areas (Job Input Media & Thumbnails on the left, Bidirectional Translation on the right) that reuses the existing Outputs drawer for media selection. Persist `{ native_lang, native_prompt, english_prompt, provider }` in a dedicated `jobs.prompt_translation_json` SQLite column.
 - **Alternatives Considered:** Keeping a 3-panel modal with an embedded Outputs picker; storing native prompts inside `parameters_json`.
 - **Consequences:** Gives maximum screen real estate for media-assisted prompt writing, keeps workflow execution payloads clean, enables bilingual job history search, and restores both languages on `importJobToForm`.
+
+
+---
+
+## ADR-023: Top-Right Account Balances Bar with Best-Effort Comfy.org Conversion & Local Google Translate Quota
+
+- **Date:** 2026-12-15
+- **Status:** Accepted
+- **Context:** Users running workflows across RunPod, Comfy.org, and Google Cloud Translate needed visibility into remaining funds/quotas without leaving the Workflows header. RunPod exposes `GET https://api.runpod.io/v2/billing/balance`, whereas Comfy.org has no public documented balance API (its internal `https://api.comfy.org/customers/balance` returns `effective_balance_cents` in US cents where `$1.00 = 211` credits) and Google Cloud Translation API v2 has no API-key balance endpoint.
+- **Decision:** Add `GET /balances` (60s TTL cache, per-provider refresh `?force=true&provider=...`, invalidated on `PUT /settings`) and `AccountBalancesBar.tsx` in the Workflows header right-side:
+  - **RunPod:** query REST v2 `/v2/billing/balance` with GraphQL `myself` fallback.
+  - **Comfy.org:** best-effort query to `api.comfy.org/customers/balance` converting `effective_balance_cents` at `211 credits / $1.00 USD`, falling back to a direct external link pill to `https://platform.comfy.org` when unavailable.
+  - **Google Translate:** display ForgeHub's local UTC monthly character counter against the 500k free tier (and estimated `$20 / 1M` overage cost) instead of requiring GCP Cloud Monitoring Service Account credentials.
+- **Alternatives Considered:** Omitting Comfy.org and Google Translate completely; requiring a GCP Service Account JSON for Cloud Monitoring.
+- **Consequences:** Gives immediate at-a-glance balance/quota visibility with zero extra credential setup and graceful degradation when upstream APIs are unavailable.
+
+---
+
+## ADR-024: Unified `Alt+<letter>` Left Activity Bar Shortcuts
+
+- **Date:** 2026-12-15
+- **Status:** Accepted
+- **Context:** The Left Activity Bar mixed `Ctrl+1..9` / `Ctrl+,` with `Alt+T` (Prompt Translator), which was harder to remember by mode name and left `Alt+T` unwired in `App.tsx`.
+- **Decision:** Remove all `Ctrl+1..9` and `Ctrl+,` bindings and unify every Left Activity Bar item under `Alt+<letter>` (`Alt+W/T/O/J/C/V/M/S/H/E`), matching with `!ctrlKey && !metaKey && altKey && !shiftKey` (using `e.code` + `e.key` fallback) so Windows `AltGr` (`ctrlKey=true`) and `Ctrl+Alt+Enter`/`+`/`-` execution shortcuts never collide.
+- **Alternatives Considered:** Keeping `Ctrl+1..9` alongside `Alt+<letter>` aliases.
+- **Consequences:** Consistent mnemonic shortcuts across all 10 sidebar items with zero legacy shortcut clutter.

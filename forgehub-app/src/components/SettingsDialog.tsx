@@ -12,13 +12,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   DataDirSource,
   EnhancerEngine,
   ForgeHubClient,
   ForgeHubSettings,
   ForgehubBridge,
+  GeminiModelOption,
   RemoteMediaCleanup,
   RunpodEndpoint,
   StorageCleanupSummary,
@@ -153,6 +154,29 @@ export default function SettingsDialog({
   const [translatorGeminiKey, setTranslatorGeminiKey] = useState("");
   const [translatorGeminiKeySet, setTranslatorGeminiKeySet] = useState(false);
   const [translatorGeminiModel, setTranslatorGeminiModel] = useState("gemini-2.5-flash");
+  const [geminiModels, setGeminiModels] = useState<GeminiModelOption[]>([]);
+  const [geminiModelsLoading, setGeminiModelsLoading] = useState(false);
+  const [geminiModelsError, setGeminiModelsError] = useState("");
+  const [geminiCustomModel, setGeminiCustomModel] = useState(false);
+
+  const fetchGeminiModels = useCallback(async (keyOverride?: string) => {
+    setGeminiModelsLoading(true);
+    setGeminiModelsError("");
+    try {
+      const res = await client.listGeminiModels(keyOverride ?? translatorGeminiKey);
+      setGeminiModels(res.models || []);
+    } catch (e) {
+      setGeminiModelsError(extractApiError(e));
+    } finally {
+      setGeminiModelsLoading(false);
+    }
+  }, [client, translatorGeminiKey]);
+
+  useEffect(() => {
+    if (open && translatorProvider === "gemini" && (translatorGeminiKey.trim() || translatorGeminiKeySet)) {
+      void fetchGeminiModels();
+    }
+  }, [open, translatorProvider, translatorGeminiKeySet, fetchGeminiModels]);
   const [translatorGcloudChars, setTranslatorGcloudChars] = useState(0);
   const [osLocale, setOsLocale] = useState("");
   const [translatorTesting, setTranslatorTesting] = useState(false);
@@ -986,6 +1010,16 @@ export default function SettingsDialog({
                             source_lang: "en",
                             target_lang: resolved,
                             provider: translatorProvider,
+                            api_key:
+                              translatorProvider === "gemini"
+                                ? translatorGeminiKey.trim() || undefined
+                                : translatorProvider === "google_cloud"
+                                  ? translatorGoogleCloudKey.trim() || undefined
+                                  : undefined,
+                            model:
+                              translatorProvider === "gemini"
+                                ? translatorGeminiModel.trim() || undefined
+                                : undefined,
                           });
                           setTranslatorTestMsg({ ok: true, text: format(t.translatorTestOk, res.translated_text) });
                         } catch (e) {
@@ -1056,32 +1090,89 @@ export default function SettingsDialog({
                     <div className="space-y-2 rounded-lg border border-border/60 bg-bg/40 p-3">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-muted">{t.translatorGeminiKey}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            (window as unknown as { forgehub?: ForgehubBridge }).forgehub?.openExternal?.(
-                              "https://aistudio.google.com/apikey"
-                            )
-                          }
+                        <a
+                          href="https://aistudio.google.com/apikey"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => {
+                            const openExt = (window as unknown as { forgehub?: ForgehubBridge }).forgehub?.openExternal;
+                            if (openExt) {
+                              e.preventDefault();
+                              openExt("https://aistudio.google.com/apikey");
+                            }
+                          }}
                           className="text-[10px] text-accent hover:underline"
                         >
                           Google AI Studio ↗
-                        </button>
+                        </a>
                       </div>
                       <TextInput
                         type="password"
                         value={translatorGeminiKey}
                         onChange={(e) => setTranslatorGeminiKey(e.target.value)}
+                        onBlur={() => {
+                          if (translatorGeminiKey.trim()) {
+                            void fetchGeminiModels(translatorGeminiKey);
+                          }
+                        }}
                         placeholder={translatorGeminiKeySet ? "•••••••• (saved)" : "AIza..."}
                       />
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <span className="text-[11px] text-muted">{t.translatorGeminiModel}</span>
-                        <TextInput
-                          value={translatorGeminiModel}
-                          onChange={(e) => setTranslatorGeminiModel(e.target.value)}
-                          placeholder="gemini-2.5-flash"
-                          className="w-48 font-mono text-[11px]"
-                        />
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted">{t.translatorGeminiModel}</span>
+                          <div className="flex items-center gap-1.5">
+                            <Select
+                              value={
+                                geminiModels.length > 0 &&
+                                !geminiCustomModel &&
+                                geminiModels.some((m) => m.id === translatorGeminiModel)
+                                  ? translatorGeminiModel
+                                  : "__custom__"
+                              }
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val === "__custom__") {
+                                  setGeminiCustomModel(true);
+                                } else {
+                                  setGeminiCustomModel(false);
+                                  setTranslatorGeminiModel(val);
+                                }
+                              }}
+                              className="w-48 py-1 font-mono text-[11px]"
+                            >
+                              {geminiModels.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.id}
+                                </option>
+                              ))}
+                              <option value="__custom__">{t.translatorGeminiModelCustom}</option>
+                            </Select>
+                            <button
+                              type="button"
+                              disabled={geminiModelsLoading || (!translatorGeminiKey.trim() && !translatorGeminiKeySet)}
+                              onClick={() => void fetchGeminiModels()}
+                              title={geminiModelsLoading ? t.translatorGeminiModelsLoading : t.translatorGeminiModelsRefresh}
+                              className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-bg-elev text-muted transition-colors hover:border-accent/50 hover:text-text disabled:opacity-40"
+                            >
+                              <RefreshCw size={12} className={geminiModelsLoading ? "animate-spin" : ""} />
+                            </button>
+                          </div>
+                        </div>
+                        {(geminiCustomModel ||
+                          geminiModels.length === 0 ||
+                          !geminiModels.some((m) => m.id === translatorGeminiModel)) && (
+                          <div className="flex justify-end">
+                            <TextInput
+                              value={translatorGeminiModel}
+                              onChange={(e) => setTranslatorGeminiModel(e.target.value)}
+                              placeholder="gemini-2.5-flash"
+                              className="w-56 font-mono text-[11px]"
+                            />
+                          </div>
+                        )}
+                        {geminiModelsError && (
+                          <div className="text-right text-[10px] text-amber-300">{geminiModelsError}</div>
+                        )}
                       </div>
                     </div>
                   )}

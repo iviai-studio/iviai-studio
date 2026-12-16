@@ -416,9 +416,12 @@ async def get_settings():
 
 @app.put("/settings")
 async def put_settings(body: dict):
+    global _balances_cache, _balances_cache_ts
     from forgehub_backend.config import save_overrides
     save_overrides(body)
     _endpoint_caps_cache.clear()
+    _balances_cache = None
+    _balances_cache_ts = 0.0
     # Refresh HTTP clients in place so active background jobs and downloads are preserved.
     backend = getattr(app.state, "backend", None)
     if backend is not None and hasattr(backend, "reload_clients"):
@@ -426,6 +429,125 @@ async def put_settings(body: dict):
     else:
         app.state.backend = get_backend()
     return await get_settings()
+
+
+_BALANCES_CACHE_TTL_S = 60.0
+_balances_cache: dict[str, Any] | None = None
+_balances_cache_ts: float = 0.0
+
+
+@app.get("/balances")
+async def get_balances(force: bool = False, provider: str | None = None):
+    global _balances_cache, _balances_cache_ts
+    now = time.time()
+    target = (provider or "").strip().lower()
+    valid_targets = {"runpod", "comfy_cloud", "google_translate"}
+    if not force and not target and _balances_cache is not None and (now - _balances_cache_ts) < _BALANCES_CACHE_TTL_S:
+        return _balances_cache
+
+    async def _fetch_runpod() -> dict[str, Any]:
+        if not (SETTINGS.runpod_api_key or "").strip():
+            return {
+                "configured": False,
+                "available": False,
+                "balance_usd": None,
+                "billing_mode": None,
+                "spend_per_hr": None,
+            }
+        from forgehub_backend.runpod_client import get_account_balance
+
+        try:
+            res = await get_account_balance()
+            return {
+                "configured": True,
+                "available": True,
+                "balance_usd": res.get("balance_usd"),
+                "billing_mode": res.get("billing_mode"),
+                "spend_per_hr": res.get("spend_per_hr"),
+                "source": res.get("source"),
+            }
+        except Exception as exc:
+            return {
+                "configured": True,
+                "available": False,
+                "balance_usd": None,
+                "billing_mode": None,
+                "spend_per_hr": None,
+                "error": str(exc),
+            }
+
+    async def _fetch_comfy() -> dict[str, Any]:
+        portal_url = "https://platform.comfy.org"
+        if not (SETTINGS.comfy_cloud_api_key or "").strip():
+            return {
+                "configured": False,
+                "available": False,
+                "credits": None,
+                "usd": None,
+                "portal_url": portal_url,
+            }
+        from forgehub_backend.comfy_cloud_client import ComfyCloudClient
+
+        client = ComfyCloudClient(timeout_s=10.0)
+        try:
+            res = await client.get_balance()
+            return {"configured": True, **res}
+        except Exception as exc:
+            return {
+                "configured": True,
+                "available": False,
+                "credits": None,
+                "usd": None,
+                "portal_url": portal_url,
+                "error": str(exc),
+            }
+        finally:
+            await client.close()
+
+    def _build_google_translate() -> dict[str, Any]:
+        monthly_chars = _get_translator_gcloud_chars()
+        free_tier_chars = 500_000
+        remaining_free_chars = max(0, free_tier_chars - monthly_chars)
+        billable_chars = max(0, monthly_chars - free_tier_chars)
+        estimated_cost_usd = round((billable_chars / 1_000_000) * 20.0, 4)
+        return {
+            "configured": bool((SETTINGS.translator_google_cloud_key or "").strip()),
+            "active": SETTINGS.translator_provider == "google_cloud",
+            "provider": SETTINGS.translator_provider,
+            "monthly_chars_used": monthly_chars,
+            "free_tier_chars": free_tier_chars,
+            "remaining_free_chars": remaining_free_chars,
+            "estimated_cost_usd": estimated_cost_usd,
+        }
+
+    if target in valid_targets and _balances_cache is not None:
+        updated = dict(_balances_cache)
+        if target == "runpod":
+            updated["runpod"] = await _fetch_runpod()
+        elif target == "comfy_cloud":
+            updated["comfy_cloud"] = await _fetch_comfy()
+        elif target == "google_translate":
+            updated["google_translate"] = _build_google_translate()
+        updated["updated_at"] = now
+        _balances_cache = updated
+        _balances_cache_ts = now
+        return updated
+
+    runpod_res, comfy_res = await asyncio.gather(_fetch_runpod(), _fetch_comfy(), return_exceptions=True)
+    if isinstance(runpod_res, BaseException):
+        runpod_res = {"configured": bool(SETTINGS.runpod_api_key), "available": False, "balance_usd": None, "error": str(runpod_res)}
+    if isinstance(comfy_res, BaseException):
+        comfy_res = {"configured": bool(SETTINGS.comfy_cloud_api_key), "available": False, "credits": None, "portal_url": "https://platform.comfy.org", "error": str(comfy_res)}
+
+    payload = {
+        "runpod": runpod_res,
+        "comfy_cloud": comfy_res,
+        "google_translate": _build_google_translate(),
+        "updated_at": now,
+    }
+    _balances_cache = payload
+    _balances_cache_ts = now
+    return payload
 
 
 @app.post("/translate")
@@ -444,8 +566,25 @@ async def translate_prompt_endpoint(body: dict):
             preserve_tokens=req.preserve_tokens,
             images=req.images,
             store=store,
+            api_key=req.api_key,
+            model=req.model,
         )
         return TranslateResponse.model_validate(res)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/translator/gemini-models")
+async def list_gemini_models_endpoint(body: dict[str, Any] | None = None):
+    from forgehub_backend.translator import list_gemini_models
+
+    payload = body or {}
+    api_key = str(payload.get("api_key") or "").strip() or None
+    try:
+        models = await list_gemini_models(api_key=api_key)
+        return {"models": models}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

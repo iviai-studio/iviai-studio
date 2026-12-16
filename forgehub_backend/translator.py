@@ -138,8 +138,9 @@ async def _translate_google_cloud(
     text: str,
     source_lang: str,
     target_lang: str,
+    api_key_override: str | None = None,
 ) -> tuple[str, str | None]:
-    api_key = SETTINGS.translator_google_cloud_key.strip()
+    api_key = (api_key_override or SETTINGS.translator_google_cloud_key).strip()
     if not api_key:
         raise ValueError("Google Cloud Translation API key is not configured.")
     url = "https://translation.googleapis.com/language/translate/v2"
@@ -184,11 +185,13 @@ async def _translate_gemini(
     source_lang: str,
     target_lang: str,
     images: list[str],
+    api_key_override: str | None = None,
+    model_override: str | None = None,
 ) -> tuple[str, str | None]:
-    api_key = SETTINGS.translator_gemini_api_key.strip()
+    api_key = (api_key_override or SETTINGS.translator_gemini_api_key).strip()
     if not api_key:
         raise ValueError("Google Gemini API key is not configured.")
-    model = SETTINGS.translator_gemini_model.strip() or "gemini-2.5-flash"
+    model = (model_override or SETTINGS.translator_gemini_model or "gemini-2.5-flash").strip()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     parts: list[dict[str, Any]] = []
@@ -280,6 +283,8 @@ async def translate_text(
     preserve_tokens: bool = True,
     images: list[str] | None = None,
     store: Any = None,
+    api_key: str | None = None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     """Translate prompt text using the selected provider, token protection, and LRU cache."""
     raw = text or ""
@@ -303,19 +308,22 @@ async def translate_text(
     image_key = ",".join(imgs[:2]) if chosen in ("gemini", "llm") else ""
     cache_key = (chosen, source_lang, target_lang, raw, image_key)
 
-    with _cache_lock:
-        if cache_key in _cache:
-            _cache.move_to_end(cache_key)
-            cached_text, cached_det = _cache[cache_key]
-            return {
-                "translated_text": cached_text,
-                "provider": chosen,
-                "source_lang": source_lang,
-                "target_lang": target_lang,
-                "cached": True,
-                "detected_lang": cached_det,
-                "monthly_chars_used": get_gcloud_monthly_chars(store) if chosen == "google_cloud" else None,
-            }
+    bypass_cache = bool((api_key or "").strip() or (model or "").strip())
+
+    if not bypass_cache:
+        with _cache_lock:
+            if cache_key in _cache:
+                _cache.move_to_end(cache_key)
+                cached_text, cached_det = _cache[cache_key]
+                return {
+                    "translated_text": cached_text,
+                    "provider": chosen,
+                    "source_lang": source_lang,
+                    "target_lang": target_lang,
+                    "cached": True,
+                    "detected_lang": cached_det,
+                    "monthly_chars_used": get_gcloud_monthly_chars(store) if chosen == "google_cloud" else None,
+                }
 
     protected, tokens = protect_prompt_tokens(raw) if preserve_tokens else (raw, [])
     timeout = aiohttp.ClientTimeout(total=30)
@@ -323,20 +331,26 @@ async def translate_text(
         if chosen == "google_free":
             translated_raw, detected = await _translate_google_free(session, protected, source_lang, target_lang)
         elif chosen == "google_cloud":
-            translated_raw, detected = await _translate_google_cloud(session, protected, source_lang, target_lang)
+            translated_raw, detected = await _translate_google_cloud(
+                session, protected, source_lang, target_lang, api_key_override=api_key
+            )
         elif chosen == "gemini":
-            translated_raw, detected = await _translate_gemini(session, protected, source_lang, target_lang, imgs)
+            translated_raw, detected = await _translate_gemini(
+                session, protected, source_lang, target_lang, imgs,
+                api_key_override=api_key, model_override=model,
+            )
         else:
             translated_raw, detected = await _translate_llm(session, protected, source_lang, target_lang, imgs)
 
     final_text = restore_prompt_tokens(translated_raw, tokens) if preserve_tokens else translated_raw
     monthly_chars = _record_gcloud_chars(store, len(raw)) if chosen == "google_cloud" else None
 
-    with _cache_lock:
-        _cache[cache_key] = (final_text, detected)
-        _cache.move_to_end(cache_key)
-        while len(_cache) > _CACHE_MAX:
-            _cache.popitem(last=False)
+    if not bypass_cache:
+        with _cache_lock:
+            _cache[cache_key] = (final_text, detected)
+            _cache.move_to_end(cache_key)
+            while len(_cache) > _CACHE_MAX:
+                _cache.popitem(last=False)
 
     return {
         "translated_text": final_text,
@@ -347,3 +361,49 @@ async def translate_text(
         "detected_lang": detected,
         "monthly_chars_used": monthly_chars,
     }
+
+
+_GEMINI_EXCLUDED_SUBSTRINGS = ("embedding", "imagen", "veo", "aqa", "tts", "native-audio")
+
+
+async def list_gemini_models(api_key: str | None = None) -> list[dict[str, str]]:
+    """Fetch available Gemini generateContent text models from Google's ListModels API."""
+    key = (api_key or SETTINGS.translator_gemini_api_key or "").strip()
+    if not key:
+        raise ValueError("Google Gemini API key is not configured.")
+
+    url = "https://generativelanguage.googleapis.com/v1beta/models"
+    timeout = aiohttp.ClientTimeout(total=15)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.get(url, params={"key": key, "pageSize": "100"}) as resp:
+            data = await resp.json(content_type=None)
+            if resp.status >= 400:
+                msg = (
+                    data.get("error", {}).get("message")
+                    if isinstance(data, dict)
+                    else str(data)
+                )
+                raise RuntimeError(f"Gemini ListModels error ({resp.status}): {msg}")
+
+    raw_models = data.get("models", []) if isinstance(data, dict) else []
+    seen: set[str] = set()
+    models: list[dict[str, str]] = []
+    for entry in raw_models:
+        if not isinstance(entry, dict):
+            continue
+        methods = entry.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        name = str(entry.get("name") or "").strip()
+        model_id = name.removeprefix("models/")
+        if not model_id.startswith("gemini-"):
+            continue
+        lower_id = model_id.lower()
+        if any(bad in lower_id for bad in _GEMINI_EXCLUDED_SUBSTRINGS):
+            continue
+        if model_id in seen:
+            continue
+        seen.add(model_id)
+        display_name = str(entry.get("displayName") or model_id).strip()
+        models.append({"id": model_id, "display_name": display_name})
+    return models

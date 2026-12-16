@@ -107,6 +107,13 @@ export interface Translations {
   enhancerSendImagesHint: string;
   translatorBtn: string;
   translatorTitle: string;
+  balancesRefreshTitle: string;
+  balanceRunpodTooltip: string;
+  balanceComfyPortalTooltip: string;
+  balanceComfyCreditsTooltip: string;
+  balanceGTranslateTooltip: string;
+  balanceGTranslateOverTooltip: string;
+  balanceUnavailable: string;
   translatorSectionTitle: string;
   translatorNativeLang: string;
   translatorNativeAuto: string;
@@ -119,6 +126,9 @@ export interface Translations {
   translatorGoogleCloudMonthlyChars: string;
   translatorGeminiKey: string;
   translatorGeminiModel: string;
+  translatorGeminiModelsRefresh: string;
+  translatorGeminiModelCustom: string;
+  translatorGeminiModelsLoading: string;
   translatorLlmStatusOk: string;
   translatorLlmStatusMissing: string;
   translatorOpenLlmSettings: string;
@@ -1010,6 +1020,13 @@ export const translations: Record<Language, Translations> = {
     enhancerSendImagesHint: "Attach input images when enhancing I2V/Edit prompts; falls back to text-only if the model doesn't support vision.",
     translatorBtn: "Translate",
     translatorTitle: "Prompt Translator",
+    balancesRefreshTitle: "Refresh balances",
+    balanceRunpodTooltip: "RunPod balance ({0}) — click to refresh",
+    balanceComfyPortalTooltip: "Comfy.org credits unavailable via API — open platform.comfy.org",
+    balanceComfyCreditsTooltip: "Comfy.org credits — click to refresh",
+    balanceGTranslateTooltip: "Google Cloud Translate monthly free tier (local count): {0} / 500,000 chars used",
+    balanceGTranslateOverTooltip: "Google Cloud Translate monthly estimate (local count): {0} chars (~${1})",
+    balanceUnavailable: "Unavailable",
     translatorSectionTitle: "Prompt Translator",
     translatorNativeLang: "Native language",
     translatorNativeAuto: "Auto (OS: {0})",
@@ -1022,6 +1039,9 @@ export const translations: Record<Language, Translations> = {
     translatorGoogleCloudMonthlyChars: "Monthly usage: {0} / 500,000 chars",
     translatorGeminiKey: "Gemini API Key",
     translatorGeminiModel: "Gemini Model",
+    translatorGeminiModelsRefresh: "Fetch models",
+    translatorGeminiModelCustom: "Custom / manual...",
+    translatorGeminiModelsLoading: "Loading models...",
     translatorLlmStatusOk: "LLM configured",
     translatorLlmStatusMissing: "LLM not configured",
     translatorOpenLlmSettings: "Configure LLM",
@@ -1891,6 +1911,13 @@ export const translations: Record<Language, Translations> = {
     enhancerSendImagesHint: "Allega le immagini di input per migliorare prompt I2V/Edit; usa solo testo se il modello non supporta vision.",
     translatorBtn: "Traduci",
     translatorTitle: "Traduttore Prompt",
+    balancesRefreshTitle: "Aggiorna saldi",
+    balanceRunpodTooltip: "Saldo RunPod ({0}) — clicca per aggiornare",
+    balanceComfyPortalTooltip: "Crediti Comfy.org non disponibili via API — apri platform.comfy.org",
+    balanceComfyCreditsTooltip: "Crediti Comfy.org — clicca per aggiornare",
+    balanceGTranslateTooltip: "Quota gratuita mensile Google Cloud Translate (conteggio locale): {0} / 500.000 caratteri usati",
+    balanceGTranslateOverTooltip: "Stima mensile Google Cloud Translate (conteggio locale): {0} caratteri (~${1})",
+    balanceUnavailable: "Non disponibile",
     translatorSectionTitle: "Traduttore Prompt",
     translatorNativeLang: "Lingua nativa",
     translatorNativeAuto: "Auto (SO: {0})",
@@ -1903,6 +1930,9 @@ export const translations: Record<Language, Translations> = {
     translatorGoogleCloudMonthlyChars: "Uso mensile: {0} / 500.000 caratteri",
     translatorGeminiKey: "API Key Gemini",
     translatorGeminiModel: "Modello Gemini",
+    translatorGeminiModelsRefresh: "Carica modelli",
+    translatorGeminiModelCustom: "Personalizzato / manuale...",
+    translatorGeminiModelsLoading: "Caricamento modelli...",
     translatorLlmStatusOk: "LLM configurato",
     translatorLlmStatusMissing: "LLM non configurato",
     translatorOpenLlmSettings: "Configura LLM",
@@ -2772,6 +2802,13 @@ export const translations: Record<Language, Translations> = {
     enhancerSendImagesHint: "Adjunta imágenes de entrada al mejorar prompts I2V/Edit; usa solo texto si el modelo no soporta visión.",
     translatorBtn: "Traducir",
     translatorTitle: "Traductor de Prompts",
+    balancesRefreshTitle: "Actualizar saldos",
+    balanceRunpodTooltip: "Saldo de RunPod ({0}) — haz clic para actualizar",
+    balanceComfyPortalTooltip: "Créditos de Comfy.org no disponibles vía API — abrir platform.comfy.org",
+    balanceComfyCreditsTooltip: "Créditos de Comfy.org — haz clic para actualizar",
+    balanceGTranslateTooltip: "Cuota gratuita mensual de Google Cloud Translate (conteo local): {0} / 500.000 caracteres usados",
+    balanceGTranslateOverTooltip: "Estimación mensual de Google Cloud Translate (conteo local): {0} caracteres (~${1})",
+    balanceUnavailable: "No disponible",
     translatorSectionTitle: "Traductor de Prompts",
     translatorNativeLang: "Idioma nativo",
     translatorNativeAuto: "Auto (SO: {0})",
@@ -2784,6 +2821,9 @@ export const translations: Record<Language, Translations> = {
     translatorGoogleCloudMonthlyChars: "Uso mensual: {0} / 500,000 caracteres",
     translatorGeminiKey: "API Key de Gemini",
     translatorGeminiModel: "Modelo Gemini",
+    translatorGeminiModelsRefresh: "Cargar modelos",
+    translatorGeminiModelCustom: "Personalizado / manual...",
+    translatorGeminiModelsLoading: "Cargando modelos...",
     translatorLlmStatusOk: "LLM configurado",
     translatorLlmStatusMissing: "LLM no configurado",
     translatorOpenLlmSettings: "Configurar LLM",
@@ -3653,6 +3693,13 @@ export const translations: Record<Language, Translations> = {
     enhancerSendImagesHint: "Anexa imagens de entrada ao aprimorar prompts I2V/Edit; usa apenas texto se o modelo não suportar visão.",
     translatorBtn: "Traduzir",
     translatorTitle: "Tradutor de Prompts",
+    balancesRefreshTitle: "Atualizar saldos",
+    balanceRunpodTooltip: "Saldo RunPod ({0}) — clique para atualizar",
+    balanceComfyPortalTooltip: "Créditos Comfy.org indisponíveis via API — abrir platform.comfy.org",
+    balanceComfyCreditsTooltip: "Créditos Comfy.org — clique para atualizar",
+    balanceGTranslateTooltip: "Franquia mensal Google Cloud Translate (contagem local): {0} / 500.000 caracteres usados",
+    balanceGTranslateOverTooltip: "Estimativa mensal Google Cloud Translate (contagem local): {0} caracteres (~${1})",
+    balanceUnavailable: "Indisponível",
     translatorSectionTitle: "Tradutor de Prompts",
     translatorNativeLang: "Idioma nativo",
     translatorNativeAuto: "Automático (S.O.: {0})",
@@ -3665,6 +3712,9 @@ export const translations: Record<Language, Translations> = {
     translatorGoogleCloudMonthlyChars: "Uso mensal: {0} / 500.000 caracteres",
     translatorGeminiKey: "API Key do Gemini",
     translatorGeminiModel: "Modelo Gemini",
+    translatorGeminiModelsRefresh: "Buscar modelos",
+    translatorGeminiModelCustom: "Personalizado / manual...",
+    translatorGeminiModelsLoading: "Carregando modelos...",
     translatorLlmStatusOk: "LLM configurado",
     translatorLlmStatusMissing: "LLM não configurado",
     translatorOpenLlmSettings: "Configurar LLM",

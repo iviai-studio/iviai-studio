@@ -1,6 +1,8 @@
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Download, EyeOff, History, Images, Maximize2, Music, Play, RotateCcw, Scissors, Wrench, X } from "lucide-react";
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccountBalancesResponse,
+  BalanceProvider,
   BatchNotesMode,
   BatchRecord,
   EditorProjectLoadResponse,
@@ -20,6 +22,7 @@ import {
 } from "./api";
 import { resolveNativeLanguage } from "./utils/translatorLanguages";
 import { firstWithRole, hasRole, primaryPromptKey } from "./paramRoles";
+import AccountBalancesBar from "./components/AccountBalancesBar";
 import ActiveJobsBar from "./components/ActiveJobsBar";
 import ChatDrawer from "./components/ChatDrawer";
 import EndpointSwitcher from "./components/EndpointSwitcher";
@@ -231,6 +234,31 @@ export default function App() {
   const appliedWfIdRef = useRef<string>("");
 
   const [activeJobs, setActiveJobs] = useState<JobRecord[]>([]);
+  const [accountBalances, setAccountBalances] = useState<AccountBalancesResponse | null>(null);
+  const [refreshingBalanceProvider, setRefreshingBalanceProvider] = useState<"all" | BalanceProvider | null>(null);
+  const refreshBalances = useCallback(async (force = false, provider?: BalanceProvider) => {
+    setRefreshingBalanceProvider(provider ?? "all");
+    try {
+      const data = await client.getBalances(force, provider);
+      setAccountBalances(data);
+    } catch {
+      /* ignore balance fetch errors */
+    } finally {
+      setRefreshingBalanceProvider(null);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    void refreshBalances(false);
+  }, [refreshBalances]);
+
+  const prevActiveJobsCountRef = useRef(0);
+  useEffect(() => {
+    if (prevActiveJobsCountRef.current > 0 && activeJobs.length === 0) {
+      void refreshBalances(true);
+    }
+    prevActiveJobsCountRef.current = activeJobs.length;
+  }, [activeJobs.length, refreshBalances]);
   const [activeBatches, setActiveBatches] = useState<BatchRecord[]>([]);
   const [cancellingIds, setCancellingIds] = useState<Set<string>>(new Set());
   const [cancellingBatchIds, setCancellingBatchIds] = useState<Set<string>>(new Set());
@@ -1597,32 +1625,37 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-        if (e.key === "1") {
+      if (!e.ctrlKey && !e.metaKey && e.altKey && !e.shiftKey) {
+        const code = e.code;
+        const key = e.key.toLowerCase();
+        if (code === "KeyW" || key === "w") {
           e.preventDefault();
           setAppMode("workflows");
-        } else if (e.key === "2") {
+        } else if (code === "KeyT" || key === "t") {
+          e.preventDefault();
+          setAppMode("translate");
+        } else if (code === "KeyO" || key === "o") {
           e.preventDefault();
           setAppMode("outputs");
-        } else if (e.key === "3") {
+        } else if (code === "KeyJ" || key === "j") {
           e.preventDefault();
           setAppMode("history");
-        } else if (e.key === "4") {
+        } else if (code === "KeyC" || key === "c") {
           e.preventDefault();
           toggleChatDrawer();
-        } else if (e.key === "5") {
+        } else if (code === "KeyV" || key === "v") {
           e.preventDefault();
           setAppMode("editor");
-        } else if (e.key === "6") {
+        } else if (code === "KeyM" || key === "m") {
           e.preventDefault();
           openWildcardsRef.current();
-        } else if (e.key === "7") {
+        } else if (code === "KeyS" || key === "s") {
           e.preventDefault();
           setAppMode("studio");
-        } else if (e.key === "8") {
+        } else if (code === "KeyH" || key === "h") {
           e.preventDefault();
           toggleOutputsHiddenRef.current();
-        } else if (e.key === "9" || e.key === ",") {
+        } else if (code === "KeyE" || key === "e") {
           e.preventDefault();
           setSettingsInitialSection(null);
           setSettingsOpen((o) => !o);
@@ -2671,6 +2704,11 @@ export default function App() {
                 {workflow.price_hint}
               </span>
             )}
+            <AccountBalancesBar
+              balances={accountBalances}
+              refreshingProvider={refreshingBalanceProvider}
+              onRefresh={(provider) => void refreshBalances(true, provider)}
+            />
           </div>
         </header>
 
@@ -3094,6 +3132,7 @@ export default function App() {
         initialSection={settingsInitialSection}
         onClose={() => setSettingsOpen(false)}
         onSaved={(epId, s) => {
+          void refreshBalances(true);
           setEndpointId(epId);
           if (s) {
             setChatEnabled(Boolean(s.chat_llm_url || s.chat_base_url));

@@ -72,7 +72,7 @@ export default function ModeSwitcher({
   const topItems: RailItem[] = [
     {
       id: "workflows",
-      label: `${t.modeWorkflows} (Ctrl+1)`,
+      label: `${t.modeWorkflows} (Alt+W)`,
       icon: <Layers size={19} />,
       active: mode === "workflows",
       isWorkspaceMode: true,
@@ -88,7 +88,7 @@ export default function ModeSwitcher({
     },
     {
       id: "outputs",
-      label: `${t.modeOutputs} (Ctrl+2)`,
+      label: `${t.modeOutputs} (Alt+O)`,
       icon: <Images size={19} />,
       active: mode === "outputs" || outputsCompactOpen,
       isWorkspaceMode: true,
@@ -107,7 +107,7 @@ export default function ModeSwitcher({
     },
     {
       id: "history",
-      label: `${t.jobsHistory} (Ctrl+3)`,
+      label: `${t.jobsHistory} (Alt+J)`,
       icon: <History size={19} />,
       active: mode === "history" || historyOpen,
       isWorkspaceMode: true,
@@ -126,7 +126,7 @@ export default function ModeSwitcher({
   if (onToggleChat) {
     topItems.push({
       id: "chat",
-      label: `${t.promptAssist} (Ctrl+4)`,
+      label: `${t.promptAssist} (Alt+C)`,
       icon: <MessageSquare size={19} />,
       active: chatOpen,
       isWorkspaceMode: false,
@@ -136,7 +136,7 @@ export default function ModeSwitcher({
 
   topItems.push({
     id: "editor",
-    label: `${t.modeEditor} (Ctrl+5)`,
+    label: `${t.modeEditor} (Alt+V)`,
     icon: <VideoEditorIcon size={19} />,
     active: mode === "editor",
     isWorkspaceMode: true,
@@ -150,7 +150,7 @@ export default function ModeSwitcher({
   if (onOpenWildcards) {
     bottomItems.push({
       id: "wildcards",
-      label: `${t.wildcardsManager} (Ctrl+6)`,
+      label: `${t.wildcardsManager} (Alt+M)`,
       icon: <Braces size={19} />,
       active: wildcardsOpen,
       isWorkspaceMode: false,
@@ -160,7 +160,7 @@ export default function ModeSwitcher({
 
   bottomItems.push({
     id: "studio",
-    label: `${t.modeStudio} (Ctrl+7)`,
+    label: `${t.modeStudio} (Alt+S)`,
     icon: <WorkflowStudioIcon size={19} />,
     active: mode === "studio",
     isWorkspaceMode: true,
@@ -170,7 +170,7 @@ export default function ModeSwitcher({
   if (onToggleOutputsHidden) {
     bottomItems.push({
       id: "outputs-visibility",
-      label: `${outputsHidden ? t.showOutputs : t.hideOutputs} (Ctrl+8)`,
+      label: `${outputsHidden ? t.showOutputs : t.hideOutputs} (Alt+H)`,
       icon: outputsHidden ? <EyeOff size={19} /> : <Eye size={19} />,
       active: outputsHidden,
       isWorkspaceMode: false,
@@ -181,7 +181,7 @@ export default function ModeSwitcher({
   if (onOpenSettings) {
     bottomItems.push({
       id: "settings",
-      label: `${t.settings} (Ctrl+9)`,
+      label: `${t.settings} (Alt+E)`,
       icon: <Settings size={19} />,
       active: settingsOpen,
       isWorkspaceMode: false,

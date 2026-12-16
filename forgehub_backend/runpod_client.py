@@ -450,3 +450,50 @@ class RunPodClient:
                 return result
             await asyncio.sleep(poll_interval)
         return {"id": job_id, "status": "TIMED_OUT", "error": f"job exceeded {timeout}s"}
+
+
+async def get_account_balance(api_key: str | None = None) -> dict[str, Any]:
+    """Fetch RunPod account balance via REST v2 (/v2/billing/balance) with GraphQL fallback."""
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+
+    headers = {"Authorization": f"Bearer {key}"}
+    timeout = aiohttp.ClientTimeout(total=15)
+    async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+        rest_error: str | None = None
+        try:
+            async with session.get("https://api.runpod.io/v2/billing/balance") as resp:
+                body = await resp.text()
+                if resp.ok:
+                    data = json.loads(body) if body else {}
+                    if isinstance(data, dict) and data.get("balanceAmount") is not None:
+                        return {
+                            "balance_usd": float(data["balanceAmount"]),
+                            "billing_mode": str(data.get("billingMode") or "") or None,
+                            "spend_per_hr": None,
+                            "source": "rest_v2",
+                        }
+                    rest_error = f"RunPod REST v2 missing balanceAmount: {body[:200]}"
+                else:
+                    rest_error = f"RunPod REST v2 HTTP {resp.status}: {body[:200]}"
+        except Exception as exc:
+            rest_error = str(exc)
+
+        # Fallback to GraphQL myself query
+        gql_payload = {"query": "query { myself { clientBalance currentSpendPerHr } }"}
+        async with session.post("https://api.runpod.io/graphql", json=gql_payload) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"{rest_error or 'RunPod REST v2 failed'}; GraphQL HTTP {resp.status}: {body[:200]}")
+            data = json.loads(body) if body else {}
+            myself = data.get("data", {}).get("myself") if isinstance(data, dict) else None
+            if not isinstance(myself, dict) or myself.get("clientBalance") is None:
+                raise RuntimeError(rest_error or f"RunPod GraphQL missing clientBalance: {body[:200]}")
+            spend = myself.get("currentSpendPerHr")
+            return {
+                "balance_usd": float(myself["clientBalance"]),
+                "billing_mode": None,
+                "spend_per_hr": float(spend) if spend is not None else None,
+                "source": "graphql",
+            }

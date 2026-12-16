@@ -192,3 +192,57 @@ def test_job_store_prompt_translation_roundtrip_and_bilingual_search(tmp_path: P
     jobs, total = store.list_jobs(q="pôr do sol", check_files=False)
     assert total == 1
     assert jobs[0].job_id == "job-tr-1"
+
+
+def test_translate_with_unsaved_api_key_and_model_override():
+    _cache.clear()
+    old_gem = SETTINGS.translator_gemini_api_key
+    SETTINGS.translator_gemini_api_key = ""
+    try:
+        gem_session = _mock_aiohttp_session(
+            {"candidates": [{"content": {"parts": [{"text": "Cinematic lighting"}]}}]}
+        )
+        with patch("forgehub_backend.translator.aiohttp.ClientSession", return_value=gem_session):
+            res = asyncio.run(
+                translate_text(
+                    text="Iluminação cinematográfica",
+                    source_lang="pt-BR",
+                    target_lang="en",
+                    provider="gemini",
+                    api_key="unsaved-gem-key",
+                    model="gemini-3.5-flash-lite",
+                )
+            )
+        assert res["translated_text"] == "Cinematic lighting"
+        assert res["cached"] is False
+        call_args = gem_session.post.call_args
+        assert "gemini-3.5-flash-lite:generateContent" in call_args.args[0]
+        assert call_args.kwargs["params"]["key"] == "unsaved-gem-key"
+    finally:
+        SETTINGS.translator_gemini_api_key = old_gem
+
+
+def test_list_gemini_models_filters_and_endpoint():
+    from fastapi.testclient import TestClient
+    from forgehub_backend import main as backend_main
+    from forgehub_backend.translator import list_gemini_models
+
+    payload = {
+        "models": [
+            {"name": "models/gemini-2.5-flash", "displayName": "Gemini 2.5 Flash", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-3.5-flash-lite", "displayName": "Gemini 3.5 Flash Lite", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-embedding-001", "displayName": "Embedding", "supportedGenerationMethods": ["embedContent"]},
+            {"name": "models/imagen-3.0-generate-002", "displayName": "Imagen 3", "supportedGenerationMethods": ["predict"]},
+            {"name": "models/gemini-2.5-flash-tts", "displayName": "TTS", "supportedGenerationMethods": ["generateContent"]},
+        ]
+    }
+    session = _mock_aiohttp_session(payload)
+    with patch("forgehub_backend.translator.aiohttp.ClientSession", return_value=session):
+        models = asyncio.run(list_gemini_models(api_key="test-key"))
+    assert [m["id"] for m in models] == ["gemini-2.5-flash", "gemini-3.5-flash-lite"]
+
+    with patch("forgehub_backend.translator.list_gemini_models", return_value=models):
+        with TestClient(backend_main.app) as client:
+            resp = client.post("/translator/gemini-models", json={"api_key": "test-key"})
+            assert resp.status_code == 200
+            assert resp.json()["models"] == models
