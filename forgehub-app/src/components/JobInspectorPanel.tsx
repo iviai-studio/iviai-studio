@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import type { ForgeHubClient, JobOutput, JobRecord, OutputFile, OutputJobLookup } from "../api";
-import { useT } from "../i18n";
+import { format, useT } from "../i18n";
 import { formatBytes } from "./ActiveJobsBar";
 import JobTimingMetrics from "./JobTimingMetrics";
 import OutputThumb from "./OutputThumb";
@@ -427,6 +427,35 @@ export default function JobInspectorPanel({
                 <div className="max-h-48 select-text overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-text">
                   {rawPrompt || expandedPrompt}
                 </div>
+                {job?.prompt_translation?.native_prompt && (
+                  <div className="border-t border-border/60 pt-2">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-accent/90">
+                        {format(t.translatorNativePromptLabel, job.prompt_translation.native_lang)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyText("nativePrompt", job.prompt_translation!.native_prompt)}
+                        className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] text-muted transition-colors hover:border-border-strong hover:text-text"
+                      >
+                        {copiedKey === "nativePrompt" ? (
+                          <>
+                            <Check size={9} className="text-emerald-400" />
+                            {t.copied}
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={9} />
+                            {t.copy}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="max-h-36 select-text overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-text/90">
+                      {job.prompt_translation.native_prompt}
+                    </div>
+                  </div>
+                )}
                 {expandedPrompt && expandedPrompt !== rawPrompt && (
                   <div className="border-t border-border/60 pt-2">
                     <div className="mb-1 flex items-center justify-between gap-2">

@@ -460,6 +460,19 @@ export default function OutputsGallery({
             return (
               <div
                 key={k}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(
+                    "application/x-forgehub-output",
+                    JSON.stringify({
+                      filename: o.filename,
+                      subfolder: o.subfolder,
+                      url: o.url,
+                      remote_url: o.remote_url,
+                      media_type: o.media_type,
+                    })
+                  );
+                }}
                 onContextMenu={(e) => openCardContextMenu(o, e)}
                 className={`group relative aspect-video overflow-hidden rounded-lg border bg-bg transition-all duration-150 ${
                   isSel

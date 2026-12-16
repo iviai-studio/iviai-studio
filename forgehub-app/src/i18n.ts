@@ -105,6 +105,46 @@ export interface Translations {
   enhancerDefaultEngineHint: string;
   enhancerSendImages: string;
   enhancerSendImagesHint: string;
+  translatorBtn: string;
+  translatorTitle: string;
+  translatorSectionTitle: string;
+  translatorNativeLang: string;
+  translatorNativeAuto: string;
+  translatorProvider: string;
+  translatorProviderGoogleFree: string;
+  translatorProviderGoogleCloud: string;
+  translatorProviderGemini: string;
+  translatorProviderLlm: string;
+  translatorGoogleCloudKey: string;
+  translatorGoogleCloudMonthlyChars: string;
+  translatorGeminiKey: string;
+  translatorGeminiModel: string;
+  translatorLlmStatusOk: string;
+  translatorLlmStatusMissing: string;
+  translatorOpenLlmSettings: string;
+  translatorTestBtn: string;
+  translatorTesting: string;
+  translatorTestOk: string;
+  translatorAutoTranslate: string;
+  translatorTranslateNow: string;
+  translatorApplyBtn: string;
+  translatorRevertBtn: string;
+  translatorTranslating: string;
+  translatorSynced: string;
+  translatorPaused: string;
+  translatorDivergenceBanner: string;
+  translatorDivergenceUpdateNative: string;
+  translatorDivergenceKeepNative: string;
+  translatorFallbackGoogleFree: string;
+  translatorVisualContext: string;
+  translatorMediaPanelTitle: string;
+  translatorMediaEmpty: string;
+  translatorFromOutputs: string;
+  translatorUploadMedia: string;
+  translatorInsertRef: string;
+  translatorNativePromptLabel: string;
+  translatorFloatMode: string;
+  translatorModalMode: string;
   history: string;
   historyLoading: string;
   historyEmpty: string;
@@ -968,6 +1008,46 @@ export const translations: Record<Language, Translations> = {
     enhancerDefaultEngineHint: "Choose whether workflows with an Enhancer default to QwenVL on the worker or Prompt Assist (LLM).",
     enhancerSendImages: "Send reference images to LLM (Vision)",
     enhancerSendImagesHint: "Attach input images when enhancing I2V/Edit prompts; falls back to text-only if the model doesn't support vision.",
+    translatorBtn: "Translate",
+    translatorTitle: "Prompt Translator",
+    translatorSectionTitle: "Prompt Translator",
+    translatorNativeLang: "Native language",
+    translatorNativeAuto: "Auto (OS: {0})",
+    translatorProvider: "Translation engine",
+    translatorProviderGoogleFree: "Google Translate (Free)",
+    translatorProviderGoogleCloud: "Google Cloud Translation API",
+    translatorProviderGemini: "Google Gemini (AI Studio)",
+    translatorProviderLlm: "ForgeHub LLM",
+    translatorGoogleCloudKey: "Google Cloud API Key",
+    translatorGoogleCloudMonthlyChars: "Monthly usage: {0} / 500,000 chars",
+    translatorGeminiKey: "Gemini API Key",
+    translatorGeminiModel: "Gemini Model",
+    translatorLlmStatusOk: "LLM configured",
+    translatorLlmStatusMissing: "LLM not configured",
+    translatorOpenLlmSettings: "Configure LLM",
+    translatorTestBtn: "Test translation",
+    translatorTesting: "Testing…",
+    translatorTestOk: "OK: {0}",
+    translatorAutoTranslate: "Auto-translate",
+    translatorTranslateNow: "Translate now",
+    translatorApplyBtn: "Apply to Prompt",
+    translatorRevertBtn: "Revert",
+    translatorTranslating: "Translating…",
+    translatorSynced: "Synced",
+    translatorPaused: "Paused",
+    translatorDivergenceBanner: "The English prompt was modified outside the translator.",
+    translatorDivergenceUpdateNative: "Update native text",
+    translatorDivergenceKeepNative: "Keep previous native",
+    translatorFallbackGoogleFree: "Use Google Translate (Free) now",
+    translatorVisualContext: "Use selected image as visual context",
+    translatorMediaPanelTitle: "Job Input Media",
+    translatorMediaEmpty: "Drop images/videos here or import from Outputs",
+    translatorFromOutputs: "From Outputs",
+    translatorUploadMedia: "Upload",
+    translatorInsertRef: "Insert ref",
+    translatorNativePromptLabel: "Native prompt ({0})",
+    translatorFloatMode: "Floating panel",
+    translatorModalMode: "Modal view",
     history: "History",
     historyLoading: "Loading…",
     historyEmpty: "No prompts embedded in outputs yet",
@@ -1809,6 +1889,46 @@ export const translations: Record<Language, Translations> = {
     enhancerDefaultEngineHint: "Scegli se i workflow con Enhancer usano di default QwenVL sul worker oppure Assist prompt (LLM).",
     enhancerSendImages: "Invia immagini di riferimento all'LLM (Vision)",
     enhancerSendImagesHint: "Allega le immagini di input per migliorare prompt I2V/Edit; usa solo testo se il modello non supporta vision.",
+    translatorBtn: "Traduci",
+    translatorTitle: "Traduttore Prompt",
+    translatorSectionTitle: "Traduttore Prompt",
+    translatorNativeLang: "Lingua nativa",
+    translatorNativeAuto: "Auto (SO: {0})",
+    translatorProvider: "Motore di traduzione",
+    translatorProviderGoogleFree: "Google Traduttore (Gratuito)",
+    translatorProviderGoogleCloud: "Google Cloud Translation API",
+    translatorProviderGemini: "Google Gemini (AI Studio)",
+    translatorProviderLlm: "ForgeHub LLM",
+    translatorGoogleCloudKey: "API Key Google Cloud",
+    translatorGoogleCloudMonthlyChars: "Uso mensile: {0} / 500.000 caratteri",
+    translatorGeminiKey: "API Key Gemini",
+    translatorGeminiModel: "Modello Gemini",
+    translatorLlmStatusOk: "LLM configurato",
+    translatorLlmStatusMissing: "LLM non configurato",
+    translatorOpenLlmSettings: "Configura LLM",
+    translatorTestBtn: "Testa traduzione",
+    translatorTesting: "Test in corso…",
+    translatorTestOk: "OK: {0}",
+    translatorAutoTranslate: "Auto-traduci",
+    translatorTranslateNow: "Traduci ora",
+    translatorApplyBtn: "Applica al Prompt",
+    translatorRevertBtn: "Ripristina",
+    translatorTranslating: "Traduzione…",
+    translatorSynced: "Sincronizzato",
+    translatorPaused: "In pausa",
+    translatorDivergenceBanner: "Il prompt in inglese è stato modificato esternamente.",
+    translatorDivergenceUpdateNative: "Aggiorna testo nativo",
+    translatorDivergenceKeepNative: "Mantieni testo precedente",
+    translatorFallbackGoogleFree: "Usa Google Traduttore (Gratuito) ora",
+    translatorVisualContext: "Usa immagine selezionata come contesto visivo",
+    translatorMediaPanelTitle: "Media di Input del Job",
+    translatorMediaEmpty: "Trascina immagini/video qui o importa dagli Output",
+    translatorFromOutputs: "Dagli Output",
+    translatorUploadMedia: "Carica",
+    translatorInsertRef: "Inserisci rif.",
+    translatorNativePromptLabel: "Prompt nativo ({0})",
+    translatorFloatMode: "Pannello flottante",
+    translatorModalMode: "Vista modale",
     history: "Cronologia",
     historyLoading: "Caricamento…",
     historyEmpty: "Nessun prompt salvato negli output",
@@ -2650,6 +2770,46 @@ export const translations: Record<Language, Translations> = {
     enhancerDefaultEngineHint: "Elige si los workflows con Enhancer usan por defecto QwenVL en el worker o Asistente de prompt (LLM).",
     enhancerSendImages: "Enviar imágenes de referencia al LLM (Visión)",
     enhancerSendImagesHint: "Adjunta imágenes de entrada al mejorar prompts I2V/Edit; usa solo texto si el modelo no soporta visión.",
+    translatorBtn: "Traducir",
+    translatorTitle: "Traductor de Prompts",
+    translatorSectionTitle: "Traductor de Prompts",
+    translatorNativeLang: "Idioma nativo",
+    translatorNativeAuto: "Auto (SO: {0})",
+    translatorProvider: "Motor de traducción",
+    translatorProviderGoogleFree: "Google Traductor (Gratis)",
+    translatorProviderGoogleCloud: "Google Cloud Translation API",
+    translatorProviderGemini: "Google Gemini (AI Studio)",
+    translatorProviderLlm: "ForgeHub LLM",
+    translatorGoogleCloudKey: "API Key de Google Cloud",
+    translatorGoogleCloudMonthlyChars: "Uso mensual: {0} / 500,000 caracteres",
+    translatorGeminiKey: "API Key de Gemini",
+    translatorGeminiModel: "Modelo Gemini",
+    translatorLlmStatusOk: "LLM configurado",
+    translatorLlmStatusMissing: "LLM no configurado",
+    translatorOpenLlmSettings: "Configurar LLM",
+    translatorTestBtn: "Probar traducción",
+    translatorTesting: "Probando…",
+    translatorTestOk: "OK: {0}",
+    translatorAutoTranslate: "Auto-traducir",
+    translatorTranslateNow: "Traducir ahora",
+    translatorApplyBtn: "Aplicar al Prompt",
+    translatorRevertBtn: "Revertir",
+    translatorTranslating: "Traduciendo…",
+    translatorSynced: "Sincronizado",
+    translatorPaused: "En pausa",
+    translatorDivergenceBanner: "El prompt en inglés fue modificado externamente.",
+    translatorDivergenceUpdateNative: "Actualizar texto nativo",
+    translatorDivergenceKeepNative: "Mantener texto anterior",
+    translatorFallbackGoogleFree: "Usar Google Traductor (Gratis) ahora",
+    translatorVisualContext: "Usar imagen seleccionada como contexto visual",
+    translatorMediaPanelTitle: "Medios de Entrada del Job",
+    translatorMediaEmpty: "Arrastra imágenes/videos aquí o importa desde Outputs",
+    translatorFromOutputs: "Desde Outputs",
+    translatorUploadMedia: "Subir",
+    translatorInsertRef: "Insertar ref.",
+    translatorNativePromptLabel: "Prompt nativo ({0})",
+    translatorFloatMode: "Panel flotante",
+    translatorModalMode: "Vista modal",
     history: "Historial",
     historyLoading: "Cargando…",
     historyEmpty: "No hay prompts guardados en las salidas",
@@ -3491,6 +3651,46 @@ export const translations: Record<Language, Translations> = {
     enhancerDefaultEngineHint: "Escolha se os workflows com aprimorador usam por padrão o QwenVL no worker ou o Assistente de Prompt (LLM).",
     enhancerSendImages: "Enviar imagens de referência para o LLM (Visão)",
     enhancerSendImagesHint: "Anexa imagens de entrada ao aprimorar prompts I2V/Edit; usa apenas texto se o modelo não suportar visão.",
+    translatorBtn: "Traduzir",
+    translatorTitle: "Tradutor de Prompts",
+    translatorSectionTitle: "Tradutor de Prompts",
+    translatorNativeLang: "Idioma nativo",
+    translatorNativeAuto: "Automático (S.O.: {0})",
+    translatorProvider: "Motor de tradução",
+    translatorProviderGoogleFree: "Google Tradutor (Gratuito)",
+    translatorProviderGoogleCloud: "Google Cloud Translation API",
+    translatorProviderGemini: "Google Gemini (AI Studio)",
+    translatorProviderLlm: "ForgeHub LLM",
+    translatorGoogleCloudKey: "API Key do Google Cloud",
+    translatorGoogleCloudMonthlyChars: "Uso mensal: {0} / 500.000 caracteres",
+    translatorGeminiKey: "API Key do Gemini",
+    translatorGeminiModel: "Modelo Gemini",
+    translatorLlmStatusOk: "LLM configurado",
+    translatorLlmStatusMissing: "LLM não configurado",
+    translatorOpenLlmSettings: "Configurar LLM",
+    translatorTestBtn: "Testar tradução",
+    translatorTesting: "Testando…",
+    translatorTestOk: "OK: {0}",
+    translatorAutoTranslate: "Auto-traduzir",
+    translatorTranslateNow: "Traduzir agora",
+    translatorApplyBtn: "Aplicar ao Prompt",
+    translatorRevertBtn: "Reverter",
+    translatorTranslating: "Traduzindo…",
+    translatorSynced: "Sincronizado",
+    translatorPaused: "Pausado",
+    translatorDivergenceBanner: "O prompt em inglês foi modificado externamente.",
+    translatorDivergenceUpdateNative: "Atualizar texto nativo",
+    translatorDivergenceKeepNative: "Manter texto anterior",
+    translatorFallbackGoogleFree: "Usar Google Tradutor (Gratuito) agora",
+    translatorVisualContext: "Usar imagem selecionada como contexto visual",
+    translatorMediaPanelTitle: "Mídias de Entrada do Job",
+    translatorMediaEmpty: "Arraste imagens/vídeos aqui ou importe dos Outputs",
+    translatorFromOutputs: "Dos Outputs",
+    translatorUploadMedia: "Enviar",
+    translatorInsertRef: "Inserir ref.",
+    translatorNativePromptLabel: "Prompt nativo ({0})",
+    translatorFloatMode: "Painel flutuante",
+    translatorModalMode: "Modo modal",
     history: "Histórico",
     historyLoading: "Carregando…",
     historyEmpty: "Nenhum prompt incorporado nas saídas ainda",

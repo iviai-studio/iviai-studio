@@ -368,6 +368,13 @@ async def config():
     }
 
 
+def _get_translator_gcloud_chars() -> int:
+    from forgehub_backend.translator import get_gcloud_monthly_chars
+
+    store = getattr(app.state, "job_store", None)
+    return get_gcloud_monthly_chars(store)
+
+
 @app.get("/settings")
 async def get_settings():
     return {
@@ -397,6 +404,12 @@ async def get_settings():
         "runpod_s3_bucket": SETTINGS.runpod_s3_bucket,
         "runpod_s3_datacenter": SETTINGS.runpod_s3_datacenter,
         "batch_concurrency": SETTINGS.batch_concurrency,
+        "translator_native_lang": SETTINGS.translator_native_lang,
+        "translator_provider": SETTINGS.translator_provider,
+        "translator_google_cloud_key_set": bool(SETTINGS.translator_google_cloud_key),
+        "translator_gemini_api_key_set": bool(SETTINGS.translator_gemini_api_key),
+        "translator_gemini_model": SETTINGS.translator_gemini_model,
+        "translator_gcloud_monthly_chars": _get_translator_gcloud_chars(),
         **get_data_dir_info(),
     }
 
@@ -413,6 +426,30 @@ async def put_settings(body: dict):
     else:
         app.state.backend = get_backend()
     return await get_settings()
+
+
+@app.post("/translate")
+async def translate_prompt_endpoint(body: dict):
+    from forgehub_backend.models import TranslateRequest, TranslateResponse
+    from forgehub_backend.translator import translate_text
+
+    req = TranslateRequest.model_validate(body)
+    store = getattr(app.state, "job_store", None)
+    try:
+        res = await translate_text(
+            text=req.text,
+            source_lang=req.source_lang,
+            target_lang=req.target_lang,
+            provider=req.provider,
+            preserve_tokens=req.preserve_tokens,
+            images=req.images,
+            store=store,
+        )
+        return TranslateResponse.model_validate(res)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/comfy-cloud/test")
@@ -2159,6 +2196,7 @@ async def _submit_single_job(
                 "batch_id": batch_id,
                 "batch_index": batch_index,
                 "batch_total": batch_total,
+                "prompt_translation": request.prompt_translation.model_dump() if request.prompt_translation else None,
             },
             public_endpoint=meta.public_endpoint,
             provider=provider,
@@ -2188,6 +2226,7 @@ async def _submit_single_job(
                 batch_id=batch_id,
                 batch_index=batch_index,
                 batch_total=batch_total,
+                prompt_translation=request.prompt_translation,
             ))
         except Exception:
             pass
@@ -2209,6 +2248,11 @@ def _make_batch_submitter(catalog: WorkflowCatalog, backend, batch: BatchRecord)
         media_slots=dict(req_data.get("media_slots") or {}),
         extra_data=dict(req_data.get("extra_data") or {}),
         client_id=req_data.get("client_id"),
+        prompt_translation=(
+            PromptTranslation.model_validate(req_data["prompt_translation"])
+            if req_data.get("prompt_translation")
+            else None
+        ),
     )
 
     async def _submit_iter(idx: int) -> str:

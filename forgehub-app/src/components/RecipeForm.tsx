@@ -1,6 +1,6 @@
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, EyeOff, Film, History, ImagePlus, Music, RotateCcw, Search, Sparkles, X, XCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, EyeOff, Film, History, ImagePlus, Languages, Music, RotateCcw, Search, Sparkles, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { DirectorConfig, EnhancerEngine, ForgeHubClient, JobRecord, WorkflowParam } from "../api";
+import type { DirectorConfig, EnhancerEngine, ForgeHubClient, JobRecord, PromptTranslation, WorkflowParam } from "../api";
 import DirectorStoryboardEditor from "./DirectorStoryboardEditor";
 import { effectiveRole, firstWithRole, hasRole, primaryPromptKey } from "../paramRoles";
 import { Card, Label, Select, TextArea, TextInput, Toggle } from "./ui";
@@ -427,6 +427,9 @@ interface Props {
   onSelectParam?: (paramKey: string) => void;
   scrollToParam?: { key: string; seq: number } | null;
   directorConfig?: DirectorConfig | null;
+  promptTranslation?: PromptTranslation | null;
+  onPromptTranslationChange?: (t: PromptTranslation | null) => void;
+  onOpenTranslator?: () => void;
 }
 
 export default function RecipeForm({
@@ -453,6 +456,9 @@ export default function RecipeForm({
   onSelectParam,
   scrollToParam = null,
   directorConfig = null,
+  promptTranslation = null,
+  onPromptTranslationChange,
+  onOpenTranslator,
 }: Props) {
   const t = useT();
   const [storyboardVisual, setStoryboardVisual] = useState(true);
@@ -1050,6 +1056,26 @@ export default function RecipeForm({
                     {storyboardVisual ? "Raw Text" : "Storyboard"}
                   </button>
                 )}
+                {hasRole(parameters, "primary_prompt") && onOpenTranslator && (
+                  <button
+                    type="button"
+                    onClick={onOpenTranslator}
+                    title={`${t.translatorBtn} (Alt+T)`}
+                    className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium normal-case tracking-normal transition-colors ${
+                      promptTranslation?.native_prompt
+                        ? "border-accent/60 bg-accent/15 text-accent"
+                        : "border-border text-muted hover:border-border-strong hover:text-text"
+                    }`}
+                  >
+                    <Languages size={11} />
+                    {t.translatorBtn}
+                    {promptTranslation?.native_prompt && (
+                      <span className="rounded bg-accent/20 px-1 text-[8px] font-semibold uppercase">
+                        {promptTranslation.native_lang.split("-")[0]}⇄EN
+                      </span>
+                    )}
+                  </button>
+                )}
                 {chatEnabled && workflowId && hasRole(parameters, "primary_prompt") && (
                   <button
                     type="button"
@@ -1101,7 +1127,8 @@ export default function RecipeForm({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setValue("prompt", rawPrompt || expPrompt);
+                                    setValue(primaryPromptKey(parameters), rawPrompt || expPrompt);
+                                    onPromptTranslationChange?.(job.prompt_translation ?? null);
                                     setHistoryOpen(false);
                                   }}
                                   title={`${t.usePromptOnly}: ${rawPrompt || expPrompt || job.workflow_name}`}
@@ -1110,6 +1137,11 @@ export default function RecipeForm({
                                   <div className="line-clamp-2 text-[11px] leading-snug text-text">
                                     {rawPrompt || expPrompt || t.noPrompt}
                                   </div>
+                                  {job.prompt_translation?.native_prompt && (
+                                    <div className="mt-0.5 line-clamp-1 text-[10px] leading-snug text-accent/80">
+                                      [{job.prompt_translation.native_lang}] {job.prompt_translation.native_prompt}
+                                    </div>
+                                  )}
                                   {expPrompt && expPrompt !== rawPrompt && (
                                     <div className="mt-0.5 line-clamp-1 text-[10px] leading-snug text-faint">
                                       {expPrompt}

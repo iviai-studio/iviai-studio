@@ -250,3 +250,25 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Implement a persistent 52px VSCode-style **Left Activity Bar** (`ModeSwitcher.tsx`) at the root of `App.tsx` ordered `Ctrl+1..9` (`Workflows`, `Outputs`, `Job History`, `Prompt Assist`, `Video Editor` at top; `Wildcard Manager`, `Workflow Studio`, `Hide/Show Outputs`, `Settings` at bottom, keeping `Ctrl+,` as an alias for Settings). Unify `Outputs` and `Job History` (`JobsHistoryView.tsx`) between full-window 3-pane views and mutually-exclusive non-blocking left compact panels (`left-[52px]`, `OutputsGallery`, `JobsHistoryDrawer`, `ChatDrawer`). Move `EndpointSwitcher` into a global 28px bottom Status Bar, center the Workflows header execution controls, and require `Ctrl+Alt+Enter` (and `Ctrl+Alt++/-` for batch count) instead of `Ctrl+Enter`.
 - **Alternatives Considered:** Placing the mode rail on the right panel; keeping `Ctrl+Enter` for execution; keeping `JobsHistoryDrawer` as a full-screen modal backdrop.
 - **Consequences:** Maximizes vertical sidebar space, keeps the main workflow form unobstructed when inspecting Outputs/History/Prompt Assist, makes `EndpointSwitcher` available in all 5 modes, and prevents accidental job runs from textareas.
+
+---
+
+## ADR-021: Pluggable 4-Engine Prompt Translator with Token Protection
+
+- **Date:** 2026-12-15
+- **Status:** Accepted
+- **Context:** Users authoring prompts in their native language need accurate English translations for diffusion/video models without corrupting ForgeHub syntax (`__wildcards__`, `<lora:...>`, `(weight:1.2)`). Embedding a logged-in Google Translate webview in Electron is blocked by Google's browser security checks and relies on fragile DOM scraping.
+- **Decision:** Implement `forgehub_backend/translator.py` (`POST /translate`) with 4 selectable engines: `google_free` (zero-config NMT default), `google_cloud` (official v2 API with local monthly 500k char tracking), `gemini` (Google AI Studio with optional visual context), and `llm` (reusing ForgeHub's configured OpenAI-compatible LLM). Protect prompt tokens with `[[FHn]]` placeholders before translation and cache results in a 200-entry in-memory LRU cache.
+- **Alternatives Considered:** Embedding a logged-in Electron `BrowserWindow` to `translate.google.com`.
+- **Consequences:** Works out of the box with zero setup while allowing users to opt into personal Google Cloud/Gemini accounts or local/remote LLMs, preserving wildcards and weights reliably.
+
+---
+
+## ADR-022: Full-Screen 2-Area `translate` Workspace & Non-Intrusive `prompt_translation_json` Persistence
+
+- **Date:** 2026-12-15
+- **Status:** Accepted
+- **Context:** Comparing long native/English prompts alongside reference images/videos in a modal felt cramped, and storing native prompt text inside workflow `parameters` would pollute ComfyUI/RunPod payloads.
+- **Decision:** Expose `translate` as a full-screen Left Activity Bar mode (`PromptTranslatorView.tsx`) split into 2 large areas (Job Input Media & Thumbnails on the left, Bidirectional Translation on the right) that reuses the existing Outputs drawer for media selection. Persist `{ native_lang, native_prompt, english_prompt, provider }` in a dedicated `jobs.prompt_translation_json` SQLite column.
+- **Alternatives Considered:** Keeping a 3-panel modal with an embedded Outputs picker; storing native prompts inside `parameters_json`.
+- **Consequences:** Gives maximum screen real estate for media-assisted prompt writing, keeps workflow execution payloads clean, enables bilingual job history search, and restores both languages on `importJobToForm`.

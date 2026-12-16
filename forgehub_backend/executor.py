@@ -37,7 +37,7 @@ from forgehub_backend.files import (
     thumb_url,
 )
 from forgehub_backend.job_store import TERMINAL_STATUSES, JobStore, media_type_for
-from forgehub_backend.models import BatchRecord, ExecutionStatus, JobOutput, JobRecord, OutputFile
+from forgehub_backend.models import BatchRecord, ExecutionStatus, JobOutput, JobRecord, OutputFile, PromptTranslation
 from forgehub_backend.runpod_client import RunPodClient
 
 
@@ -885,6 +885,15 @@ class RunPodServerlessBackend:
                 batch_id=str(batch_id) if batch_id else None,
                 batch_index=int(batch_index) if batch_index is not None else None,
                 batch_total=int(batch_total) if batch_total is not None else None,
+                prompt_translation=(
+                    PromptTranslation.model_validate(meta_dict["prompt_translation"])
+                    if isinstance(meta_dict.get("prompt_translation"), dict)
+                    else (
+                        meta_dict.get("prompt_translation")
+                        if isinstance(meta_dict.get("prompt_translation"), PromptTranslation)
+                        else None
+                    )
+                ),
             ))
         except Exception as exc:
             print(f"[executor] failed to persist queued job {job_id}: {exc}", flush=True)

@@ -3,6 +3,7 @@ import {
   Cloud,
   FolderOpen,
   HardDrive,
+  Languages,
   MessageSquare,
   RefreshCw,
   Settings,
@@ -21,9 +22,15 @@ import type {
   RemoteMediaCleanup,
   RunpodEndpoint,
   StorageCleanupSummary,
+  TranslatorProvider,
   UpdateInfo,
 } from "../api";
 import { LANGUAGES, Language, format, useLang, useT } from "../i18n";
+import {
+  TRANSLATOR_LANGUAGES,
+  getTranslatorLanguageLabel,
+  resolveNativeLanguage,
+} from "../utils/translatorLanguages";
 import { formatBytes } from "./ActiveJobsBar";
 import { GALLERY_PAGE_SIZES, GalleryPaginationMode } from "./OutputsGallery";
 import RunpodConcurrencyCard from "./settings/RunpodConcurrencyCard";
@@ -139,6 +146,17 @@ export default function SettingsDialog({
   const [llmKeySet, setLlmKeySet] = useState(false);
   const [enhancerDefaultEngine, setEnhancerDefaultEngine] = useState<EnhancerEngine>("qwenvl");
   const [enhancerSendImages, setEnhancerSendImages] = useState(true);
+  const [translatorNativeLang, setTranslatorNativeLang] = useState("auto");
+  const [translatorProvider, setTranslatorProvider] = useState<TranslatorProvider>("google_free");
+  const [translatorGoogleCloudKey, setTranslatorGoogleCloudKey] = useState("");
+  const [translatorGoogleCloudKeySet, setTranslatorGoogleCloudKeySet] = useState(false);
+  const [translatorGeminiKey, setTranslatorGeminiKey] = useState("");
+  const [translatorGeminiKeySet, setTranslatorGeminiKeySet] = useState(false);
+  const [translatorGeminiModel, setTranslatorGeminiModel] = useState("gemini-2.5-flash");
+  const [translatorGcloudChars, setTranslatorGcloudChars] = useState(0);
+  const [osLocale, setOsLocale] = useState("");
+  const [translatorTesting, setTranslatorTesting] = useState(false);
+  const [translatorTestMsg, setTranslatorTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -377,6 +395,21 @@ export default function SettingsDialog({
     const loadedSendImages = s.enhancer_send_images !== false;
     setEnhancerDefaultEngine(loadedDefaultEngine);
     setEnhancerSendImages(loadedSendImages);
+    setTranslatorNativeLang(s.translator_native_lang || "auto");
+    setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
+    setTranslatorGoogleCloudKeySet(Boolean(s.translator_google_cloud_key_set));
+    setTranslatorGeminiKeySet(Boolean(s.translator_gemini_api_key_set));
+    setTranslatorGeminiModel(s.translator_gemini_model || "gemini-2.5-flash");
+    setTranslatorGcloudChars(Number(s.translator_gcloud_monthly_chars || 0));
+    setTranslatorGoogleCloudKey("");
+    setTranslatorGeminiKey("");
+    setTranslatorTestMsg(null);
+    const fhBridge = (window as unknown as { forgehub?: ForgehubBridge }).forgehub;
+    if (fhBridge?.getSystemLocale) {
+      fhBridge.getSystemLocale().then((loc: string) => setOsLocale(loc || "")).catch(() => {});
+    } else if (typeof navigator !== "undefined") {
+      setOsLocale(navigator.language || "");
+    }
     setS3IdSet(s.runpod_s3_access_id_set);
     setS3SecretSet(s.runpod_s3_access_secret_set);
     setS3Bucket(s.runpod_s3_bucket);
@@ -769,6 +802,11 @@ export default function SettingsDialog({
         chat_llm_key: llmKey || undefined,
         enhancer_default_engine: enhancerDefaultEngine,
         enhancer_send_images: enhancerSendImages,
+        translator_native_lang: translatorNativeLang,
+        translator_provider: translatorProvider,
+        translator_google_cloud_key: translatorGoogleCloudKey || undefined,
+        translator_gemini_api_key: translatorGeminiKey || undefined,
+        translator_gemini_model: translatorGeminiModel.trim() || "gemini-2.5-flash",
         runpod_s3_access_id: s3AccessId || undefined,
         runpod_s3_access_secret: s3AccessSecret || undefined,
         runpod_s3_bucket: s3Bucket || undefined,
@@ -778,6 +816,10 @@ export default function SettingsDialog({
       setKeySet(s.runpod_api_key_set);
       setComfyCloudKeySet(Boolean(s.comfy_cloud_api_key_set));
       setLlmKeySet(s.chat_llm_key_set);
+      setTranslatorGoogleCloudKeySet(Boolean(s.translator_google_cloud_key_set));
+      setTranslatorGeminiKeySet(Boolean(s.translator_gemini_api_key_set));
+      setTranslatorGoogleCloudKey("");
+      setTranslatorGeminiKey("");
       setS3IdSet(s.runpod_s3_access_id_set);
       setS3SecretSet(s.runpod_s3_access_secret_set);
       setApiKey("");
@@ -922,6 +964,154 @@ export default function SettingsDialog({
                       </option>
                     ))}
                   </Select>
+                </div>
+
+                {/* Prompt Translator */}
+                <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                      <Languages size={13} className="text-accent" />
+                      {t.translatorSectionTitle}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={translatorTesting}
+                      onClick={async () => {
+                        setTranslatorTesting(true);
+                        setTranslatorTestMsg(null);
+                        try {
+                          const resolved = resolveNativeLanguage(translatorNativeLang, osLocale, lang);
+                          const res = await client.translatePrompt({
+                            text: "cinema lighting, golden hour",
+                            source_lang: "en",
+                            target_lang: resolved,
+                            provider: translatorProvider,
+                          });
+                          setTranslatorTestMsg({ ok: true, text: format(t.translatorTestOk, res.translated_text) });
+                        } catch (e) {
+                          setTranslatorTestMsg({ ok: false, text: extractApiError(e) });
+                        } finally {
+                          setTranslatorTesting(false);
+                        }
+                      }}
+                      className="rounded-md border border-border bg-bg-elev px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-text disabled:opacity-50"
+                    >
+                      {translatorTesting ? t.translatorTesting : t.translatorTestBtn}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[12px] text-muted">{t.translatorNativeLang}</span>
+                    <Select
+                      value={translatorNativeLang}
+                      onChange={(e) => setTranslatorNativeLang(e.target.value)}
+                      className="w-56 py-1.5 text-[12px]"
+                    >
+                      <option value="auto">
+                        {format(
+                          t.translatorNativeAuto,
+                          getTranslatorLanguageLabel(resolveNativeLanguage("auto", osLocale, lang))
+                        )}
+                      </option>
+                      {TRANSLATOR_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[12px] text-muted">{t.translatorProvider}</span>
+                    <Select
+                      value={translatorProvider}
+                      onChange={(e) => setTranslatorProvider(e.target.value as TranslatorProvider)}
+                      className="w-56 py-1.5 text-[12px]"
+                    >
+                      <option value="google_free">{t.translatorProviderGoogleFree}</option>
+                      <option value="google_cloud">{t.translatorProviderGoogleCloud}</option>
+                      <option value="gemini">{t.translatorProviderGemini}</option>
+                      <option value="llm">{t.translatorProviderLlm}</option>
+                    </Select>
+                  </div>
+
+                  {translatorProvider === "google_cloud" && (
+                    <div className="space-y-2 rounded-lg border border-border/60 bg-bg/40 p-3">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-muted">{t.translatorGoogleCloudKey}</span>
+                        <span className="font-mono text-[10px] text-faint">
+                          {format(t.translatorGoogleCloudMonthlyChars, translatorGcloudChars.toLocaleString())}
+                        </span>
+                      </div>
+                      <TextInput
+                        type="password"
+                        value={translatorGoogleCloudKey}
+                        onChange={(e) => setTranslatorGoogleCloudKey(e.target.value)}
+                        placeholder={translatorGoogleCloudKeySet ? "•••••••• (saved)" : "AIza..."}
+                      />
+                    </div>
+                  )}
+
+                  {translatorProvider === "gemini" && (
+                    <div className="space-y-2 rounded-lg border border-border/60 bg-bg/40 p-3">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-muted">{t.translatorGeminiKey}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            (window as unknown as { forgehub?: ForgehubBridge }).forgehub?.openExternal?.(
+                              "https://aistudio.google.com/apikey"
+                            )
+                          }
+                          className="text-[10px] text-accent hover:underline"
+                        >
+                          Google AI Studio ↗
+                        </button>
+                      </div>
+                      <TextInput
+                        type="password"
+                        value={translatorGeminiKey}
+                        onChange={(e) => setTranslatorGeminiKey(e.target.value)}
+                        placeholder={translatorGeminiKeySet ? "•••••••• (saved)" : "AIza..."}
+                      />
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-muted">{t.translatorGeminiModel}</span>
+                        <TextInput
+                          value={translatorGeminiModel}
+                          onChange={(e) => setTranslatorGeminiModel(e.target.value)}
+                          placeholder="gemini-2.5-flash"
+                          className="w-48 font-mono text-[11px]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {translatorProvider === "llm" && (
+                    <div className="flex items-center justify-between rounded-lg border border-border/60 bg-bg/40 px-3 py-2 text-[11px]">
+                      <span className={llmUrl.trim() ? "text-emerald-400" : "text-amber-400"}>
+                        {llmUrl.trim() ? `${t.translatorLlmStatusOk} (${llmModel || "default"})` : t.translatorLlmStatusMissing}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection("llm")}
+                        className="text-accent hover:underline"
+                      >
+                        {t.translatorOpenLlmSettings}
+                      </button>
+                    </div>
+                  )}
+
+                  {translatorTestMsg && (
+                    <div
+                      className={`rounded-lg border px-3 py-1.5 text-[11px] ${
+                        translatorTestMsg.ok
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                          : "border-danger/30 bg-danger/10 text-danger"
+                      }`}
+                    >
+                      {translatorTestMsg.text}
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-2.5 rounded-xl border border-border bg-bg-elev/40 p-4">

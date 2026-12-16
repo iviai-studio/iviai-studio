@@ -154,7 +154,15 @@ ForgeHub/
 - **Standalone V1 / Upstream Importer (`workflow_diff.py`, `WorkflowCatalog`):**
   - `GET /workflows/upstream/list` lists workflows from an upstream GitHub repository (default `huchukato/ForgeHub@main`) annotated with `local_exists` and `v2_derivatives`.
   - `POST /workflows/import-v1/preview` computes structured `graph_diff` (nodes/models/inputs) and `meta_diff` (parameters) plus a V2 transpilation readiness preview.
-  - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.powershell
+  - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.
+
+### Prompt Translator
+- **Backend (`forgehub_backend/translator.py`, `main.py`, `job_store.py`)**:
+  - `POST /translate` routes to `google_free`, `google_cloud` (tracking monthly usage in `store_meta`), `gemini`, or `llm` with `[[FHn]]` token protection and a 200-entry LRU cache.
+  - `jobs.prompt_translation_json` stores `PromptTranslation` alongside each job without altering workflow `parameters`, and `list_jobs(q=...)` includes it in bilingual search.
+- **Frontend (`PromptTranslatorView.tsx`, `ModeSwitcher.tsx`, `SettingsDialog.tsx`, `api.ts`)**:
+  - Electron exposes `app:get-locale` via IPC for automatic native language detection (`translatorLanguages.ts`).
+  - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.powershell
   Set-Location "c:\Users\marco\source\ForgeHub-Companion\ForgeHub"
   .\.venv\Scripts\python.exe -m pytest tests\test_comfy_cloud_p1.py tests\test_comfy_cloud_phase1.py tests\test_comfy_cloud_phase2.py tests\test_comfy_cloud_phase3.py tests\test_comfy_cloud_phase5_e2e.py tests\test_meta_v2_roles.py tests\test_serverless.py
   ```
@@ -167,6 +175,14 @@ ForgeHub/
   - `GET /workflows/upstream/list` lists workflows from an upstream GitHub repository (default `huchukato/ForgeHub@main`) annotated with `local_exists` and `v2_derivatives`.
   - `POST /workflows/import-v1/preview` computes structured `graph_diff` (nodes/models/inputs) and `meta_diff` (parameters) plus a V2 transpilation readiness preview.
   - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.
+
+### Prompt Translator
+- **Backend (`forgehub_backend/translator.py`, `main.py`, `job_store.py`)**:
+  - `POST /translate` routes to `google_free`, `google_cloud` (tracking monthly usage in `store_meta`), `gemini`, or `llm` with `[[FHn]]` token protection and a 200-entry LRU cache.
+  - `jobs.prompt_translation_json` stores `PromptTranslation` alongside each job without altering workflow `parameters`, and `list_jobs(q=...)` includes it in bilingual search.
+- **Frontend (`PromptTranslatorView.tsx`, `ModeSwitcher.tsx`, `SettingsDialog.tsx`, `api.ts`)**:
+  - Electron exposes `app:get-locale` via IPC for automatic native language detection (`translatorLanguages.ts`).
+  - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.
 - **Frontend build (`tsc --noEmit` + `vite` + `electron`):**
   ```
 
@@ -177,7 +193,15 @@ ForgeHub/
 - **Standalone V1 / Upstream Importer (`workflow_diff.py`, `WorkflowCatalog`):**
   - `GET /workflows/upstream/list` lists workflows from an upstream GitHub repository (default `huchukato/ForgeHub@main`) annotated with `local_exists` and `v2_derivatives`.
   - `POST /workflows/import-v1/preview` computes structured `graph_diff` (nodes/models/inputs) and `meta_diff` (parameters) plus a V2 transpilation readiness preview.
-  - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.powershell
+  - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.
+
+### Prompt Translator
+- **Backend (`forgehub_backend/translator.py`, `main.py`, `job_store.py`)**:
+  - `POST /translate` routes to `google_free`, `google_cloud` (tracking monthly usage in `store_meta`), `gemini`, or `llm` with `[[FHn]]` token protection and a 200-entry LRU cache.
+  - `jobs.prompt_translation_json` stores `PromptTranslation` alongside each job without altering workflow `parameters`, and `list_jobs(q=...)` includes it in bilingual search.
+- **Frontend (`PromptTranslatorView.tsx`, `ModeSwitcher.tsx`, `SettingsDialog.tsx`, `api.ts`)**:
+  - Electron exposes `app:get-locale` via IPC for automatic native language detection (`translatorLanguages.ts`).
+  - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.powershell
   Set-Location "c:\Users\marco\source\ForgeHub-Companion\ForgeHub\forgehub-app"
   npm.cmd run build
   ```
@@ -190,3 +214,11 @@ ForgeHub/
   - `GET /workflows/upstream/list` lists workflows from an upstream GitHub repository (default `huchukato/ForgeHub@main`) annotated with `local_exists` and `v2_derivatives`.
   - `POST /workflows/import-v1/preview` computes structured `graph_diff` (nodes/models/inputs) and `meta_diff` (parameters) plus a V2 transpilation readiness preview.
   - `POST /workflows/import-v1/apply` supports `save_v1`, `save_v1_and_v2`, and `save_v2_only`, preserving user UI customizations on existing V2 derivatives via `merge_v2_customizations()`.
+
+### Prompt Translator
+- **Backend (`forgehub_backend/translator.py`, `main.py`, `job_store.py`)**:
+  - `POST /translate` routes to `google_free`, `google_cloud` (tracking monthly usage in `store_meta`), `gemini`, or `llm` with `[[FHn]]` token protection and a 200-entry LRU cache.
+  - `jobs.prompt_translation_json` stores `PromptTranslation` alongside each job without altering workflow `parameters`, and `list_jobs(q=...)` includes it in bilingual search.
+- **Frontend (`PromptTranslatorView.tsx`, `ModeSwitcher.tsx`, `SettingsDialog.tsx`, `api.ts`)**:
+  - Electron exposes `app:get-locale` via IPC for automatic native language detection (`translatorLanguages.ts`).
+  - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.

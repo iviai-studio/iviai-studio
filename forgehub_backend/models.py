@@ -91,6 +91,32 @@ class ChatResponse(BaseModel):
     choices: list[ChatChoice] = Field(default_factory=list)
 
 
+class PromptTranslation(BaseModel):
+    native_lang: str
+    native_prompt: str
+    english_prompt: str
+    provider: str = ""
+
+
+class TranslateRequest(BaseModel):
+    text: str
+    source_lang: str
+    target_lang: str
+    provider: Literal["google_free", "google_cloud", "gemini", "llm"] | None = None
+    preserve_tokens: bool = True
+    images: list[str] = Field(default_factory=list)
+
+
+class TranslateResponse(BaseModel):
+    translated_text: str
+    provider: str
+    source_lang: str
+    target_lang: str
+    cached: bool = False
+    detected_lang: str | None = None
+    monthly_chars_used: int | None = None
+
+
 class EnhancePromptRequest(BaseModel):
     workflow_id: str
     prompt: str
@@ -123,6 +149,7 @@ class ExecuteRequest(BaseModel):
     repeat_count: int = Field(default=1, ge=1, le=500)
     max_in_flight: int | None = Field(default=None, ge=1, le=50)
     ephemeral_v2: bool | None = None
+    prompt_translation: PromptTranslation | None = None
 
 
 class ExecuteResponse(BaseModel):
@@ -381,6 +408,7 @@ class JobRecord(BaseModel):
     batch_id: str | None = None
     batch_index: int | None = None
     batch_total: int | None = None
+    prompt_translation: PromptTranslation | None = None
 
 
 class JobListResponse(BaseModel):

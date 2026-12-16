@@ -65,3 +65,4 @@ flowchart TD
 | **`patch_mode: "media_only"`** | Execution flag sent to `runpod-minimax-h3` for graph-resolved custom v2 workflows, skipping legacy `_patch()` heuristics. |
 | **Bypass Group** | Named group of node IDs (`bypass_groups`) disabled when its `bypass_toggle` parameter is `"off"`. |
 | **Wildcards** | Dynamic text expansion tokens (`__prefix/name__`) resolved backend-side per job/iteration. |
+| **Prompt Translator** | Full-screen bidirectional Native ↔ English prompt editor (`translate` mode, `Alt+T`) with OS locale detection, 4 selectable engines (`google_free`, `google_cloud`, `gemini`, `llm`), job input media/thumbnail preview, and bilingual job history persistence/re-import. |

@@ -24,7 +24,7 @@ from forgehub_backend.files import (
     read_output_meta,
     thumb_url,
 )
-from forgehub_backend.models import BatchRecord, JobOutput, JobRecord
+from forgehub_backend.models import BatchRecord, JobOutput, JobRecord, PromptTranslation
 
 ACTIVE_STATUSES = ("queued", "in_progress", "downloading")
 TERMINAL_STATUSES = ("success", "error", "cancelled")
@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     outputs_json TEXT NOT NULL DEFAULT '[]',
     batch_id TEXT,
     batch_index INTEGER,
-    batch_total INTEGER
+    batch_total INTEGER,
+    prompt_translation_json TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at DESC);
@@ -772,6 +773,11 @@ def _row_to_record(row: sqlite3.Row, check_files: bool = True) -> JobRecord:
         batch_id=row["batch_id"] if "batch_id" in row.keys() else None,
         batch_index=row["batch_index"] if "batch_index" in row.keys() else None,
         batch_total=row["batch_total"] if "batch_total" in row.keys() else None,
+        prompt_translation=(
+            PromptTranslation.model_validate_json(row["prompt_translation_json"])
+            if "prompt_translation_json" in row.keys() and row["prompt_translation_json"]
+            else None
+        ),
     )
 
 
@@ -829,6 +835,7 @@ class JobStore:
                 ("batch_total", "INTEGER"),
                 ("provider", "TEXT NOT NULL DEFAULT 'runpod'"),
                 ("batch_wait_ms", "INTEGER"),
+                ("prompt_translation_json", "TEXT"),
             ):
                 if col_name not in cols:
                     conn.execute(f"ALTER TABLE jobs ADD COLUMN {col_name} {col_type}")
@@ -994,7 +1001,7 @@ class JobStore:
                         parameters_json, parameters_expanded_json, inputs_json, texts_json,
                         total_download_bytes, bytes_downloaded, bytes_total,
                         files_done, files_total, outputs_json,
-                        batch_id, batch_index, batch_total
+                        batch_id, batch_index, batch_total, prompt_translation_json
                     ) VALUES (
                         ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?,
@@ -1002,7 +1009,7 @@ class JobStore:
                         ?, ?, ?, ?,
                         ?, ?, ?,
                         ?, ?, ?,
-                        ?, ?, ?
+                        ?, ?, ?, ?
                     )
                     """,
                     (
@@ -1036,6 +1043,7 @@ class JobStore:
                         record.batch_id,
                         record.batch_index,
                         record.batch_total,
+                        record.prompt_translation.model_dump_json() if record.prompt_translation else None,
                     ),
                 )
                 _sync_job_outputs(conn, record.job_id, record.outputs)
@@ -1043,6 +1051,33 @@ class JobStore:
             finally:
                 conn.close()
         return record
+
+    def get_store_meta_int(self, key: str) -> int:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute("SELECT value FROM store_meta WHERE key = ?", (key,)).fetchone()
+                return int(row["value"]) if row else 0
+            except Exception:
+                return 0
+            finally:
+                conn.close()
+
+    def increment_store_meta_int(self, key: str, delta: int) -> int:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute("SELECT value FROM store_meta WHERE key = ?", (key,)).fetchone()
+                current = int(row["value"]) if row else 0
+                updated = current + int(delta)
+                conn.execute(
+                    "INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)",
+                    (key, str(updated)),
+                )
+                conn.commit()
+                return updated
+            finally:
+                conn.close()
 
     def update_job(self, job_id: str, **fields: Any) -> JobRecord | None:
         if not fields:
@@ -1173,10 +1208,11 @@ class JobStore:
                 "LOWER(parameters_expanded_json) LIKE ? OR "
                 "LOWER(texts_json) LIKE ? OR "
                 "LOWER(COALESCE(error, '')) LIKE ? OR "
-                "LOWER(outputs_json) LIKE ?"
+                "LOWER(outputs_json) LIKE ? OR "
+                "LOWER(COALESCE(prompt_translation_json, '')) LIKE ?"
                 ")"
             )
-            params.extend([like] * 8)
+            params.extend([like] * 9)
         return where, params
 
     def list_jobs(

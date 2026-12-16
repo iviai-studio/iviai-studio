@@ -278,6 +278,7 @@ async function checkForUpdates() {
 }
 
 ipcMain.handle("update:check", checkForUpdates);
+ipcMain.handle("app:get-locale", () => app.getLocale());
 ipcMain.on("update:open", (_e, url) => {
   if (typeof url === "string" && url.startsWith("https://")) shell.openExternal(url);
 });

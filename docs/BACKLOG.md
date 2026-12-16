@@ -110,6 +110,13 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Acceptance Criteria:**
   - [ ] Design storage location and UI flow for generating Network Volume provisioning scripts/configs from ForgeHub.
 
+### [P2] Extend Prompt Translator Beyond `primary_prompt`
+- **Type:** Feature
+- **Status:** Open
+- **Context:** `PromptTranslatorView.tsx` currently targets `primary_prompt` as the initial scope. Once the workflow is refined, extend it to support `negative_prompt` and `DirectorStoryboardEditor` scene prompts.
+- **Acceptance Criteria:**
+  - [ ] Allow targeting `negative_prompt` or individual storyboard scenes from `PromptTranslatorView`.
+
 ---
 
 ## Completed (Recent)

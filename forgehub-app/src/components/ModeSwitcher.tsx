@@ -1,12 +1,12 @@
 import clsx from "clsx";
-import { Braces, Eye, EyeOff, History, Images, Layers, MessageSquare, Settings } from "lucide-react";
+import { Braces, Eye, EyeOff, History, Images, Languages, Layers, MessageSquare, Settings } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useT } from "../i18n";
 import { VideoEditorIcon, WorkflowStudioIcon } from "./ModeIcons";
 
-export type AppMode = "workflows" | "outputs" | "history" | "editor" | "studio";
+export type AppMode = "workflows" | "translate" | "outputs" | "history" | "editor" | "studio";
 
-const MODE_ORDER: AppMode[] = ["workflows", "outputs", "history", "editor", "studio"];
+const MODE_ORDER: AppMode[] = ["workflows", "translate", "outputs", "history", "editor", "studio"];
 
 interface Props {
   mode: AppMode;
@@ -77,6 +77,14 @@ export default function ModeSwitcher({
       active: mode === "workflows",
       isWorkspaceMode: true,
       onClick: () => onChange("workflows"),
+    },
+    {
+      id: "translate",
+      label: `${t.translatorTitle} (Alt+T)`,
+      icon: <Languages size={19} />,
+      active: mode === "translate",
+      isWorkspaceMode: true,
+      onClick: () => onChange("translate"),
     },
     {
       id: "outputs",

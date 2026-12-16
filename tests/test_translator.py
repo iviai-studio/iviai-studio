@@ -1,0 +1,194 @@
+"""Unit tests for prompt translation, token protection, providers, and job history persistence."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from forgehub_backend.config import SETTINGS
+from forgehub_backend.job_store import JobStore
+from forgehub_backend.models import JobRecord, PromptTranslation
+from forgehub_backend.translator import (
+    _cache,
+    protect_prompt_tokens,
+    restore_prompt_tokens,
+    translate_text,
+)
+
+
+def test_protect_and_restore_prompt_tokens():
+    src = "A __char/hair__ woman with <lora:detail:0.8> and (cinematic lighting:1.3) in Paris"
+    protected, tokens = protect_prompt_tokens(src)
+    assert "__char/hair__" not in protected
+    assert "<lora:detail:0.8>" not in protected
+    assert ":1.3)" not in protected
+    assert "[[FH0]]" in protected
+    assert "[[FH1]]" in protected
+    assert "[[FH2]]" in protected
+
+    # Simulate Google Translate adding spaces inside brackets
+    simulated_translated = protected.replace("[[FH0]]", "[[ FH0 ]]").replace("[[fh1]]", "[[fh1]]")
+    restored = restore_prompt_tokens(simulated_translated, tokens)
+    assert restored == src
+
+
+def _mock_aiohttp_session(json_payload: dict | list, status: int = 200):
+    resp = AsyncMock()
+    resp.status = status
+    resp.json = AsyncMock(return_value=json_payload)
+    resp.text = AsyncMock(return_value=str(json_payload))
+    resp.__aenter__ = AsyncMock(return_value=resp)
+    resp.__aexit__ = AsyncMock(return_value=False)
+
+    session = MagicMock()
+    session.get = MagicMock(return_value=resp)
+    session.post = MagicMock(return_value=resp)
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=False)
+    return session
+
+
+def test_translate_google_free_and_cache():
+    _cache.clear()
+    session = _mock_aiohttp_session([[["A cinematic portrait", "Um retrato cinematográfico", None, None]], None, "pt"])
+    with patch("forgehub_backend.translator.aiohttp.ClientSession", return_value=session):
+        res1 = asyncio.run(
+            translate_text(
+                text="Um retrato cinematográfico",
+                source_lang="pt-BR",
+                target_lang="en",
+                provider="google_free",
+            )
+        )
+        assert res1["translated_text"] == "A cinematic portrait"
+        assert res1["cached"] is False
+        assert res1["provider"] == "google_free"
+
+        res2 = asyncio.run(
+            translate_text(
+                text="Um retrato cinematográfico",
+                source_lang="pt-BR",
+                target_lang="en",
+                provider="google_free",
+            )
+        )
+        assert res2["translated_text"] == "A cinematic portrait"
+        assert res2["cached"] is True
+        assert session.get.call_count == 1
+
+
+def test_translate_google_cloud_records_monthly_chars(tmp_path: Path):
+    _cache.clear()
+    store = JobStore(tmp_path / "jobs.db")
+    old_key = SETTINGS.translator_google_cloud_key
+    SETTINGS.translator_google_cloud_key = "test-gcloud-key"
+    try:
+        session = _mock_aiohttp_session(
+            {"data": {"translations": [{"translatedText": "Golden hour &amp; sunset", "detectedSourceLanguage": "pt"}]}}
+        )
+        with patch("forgehub_backend.translator.aiohttp.ClientSession", return_value=session):
+            res = asyncio.run(
+                translate_text(
+                    text="Hora dourada e pôr do sol",
+                    source_lang="pt-BR",
+                    target_lang="en",
+                    provider="google_cloud",
+                    store=store,
+                )
+            )
+        assert res["translated_text"] == "Golden hour & sunset"
+        assert res["monthly_chars_used"] == len("Hora dourada e pôr do sol")
+    finally:
+        SETTINGS.translator_google_cloud_key = old_key
+
+
+def test_translate_gemini_and_llm():
+    _cache.clear()
+    old_gem = SETTINGS.translator_gemini_api_key
+    old_llm = SETTINGS.chat_llm_url
+    SETTINGS.translator_gemini_api_key = "test-gem-key"
+    SETTINGS.chat_llm_url = "http://127.0.0.1:11434/v1"
+    try:
+        gem_session = _mock_aiohttp_session(
+            {"candidates": [{"content": {"parts": [{"text": "Wide shot of a neon alley"}]}}]}
+        )
+        with patch("forgehub_backend.translator.aiohttp.ClientSession", return_value=gem_session):
+            res_gem = asyncio.run(
+                translate_text(
+                    text="Plano aberto de um beco neon",
+                    source_lang="pt-BR",
+                    target_lang="en",
+                    provider="gemini",
+                )
+            )
+        assert res_gem["translated_text"] == "Wide shot of a neon alley"
+
+        llm_session = _mock_aiohttp_session(
+            {"choices": [{"message": {"content": "Medium shot, soft backlighting"}}]}
+        )
+        with patch("forgehub_backend.translator.aiohttp.ClientSession", return_value=llm_session):
+            res_llm = asyncio.run(
+                translate_text(
+                    text="Plano médio, contraluz suave",
+                    source_lang="pt-BR",
+                    target_lang="en",
+                    provider="llm",
+                )
+            )
+        assert res_llm["translated_text"] == "Medium shot, soft backlighting"
+    finally:
+        SETTINGS.translator_gemini_api_key = old_gem
+        SETTINGS.chat_llm_url = old_llm
+
+
+def test_translate_missing_keys_raise_value_error():
+    _cache.clear()
+    old_gem = SETTINGS.translator_gemini_api_key
+    SETTINGS.translator_gemini_api_key = ""
+    try:
+        with pytest.raises(ValueError):
+            asyncio.run(
+                translate_text(
+                    text="Olá",
+                    source_lang="pt-BR",
+                    target_lang="en",
+                    provider="gemini",
+                )
+            )
+    finally:
+        SETTINGS.translator_gemini_api_key = old_gem
+
+
+def test_job_store_prompt_translation_roundtrip_and_bilingual_search(tmp_path: Path):
+    store = JobStore(tmp_path / "jobs.db")
+    pt = PromptTranslation(
+        native_lang="pt-BR",
+        native_prompt="pôr do sol na praia",
+        english_prompt="sunset on the beach",
+        provider="google_free",
+    )
+    rec = JobRecord(
+        job_id="job-tr-1",
+        workflow_id="wf-1",
+        workflow_name="Test WF",
+        status="success",
+        created_at=time.time(),
+        parameters={"prompt": "sunset on the beach"},
+        prompt_translation=pt,
+    )
+    store.create_job(rec)
+
+    fetched = store.get_job("job-tr-1", check_files=False)
+    assert fetched is not None
+    assert fetched.prompt_translation is not None
+    assert fetched.prompt_translation.native_prompt == "pôr do sol na praia"
+    assert fetched.prompt_translation.english_prompt == "sunset on the beach"
+
+    # Bilingual search: query in Portuguese finds the job
+    jobs, total = store.list_jobs(q="pôr do sol", check_files=False)
+    assert total == 1
+    assert jobs[0].job_id == "job-tr-1"

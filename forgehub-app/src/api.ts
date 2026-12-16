@@ -224,6 +224,7 @@ export interface ForgehubBridge {
   selectDirectory?: (defaultPath?: string) => Promise<{ canceled: boolean; path?: string }>;
   revealFile?: (filePath: string) => Promise<boolean>;
   openPath?: (dirPath: string) => Promise<boolean>;
+  getSystemLocale?: () => Promise<string>;
 }
 
 export interface ChatChoice {
@@ -494,6 +495,34 @@ export interface RunpodWorkersUpdateResponse {
 
 export type DataDirSource = "default" | "config" | "cli" | "env" | "fallback";
 
+export type TranslatorProvider = "google_free" | "google_cloud" | "gemini" | "llm";
+
+export interface PromptTranslation {
+  native_lang: string;
+  native_prompt: string;
+  english_prompt: string;
+  provider?: string;
+}
+
+export interface TranslateRequest {
+  text: string;
+  source_lang: string;
+  target_lang: string;
+  provider?: TranslatorProvider;
+  preserve_tokens?: boolean;
+  images?: string[];
+}
+
+export interface TranslateResponse {
+  translated_text: string;
+  provider: string;
+  source_lang: string;
+  target_lang: string;
+  cached?: boolean;
+  detected_lang?: string | null;
+  monthly_chars_used?: number | null;
+}
+
 export interface ForgeHubSettings {
   runpod_endpoint_id: string;
   runpod_api_key_set: boolean;
@@ -521,6 +550,12 @@ export interface ForgeHubSettings {
   runpod_s3_bucket: string;
   runpod_s3_datacenter: string;
   batch_concurrency?: number;
+  translator_native_lang?: string;
+  translator_provider?: TranslatorProvider;
+  translator_google_cloud_key_set?: boolean;
+  translator_gemini_api_key_set?: boolean;
+  translator_gemini_model?: string;
+  translator_gcloud_monthly_chars?: number;
   data_dir?: string;
   default_data_dir?: string;
   configured_data_dir?: string;
@@ -615,6 +650,7 @@ export interface JobRecord {
   batch_id?: string | null;
   batch_index?: number | null;
   batch_total?: number | null;
+  prompt_translation?: PromptTranslation | null;
 }
 
 export type JobSort = "newest" | "oldest" | "cost_desc" | "duration_desc";
@@ -1110,6 +1146,8 @@ export class ForgeHubClient {
       chat_llm_key?: string;
       runpod_s3_access_id?: string;
       runpod_s3_access_secret?: string;
+      translator_google_cloud_key?: string;
+      translator_gemini_api_key?: string;
     }
   ): Promise<ForgeHubSettings> {
     const s = await this.request<ForgeHubSettings>("/settings", {
@@ -1783,6 +1821,19 @@ export class ForgeHubClient {
     });
   }
 
+  inputUrl(filename: string): string {
+    if (/^https?:\/\//i.test(filename)) return filename;
+    return this.abs(`/outputs/${encodeURIComponent(filename)}?type=input`);
+  }
+
+  async translatePrompt(req: TranslateRequest, signal?: AbortSignal): Promise<TranslateResponse> {
+    return this.request<TranslateResponse>("/translate", {
+      method: "POST",
+      body: JSON.stringify(req),
+      signal,
+    });
+  }
+
   async chat(
     messages: ChatMessage[],
     options: ChatOptions = {},
@@ -1828,7 +1879,7 @@ export class ForgeHubClient {
     images: string[] = [],
     video?: string,
     repeatCount = 1,
-    opts?: { audio?: string; mediaSlots?: Record<string, string[]> }
+    opts?: { audio?: string; mediaSlots?: Record<string, string[]>; promptTranslation?: PromptTranslation | null }
   ): Promise<ExecuteResult> {
     return this.request<ExecuteResult>("/execute", {
       method: "POST",
@@ -1840,6 +1891,7 @@ export class ForgeHubClient {
         audio: opts?.audio ?? null,
         media_slots: opts?.mediaSlots ?? {},
         repeat_count: Math.max(1, Math.min(500, Math.floor(repeatCount || 1))),
+        prompt_translation: opts?.promptTranslation ?? null,
       }),
     });
   }

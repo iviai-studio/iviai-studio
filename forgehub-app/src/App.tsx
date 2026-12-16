@@ -13,9 +13,12 @@ import {
   LibraryFacetsResponse,
   LibraryItem,
   OutputFile,
+  PromptTranslation,
+  TranslatorProvider,
   UpdateInfo,
   Workflow,
 } from "./api";
+import { resolveNativeLanguage } from "./utils/translatorLanguages";
 import { firstWithRole, hasRole, primaryPromptKey } from "./paramRoles";
 import ActiveJobsBar from "./components/ActiveJobsBar";
 import ChatDrawer from "./components/ChatDrawer";
@@ -30,6 +33,7 @@ import OutputsGallery, { GALLERY_PAGE_SIZES, GalleryPaginationMode } from "./com
 import OutputLightbox from "./components/OutputLightbox";
 import OutputsLibraryView from "./components/OutputsLibraryView";
 import OutputThumb, { isAudioFile, isVideoFile } from "./components/OutputThumb";
+import PromptTranslatorView from "./components/PromptTranslatorView";
 import RecipeForm from "./components/RecipeForm";
 import SettingsDialog, { SettingsSection } from "./components/SettingsDialog";
 import Sidebar from "./components/Sidebar";
@@ -64,6 +68,7 @@ interface WorkflowDraft {
   values: Record<string, unknown>;
   imageSlots: Record<string, string[]>;
   jobTexts: Record<string, string>;
+  promptTranslation?: PromptTranslation | null;
 }
 
 const DRAFTS_STORAGE_KEY = "forgehub.workflowDrafts";
@@ -550,6 +555,10 @@ export default function App() {
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | null>(null);
   const [chatEnabled, setChatEnabled] = useState(false);
   const [defaultEnhancerEngine, setDefaultEnhancerEngine] = useState<EnhancerEngine>("qwenvl");
+  const [promptTranslation, setPromptTranslation] = useState<PromptTranslation | null>(null);
+  const [translatorNativeLang, setTranslatorNativeLang] = useState("auto");
+  const [translatorProvider, setTranslatorProvider] = useState<TranslatorProvider>("google_free");
+  const [osLocale, setOsLocale] = useState("");
   const [onboarding, setOnboarding] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -1175,6 +1184,14 @@ export default function App() {
         setEndpointId(s.runpod_endpoint_id);
         setChatEnabled(Boolean(s.chat_llm_url || s.chat_base_url));
         setDefaultEnhancerEngine(s.enhancer_default_engine === "prompt_assist" ? "prompt_assist" : "qwenvl");
+        setTranslatorNativeLang(s.translator_native_lang || "auto");
+        setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
+        const fhBridge = (window as unknown as { forgehub?: ForgehubBridge }).forgehub;
+        if (fhBridge?.getSystemLocale) {
+          fhBridge.getSystemLocale().then((loc: string) => setOsLocale(loc || "")).catch(() => {});
+        } else if (typeof navigator !== "undefined") {
+          setOsLocale(navigator.language || "");
+        }
         applyUiPrefsFromSettings(s, { migrateLocalIfEmpty: true });
         if (!s.runpod_api_key_set) setOnboarding(true);
         if (s.data_dir_fallback) {
@@ -1273,10 +1290,12 @@ export default function App() {
         values: pending.values,
         imageSlots: pending.imageSlots,
         jobTexts: pending.texts,
+        promptTranslation: (pending as { promptTranslation?: PromptTranslation | null }).promptTranslation ?? null,
       });
       setValues(pending.values);
       setImageSlots(pending.imageSlots);
       setJobTexts(pending.texts);
+      setPromptTranslation((pending as { promptTranslation?: PromptTranslation | null }).promptTranslation ?? null);
       setError(pending.notice);
       return;
     }
@@ -1304,6 +1323,7 @@ export default function App() {
     setValues(restored.values);
     setImageSlots(restored.imageSlots);
     setJobTexts(restored.jobTexts);
+    setPromptTranslation(draftsRef.current[selectedId]?.promptTranslation ?? null);
     setError("");
 
     // Quietly prune any local uploaded media from a previous session that no longer exists on disk.
@@ -2078,10 +2098,12 @@ export default function App() {
         values: merged,
         imageSlots: restoredSlots,
         jobTexts: restoredTexts,
+        promptTranslation: job.prompt_translation ?? null,
       });
       setValues(merged);
       setImageSlots(restoredSlots);
       setJobTexts(restoredTexts);
+      setPromptTranslation(job.prompt_translation ?? null);
       setError(notice);
     } else {
       pendingImportRef.current = {
@@ -2202,6 +2224,7 @@ export default function App() {
       await client.executeWorkflow(workflow.id, params, images, video, count, {
         audio,
         mediaSlots,
+        promptTranslation: promptTranslation?.native_prompt?.trim() ? promptTranslation : null,
       });
       await syncActiveJobs();
       setHistoryRefreshToken((n) => n + 1);
@@ -2385,6 +2408,37 @@ export default function App() {
           canUseVideoInWorkflow={!!videoParam}
           onUseFileAsInput={(file) => useAsInput(file)}
           onNotify={(msg) => showUiToast(msg, false)}
+        />
+      ) : appMode === "translate" ? (
+        <PromptTranslatorView
+          client={client}
+          workflowName={workflow?.name || workflow?.id || ""}
+          defaultNativeLang={resolveNativeLanguage(translatorNativeLang, osLocale, lang)}
+          defaultProvider={translatorProvider}
+          currentEnglishPrompt={String(values[primaryPromptKey(workflow?.parameters)] ?? "")}
+          draftTranslation={promptTranslation}
+          parameters={workflow?.parameters || []}
+          values={values}
+          imageSlots={imageSlots}
+          setValue={setValue}
+          setImageSlots={setImageSlots}
+          onUseOutputAsInput={useAsInput}
+          onOpenOutputsDrawer={() => setGalleryOpen(true)}
+          onApply={(englishPrompt, translation) => {
+            const pk = primaryPromptKey(workflow?.parameters);
+            setValue(pk, englishPrompt);
+            setPromptTranslation(translation);
+            if (workflow) {
+              writeDraft(workflow.id, {
+                values: { ...values, [pk]: englishPrompt },
+                imageSlots,
+                jobTexts,
+                promptTranslation: translation,
+              });
+            }
+            setAppMode("workflows");
+          }}
+          onBackToWorkflow={() => setAppMode("workflows")}
         />
       ) : appMode === "history" ? (
         <JobsHistoryView
@@ -2838,6 +2892,14 @@ export default function App() {
                   wildcardsVersion={wildcardsVersion}
                   chatEnabled={chatEnabled}
                   defaultEnhancerEngine={defaultEnhancerEngine}
+                  promptTranslation={promptTranslation}
+                  onPromptTranslationChange={(pt) => {
+                    setPromptTranslation(pt);
+                    if (workflow) {
+                      writeDraft(workflow.id, { values, imageSlots, jobTexts, promptTranslation: pt });
+                    }
+                  }}
+                  onOpenTranslator={() => setAppMode("translate")}
                   onOpenLlmSettings={() => {
                     setSettingsInitialSection("llm");
                     setSettingsOpen(true);
@@ -3036,6 +3098,8 @@ export default function App() {
           if (s) {
             setChatEnabled(Boolean(s.chat_llm_url || s.chat_base_url));
             setDefaultEnhancerEngine(s.enhancer_default_engine === "prompt_assist" ? "prompt_assist" : "qwenvl");
+            setTranslatorNativeLang(s.translator_native_lang || "auto");
+            setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
           }
         }}
         onDataDirChanged={(s) => void handleDataDirChanged(s)}

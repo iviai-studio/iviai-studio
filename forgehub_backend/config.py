@@ -146,6 +146,11 @@ _SETTINGS_KEYS = (
     "runpod_s3_bucket",
     "runpod_s3_datacenter",
     "batch_concurrency",
+    "translator_native_lang",
+    "translator_provider",
+    "translator_google_cloud_key",
+    "translator_gemini_api_key",
+    "translator_gemini_model",
 )
 
 
@@ -236,6 +241,16 @@ class Settings:
         raw_default_engine = os.getenv("FORGEHUB_ENHANCER_DEFAULT_ENGINE", "qwenvl").strip().lower()
         self.enhancer_default_engine = raw_default_engine if raw_default_engine in ("qwenvl", "prompt_assist") else "qwenvl"
         self.enhancer_send_images = os.getenv("FORGEHUB_ENHANCER_SEND_IMAGES", "true").strip().lower() not in ("0", "false", "no", "off")
+        self.translator_native_lang = os.getenv("FORGEHUB_TRANSLATOR_NATIVE_LANG", "auto").strip() or "auto"
+        raw_t_provider = os.getenv("FORGEHUB_TRANSLATOR_PROVIDER", "google_free").strip().lower()
+        self.translator_provider = (
+            raw_t_provider
+            if raw_t_provider in ("google_free", "google_cloud", "gemini", "llm")
+            else "google_free"
+        )
+        self.translator_google_cloud_key = os.getenv("FORGEHUB_TRANSLATOR_GOOGLE_CLOUD_KEY", "").strip()
+        self.translator_gemini_api_key = os.getenv("FORGEHUB_TRANSLATOR_GEMINI_API_KEY", "").strip()
+        self.translator_gemini_model = os.getenv("FORGEHUB_TRANSLATOR_GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
         self.favorite_workflows: list[str] = []
         self.favorites_only_default: bool = False
         self.lang: str = "en"
