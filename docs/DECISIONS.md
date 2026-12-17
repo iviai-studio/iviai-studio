@@ -323,3 +323,14 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   3. Extract `texts["Final prompt"]`, strip `<think>`/outer quotes, and on the frontend (`PromptTranslatorView.tsx`) populate `englishText` if empty or append with `\n\n` if text already exists, strictly on manual button click.
 - **Alternatives Considered:** Adding a dedicated `action: "describe_image"` route in `runpod-forgehub/handler.py`; using `/runsync` (rejected because cold Serverless starts loading a 15.4 GB GGUF can exceed the 90s sync timeout).
 - **Consequences:** Works immediately against both RunPod Pods and Serverless endpoints with zero worker changes, inherits `_preflight_validate` model/node checks automatically, and keeps VRAM free for subsequent generation jobs.
+
+---
+
+## ADR-027: Relocate `AccountBalancesBar` from Workflows Header to Global Status Bar
+
+- **Date:** 2026-12-17
+- **Status:** Accepted
+- **Context:** Displaying RunPod USD balance, Comfy.org credits, and Google Cloud Translate monthly usage in the Workflows top-right header (`App.tsx`) tied balance visibility to the Workflows view and crowded the header alongside `workflow.price_hint` and centered execution controls.
+- **Decision:** Add a `compact` prop (`h-5`, `px-2`, `border-l` separator) to `AccountBalancesBar.tsx` and move it from the Workflows `<header>` to the global 28px bottom Status Bar (`<footer>`) immediately to the right of `EndpointSwitcher`, keeping `workflow.price_hint` in the Workflows header.
+- **Alternatives Considered:** Keeping `AccountBalancesBar` in the Workflows header or duplicating it across mode headers.
+- **Consequences:** Makes account balances and quota refresh controls persistently visible across all ForgeHub modes (Workflows, Translator, Outputs, History, Studio, Editor) while decluttering the Workflows header.

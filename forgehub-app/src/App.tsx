@@ -2707,11 +2707,6 @@ export default function App() {
                 {workflow.price_hint}
               </span>
             )}
-            <AccountBalancesBar
-              balances={accountBalances}
-              refreshingProvider={refreshingBalanceProvider}
-              onRefresh={(provider) => void refreshBalances(true, provider)}
-            />
           </div>
         </header>
 
@@ -3238,7 +3233,7 @@ export default function App() {
       )}
       </div>
       <footer className="relative z-50 flex h-7 shrink-0 select-none items-center justify-between border-t border-border bg-bg-elev/95 px-2.5 text-[11px] text-muted">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <EndpointSwitcher
             compact
             client={client}
@@ -3248,6 +3243,12 @@ export default function App() {
               setSettingsInitialSection("runpod");
               setSettingsOpen(true);
             }}
+          />
+          <AccountBalancesBar
+            compact
+            balances={accountBalances}
+            refreshingProvider={refreshingBalanceProvider}
+            onRefresh={(provider) => void refreshBalances(true, provider)}
           />
         </div>
         <div className="flex items-center gap-2">

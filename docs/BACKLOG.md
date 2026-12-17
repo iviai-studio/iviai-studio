@@ -86,10 +86,10 @@ Self-contained pending items, technical debt, and next steps so any future promp
 
 ### [P2] Display Available Comfy.org Credits & RunPod Dollar Balance
 - **Type:** Feature
-- **Status:** Open
+- **Status:** Completed
 - **Context:** Surface the user's remaining account balance directly in ForgeHub (Comfy.org credits when Comfy Cloud is configured, and RunPod USD balance when the RunPod API key is configured) so users can monitor remaining funds before launching large batches.
 - **Acceptance Criteria:**
-  - [ ] Fetch and display available Comfy.org credits and RunPod USD balance in the UI (e.g., Settings or Status Bar) with graceful handling when keys are unset or endpoints are unreachable.
+  - [x] Fetch and display available Comfy.org credits and RunPod USD balance in the UI (in the global bottom Status Bar via `AccountBalancesBar.tsx` and `GET /balances`) with graceful handling when keys are unset or endpoints are unreachable.
 
 ### [P3] Export / Import Shareable Workflow Bundle (`.zip`)
 - **Type:** Feature
