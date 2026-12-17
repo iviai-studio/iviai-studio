@@ -591,6 +591,51 @@ async def list_gemini_models_endpoint(body: dict[str, Any] | None = None):
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@app.post("/translator/describe-image")
+async def describe_translator_image(body: dict[str, Any]):
+    from forgehub_backend.models import DescribeImageRequest, DescribeImageResponse
+    from forgehub_backend.runpod_client import is_direct_url
+    from forgehub_backend.translator import describe_image_with_qwenvl
+
+    req = DescribeImageRequest.model_validate(body)
+    endpoint_id = ""
+    if req.workflow_id:
+        loaded = _get_catalog().get_workflow(req.workflow_id)
+        if loaded:
+            _, meta = loaded
+            if getattr(meta, "provider", "runpod") == "runpod":
+                endpoint_id = await _resolve_endpoint_id(meta)
+
+    if not endpoint_id:
+        endpoint_id = (SETTINGS.runpod_endpoint_id or "").strip().rstrip("/")
+    if not endpoint_id:
+        raise HTTPException(
+            status_code=400,
+            detail="RunPod endpoint or Pod URL is not configured (Settings → RunPod).",
+        )
+    if not is_direct_url(endpoint_id) and not (SETTINGS.runpod_api_key or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail="RunPod API key is not configured (Settings → RunPod).",
+        )
+
+    backend = app.state.backend
+    client = backend._client_for(endpoint_id)
+    try:
+        res = await describe_image_with_qwenvl(
+            client=client,
+            endpoint_id=endpoint_id,
+            image_filename=req.image,
+            preset_prompt=req.preset_prompt,
+            custom_instruction=req.custom_instruction,
+        )
+        return DescribeImageResponse.model_validate(res)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.post("/comfy-cloud/test")
 async def test_comfy_cloud(body: dict[str, Any] | None = None):
     from forgehub_backend.comfy_cloud_client import ComfyCloudClient

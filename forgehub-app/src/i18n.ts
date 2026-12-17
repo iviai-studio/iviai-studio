@@ -151,6 +151,9 @@ export interface Translations {
   translatorMediaEmpty: string;
   translatorFromOutputs: string;
   translatorUploadMedia: string;
+  translatorDescribeImage: string;
+  translatorDescribingImage: string;
+  translatorDescribeImageTooltip: string;
   translatorInsertRef: string;
   translatorNativePromptLabel: string;
   translatorFloatMode: string;
@@ -1064,6 +1067,9 @@ export const translations: Record<Language, Translations> = {
     translatorMediaEmpty: "Drop images/videos here or import from Outputs",
     translatorFromOutputs: "From Outputs",
     translatorUploadMedia: "Upload",
+    translatorDescribeImage: "Describe (QwenVL)",
+    translatorDescribingImage: "Describing…",
+    translatorDescribeImageTooltip: "Extract English description from the selected image via Qwen3.8-27B-Heretic and append to the English prompt",
     translatorInsertRef: "Insert ref",
     translatorNativePromptLabel: "Native prompt ({0})",
     translatorFloatMode: "Floating panel",
@@ -1955,6 +1961,9 @@ export const translations: Record<Language, Translations> = {
     translatorMediaEmpty: "Trascina immagini/video qui o importa dagli Output",
     translatorFromOutputs: "Dagli Output",
     translatorUploadMedia: "Carica",
+    translatorDescribeImage: "Descrivi (QwenVL)",
+    translatorDescribingImage: "Descrizione…",
+    translatorDescribeImageTooltip: "Estrai la descrizione in inglese dall'immagine selezionata tramite Qwen3.8-27B-Heretic e aggiungila al prompt inglese",
     translatorInsertRef: "Inserisci rif.",
     translatorNativePromptLabel: "Prompt nativo ({0})",
     translatorFloatMode: "Pannello flottante",
@@ -2846,6 +2855,9 @@ export const translations: Record<Language, Translations> = {
     translatorMediaEmpty: "Arrastra imágenes/videos aquí o importa desde Outputs",
     translatorFromOutputs: "Desde Outputs",
     translatorUploadMedia: "Subir",
+    translatorDescribeImage: "Describir (QwenVL)",
+    translatorDescribingImage: "Describiendo…",
+    translatorDescribeImageTooltip: "Extraer descripción en inglés de la imagen seleccionada con Qwen3.8-27B-Heretic y añadirla al prompt en inglés",
     translatorInsertRef: "Insertar ref.",
     translatorNativePromptLabel: "Prompt nativo ({0})",
     translatorFloatMode: "Panel flotante",
@@ -3737,6 +3749,9 @@ export const translations: Record<Language, Translations> = {
     translatorMediaEmpty: "Arraste imagens/vídeos aqui ou importe dos Outputs",
     translatorFromOutputs: "Dos Outputs",
     translatorUploadMedia: "Enviar",
+    translatorDescribeImage: "Descrever (QwenVL)",
+    translatorDescribingImage: "Descrevendo…",
+    translatorDescribeImageTooltip: "Extrair descritivo em inglês da imagem selecionada via Qwen3.8-27B-Heretic e complementar o prompt em inglês",
     translatorInsertRef: "Inserir ref.",
     translatorNativePromptLabel: "Prompt nativo ({0})",
     translatorFloatMode: "Painel flutuante",

@@ -309,3 +309,17 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Standardize all 17 official workflows on `GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf` (and `Qwen3.8-27B-Heretic-RVN-GGUF :: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf` for `LTX25-Director.json`), set `keep_model_loaded: false` on every `QwenVL_Unified*` node, and enforce both invariants via `tests/test_qwenvl_workflows.py`.
 - **Alternatives Considered:** Keeping `Qwen3.5-9B` in official workflows and relying only on external Prompt Assist; using `Q6_K` (~22 GB), which exceeds safe headroom on 24 GB GPUs.
 - **Consequences:** Higher visual description fidelity and near-zero refusals across T2I, Edit, I2V, and Director workflows while remaining safe on 24 GB+ GPUs thanks to guaranteed post-enhance VRAM unload; requires the paired `runpod-forgehub` image (`feat/qwen38-27b-heretic-rvn`) with `patch_qwenvl_gguf_models.py` and updated `manifests/core.txt`.
+
+---
+
+## ADR-026: On-Demand QwenVL Image Description in Prompt Translator via Minimal V2 `prompt_graph`
+
+- **Date:** 2026-12-17
+- **Status:** Accepted
+- **Context:** Users wanted to manually extract an English visual description of the image loaded in the Prompt Translator's **Job Input Media** panel using the RunPod worker's `Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf` model and insert/append it to the English prompt, without rebuilding or adding custom routes to `runpod-forgehub`.
+- **Decision:** Implement `POST /translator/describe-image` (`describe_image_with_qwenvl` in `forgehub_backend/translator.py`) to dispatch a minimal 3-node V2 `prompt_graph` (`LoadImage` → `QwenVL_Unified` → `PixaromaShowText`) to the resolved RunPod Pod/Serverless worker using `RunPodClient.run()` + `wait_for_completion()`:
+  1. Send the resized input image as raw base64 in `images` (matching `runpod-forgehub/handler.py`'s `_media_bytes`, which calls `base64.b64decode` directly without stripping `data:` URI prefixes).
+  2. Probe `/object_info/QwenVL_Unified` (best-effort) to select `IMG › Detailed` (with empty custom `prompt` so the node's native captioning system prompt runs) and `GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf`, always setting `keep_model_loaded: false` to free VRAM immediately after captioning.
+  3. Extract `texts["Final prompt"]`, strip `<think>`/outer quotes, and on the frontend (`PromptTranslatorView.tsx`) populate `englishText` if empty or append with `\n\n` if text already exists, strictly on manual button click.
+- **Alternatives Considered:** Adding a dedicated `action: "describe_image"` route in `runpod-forgehub/handler.py`; using `/runsync` (rejected because cold Serverless starts loading a 15.4 GB GGUF can exceed the 90s sync timeout).
+- **Consequences:** Works immediately against both RunPod Pods and Serverless endpoints with zero worker changes, inherits `_preflight_validate` model/node checks automatically, and keeps VRAM free for subsequent generation jobs.

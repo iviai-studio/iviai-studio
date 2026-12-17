@@ -2445,6 +2445,7 @@ export default function App() {
       ) : appMode === "translate" ? (
         <PromptTranslatorView
           client={client}
+          workflowId={workflow?.id}
           workflowName={workflow?.name || workflow?.id || ""}
           defaultNativeLang={resolveNativeLanguage(translatorNativeLang, osLocale, lang)}
           defaultProvider={translatorProvider}
@@ -2457,6 +2458,8 @@ export default function App() {
           setImageSlots={setImageSlots}
           onUseOutputAsInput={useAsInput}
           onOpenOutputsDrawer={() => setGalleryOpen(true)}
+          mediaHidden={outputsHidden}
+          onToggleMediaHidden={toggleOutputsHidden}
           onApply={(englishPrompt, translation) => {
             const pk = primaryPromptKey(workflow?.parameters);
             setValue(pk, englishPrompt);

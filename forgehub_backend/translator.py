@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import html
 import io
+import random
 import re
 import threading
 from collections import OrderedDict
@@ -407,3 +408,176 @@ async def list_gemini_models(api_key: str | None = None) -> list[dict[str, str]]
         display_name = str(entry.get("displayName") or model_id).strip()
         models.append({"id": model_id, "display_name": display_name})
     return models
+
+
+QWENVL_HERETIC_MODEL = "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf"
+_DEFAULT_DESCRIBE_INSTRUCTION = (
+    "Describe this image in rich, accurate visual detail for an AI image/video generation prompt in English. "
+    "Cover the main subject, appearance, clothing, pose/expression, setting, lighting, camera framing, and style. "
+    "Return ONLY a single-paragraph visual description in English, with no markdown, labels, or commentary."
+)
+_THINK_TAG_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
+
+
+def _extract_combo_options(object_info: dict[str, Any] | None, node_class: str, input_name: str) -> list[str]:
+    if not isinstance(object_info, dict):
+        return []
+    node_def = object_info.get(node_class)
+    if not isinstance(node_def, dict):
+        return []
+    inp = node_def.get("input") or {}
+    for section in ("required", "optional"):
+        sec_map = inp.get(section)
+        if isinstance(sec_map, dict) and input_name in sec_map:
+            spec = sec_map[input_name]
+            if isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], (list, tuple)):
+                return [str(x) for x in spec[0] if x is not None]
+    return []
+
+
+def _resolve_qwenvl_preset(options: list[str], requested: str | None = None) -> tuple[str, bool]:
+    """Pick the best QwenVL_Unified preset_prompt and whether default custom prompt text should be sent."""
+    if requested and requested.strip():
+        req = requested.strip()
+        if not options or req in options:
+            return req, req.lower() in ("none", "custom", "freeform", "prompt style")
+
+    if not options:
+        return "IMG › Detailed", False
+
+    lowered = [(opt, opt.lower()) for opt in options]
+    for opt, low in lowered:
+        if "img" in low and "detailed" in low:
+            return opt, False
+    for opt, low in lowered:
+        if any(tok in low for tok in ("detailed description", "detailed caption", "detailed", "describe", "caption")):
+            return opt, False
+    for opt, low in lowered:
+        if low in ("none", "custom", "freeform"):
+            return opt, True
+    for opt, low in lowered:
+        if "img" in low and "analysis" in low:
+            return opt, False
+    for opt, low in lowered:
+        if "t2i" in low or "image" in low:
+            return opt, True
+    return options[0], True
+
+
+def build_qwenvl_describe_graph(
+    *,
+    model_name: str = QWENVL_HERETIC_MODEL,
+    preset_prompt: str = "IMG › Detailed",
+    instruction: str = "",
+    seed: int | None = None,
+) -> dict[str, Any]:
+    """Build a minimal V2 ComfyUI prompt_graph for QwenVL image description."""
+    chosen_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
+    return {
+        "1": {
+            "class_type": "LoadImage",
+            "inputs": {
+                "image": "input.png",
+            },
+        },
+        "2": {
+            "class_type": "QwenVL_Unified",
+            "inputs": {
+                "model_name": model_name,
+                "preset_prompt": preset_prompt,
+                "camera_tag": "None",
+                "prompt": instruction,
+                "max_tokens": 1024,
+                "keep_model_loaded": False,
+                "seed": chosen_seed,
+                "keep_last_prompt": False,
+                "passthrough": False,
+                "frame_count": 16,
+                "duration": "5s",
+                "image": ["1", 0],
+            },
+        },
+        "3": {
+            "class_type": "PixaromaShowText",
+            "inputs": {
+                "source": ["2", 0],
+                "text": "",
+            },
+        },
+    }
+
+
+def _clean_qwenvl_description(raw: str) -> str:
+    text = _THINK_TAG_RE.sub("", raw or "").strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ('"', "'", "“", "”"):
+        text = text[1:-1].strip()
+    return text
+
+
+async def describe_image_with_qwenvl(
+    *,
+    client: Any,
+    endpoint_id: str,
+    image_filename: str,
+    preset_prompt: str | None = None,
+    custom_instruction: str | None = None,
+) -> dict[str, str]:
+    """Extract an English visual description of an uploaded image via QwenVL_Unified on RunPod."""
+    fname = (image_filename or "").strip()
+    if not fname:
+        raise ValueError("No image filename was provided.")
+
+    loaded = _load_resized_image_b64(fname, max_px=1024)
+    if not loaded:
+        raise ValueError(f"Uploaded image not found or unreadable: {fname}")
+    mime, b64 = loaded
+
+    object_info: dict[str, Any] | None = None
+    try:
+        object_info = await client.get_object_info("QwenVL_Unified")
+    except Exception:
+        object_info = None
+
+    preset_options = _extract_combo_options(object_info, "QwenVL_Unified", "preset_prompt")
+    chosen_preset, use_instruction = _resolve_qwenvl_preset(preset_options, preset_prompt)
+
+    model_options = _extract_combo_options(object_info, "QwenVL_Unified", "model_name")
+    chosen_model = QWENVL_HERETIC_MODEL
+    if model_options and chosen_model not in model_options:
+        heretic_match = next((m for m in model_options if "Qwen3.8-27B-Heretic" in m), None)
+        if heretic_match:
+            chosen_model = heretic_match
+
+    instruction = (custom_instruction or "").strip() or (_DEFAULT_DESCRIBE_INSTRUCTION if use_instruction else "")
+    prompt_graph = build_qwenvl_describe_graph(
+        model_name=chosen_model,
+        preset_prompt=chosen_preset,
+        instruction=instruction,
+    )
+
+    job_input = {
+        "prompt_graph": prompt_graph,
+        "images": [b64],
+        "job_name": "translator_qwenvl_describe",
+    }
+    job_id = await client.run(job_input)
+    result = await client.wait_for_completion(job_id)
+    status = str(result.get("status") or "").upper()
+    if status != "COMPLETED":
+        err = result.get("error") or status or "Unknown RunPod error"
+        raise RuntimeError(f"QwenVL image description failed ({status}): {err}")
+
+    output = result.get("output") if isinstance(result.get("output"), dict) else {}
+    texts = output.get("texts") if isinstance(output.get("texts"), dict) else {}
+    raw_desc = texts.get("Final prompt")
+    if not raw_desc:
+        raw_desc = next((v for v in texts.values() if isinstance(v, str) and v.strip()), "")
+    description = _clean_qwenvl_description(str(raw_desc or ""))
+    if not description:
+        raise RuntimeError("QwenVL returned an empty image description.")
+
+    return {
+        "description": description,
+        "model": chosen_model,
+        "endpoint_id": endpoint_id,
+    }

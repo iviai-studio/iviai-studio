@@ -246,3 +246,112 @@ def test_list_gemini_models_filters_and_endpoint():
             resp = client.post("/translator/gemini-models", json={"api_key": "test-key"})
             assert resp.status_code == 200
             assert resp.json()["models"] == models
+
+
+def test_describe_image_with_qwenvl_success():
+    from forgehub_backend.translator import QWENVL_HERETIC_MODEL, describe_image_with_qwenvl
+
+    fake_client = MagicMock()
+    fake_client.get_object_info = AsyncMock(
+        return_value={
+            "QwenVL_Unified": {
+                "input": {
+                    "required": {
+                        "model_name": [[QWENVL_HERETIC_MODEL]],
+                        "preset_prompt": [["MiniMax › H3-Image Edit", "IMG › Detailed", "IMG › Simple"]],
+                    }
+                }
+            }
+        }
+    )
+    fake_client.run = AsyncMock(return_value="job-qwenvl-1")
+    fake_client.wait_for_completion = AsyncMock(
+        return_value={
+            "status": "COMPLETED",
+            "output": {
+                "texts": {
+                    "Final prompt": '<think>internal</think> "A cinematic portrait in warm neon rain."',
+                }
+            },
+        }
+    )
+
+    with patch("forgehub_backend.translator._load_resized_image_b64", return_value=("image/jpeg", "ZmFrZQ==")):
+        res = asyncio.run(
+            describe_image_with_qwenvl(
+                client=fake_client,
+                endpoint_id="ep-123",
+                image_filename="sample.png",
+            )
+        )
+
+    assert res["description"] == "A cinematic portrait in warm neon rain."
+    assert res["model"] == QWENVL_HERETIC_MODEL
+    assert res["endpoint_id"] == "ep-123"
+    sent_input = fake_client.run.call_args.args[0]
+    assert sent_input["images"] == ["ZmFrZQ=="]
+    qwenvl_node = sent_input["prompt_graph"]["2"]["inputs"]
+    assert qwenvl_node["model_name"] == QWENVL_HERETIC_MODEL
+    assert qwenvl_node["preset_prompt"] == "IMG › Detailed"
+    assert qwenvl_node["prompt"] == ""
+    assert qwenvl_node["keep_model_loaded"] is False
+
+
+def test_describe_image_with_qwenvl_errors():
+    from forgehub_backend.translator import describe_image_with_qwenvl
+
+    fake_client = MagicMock()
+    with patch("forgehub_backend.translator._load_resized_image_b64", return_value=None):
+        with pytest.raises(ValueError, match="not found"):
+            asyncio.run(
+                describe_image_with_qwenvl(
+                    client=fake_client,
+                    endpoint_id="ep-123",
+                    image_filename="missing.png",
+                )
+            )
+
+    fake_client.get_object_info = AsyncMock(side_effect=RuntimeError("offline"))
+    fake_client.run = AsyncMock(return_value="job-err")
+    fake_client.wait_for_completion = AsyncMock(return_value={"status": "FAILED", "error": "OOM"})
+    with patch("forgehub_backend.translator._load_resized_image_b64", return_value=("image/jpeg", "ZmFrZQ==")):
+        with pytest.raises(RuntimeError, match="FAILED"):
+            asyncio.run(
+                describe_image_with_qwenvl(
+                    client=fake_client,
+                    endpoint_id="ep-123",
+                    image_filename="sample.png",
+                )
+            )
+
+
+def test_describe_translator_image_endpoint():
+    from fastapi.testclient import TestClient
+    from forgehub_backend import main as backend_main
+
+    old_ep = SETTINGS.runpod_endpoint_id
+    old_key = SETTINGS.runpod_api_key
+    try:
+        SETTINGS.runpod_endpoint_id = ""
+        SETTINGS.runpod_api_key = ""
+        with TestClient(backend_main.app) as client:
+            resp = client.post("/translator/describe-image", json={"image": "sample.png"})
+            assert resp.status_code == 400
+
+        SETTINGS.runpod_endpoint_id = "https://example-pod.proxy.runpod.net"
+        expected = {
+            "description": "Sunlit mountain cabin in winter",
+            "model": "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf",
+            "endpoint_id": "https://example-pod.proxy.runpod.net",
+        }
+        with patch("forgehub_backend.translator.describe_image_with_qwenvl", return_value=expected):
+            with TestClient(backend_main.app) as client:
+                resp = client.post(
+                    "/translator/describe-image",
+                    json={"image": "sample.png", "workflow_id": "nonexistent-wf"},
+                )
+                assert resp.status_code == 200
+                assert resp.json() == expected
+    finally:
+        SETTINGS.runpod_endpoint_id = old_ep
+        SETTINGS.runpod_api_key = old_key

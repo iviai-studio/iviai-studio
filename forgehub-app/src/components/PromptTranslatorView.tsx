@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Eye,
+  EyeOff,
   Film,
   Images,
   Languages,
@@ -12,6 +13,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Sparkles,
   Trash2,
   Upload,
   ZoomIn,
@@ -41,6 +43,7 @@ export interface TranslatorMediaItem {
 
 interface Props {
   client: ForgeHubClient;
+  workflowId?: string;
   workflowName?: string;
   defaultNativeLang: string;
   defaultProvider: TranslatorProvider;
@@ -53,12 +56,15 @@ interface Props {
   setImageSlots: React.Dispatch<React.SetStateAction<Record<string, string[]>>>;
   onUseOutputAsInput?: (file: File, remoteUrl?: string) => Promise<void>;
   onOpenOutputsDrawer?: () => void;
+  mediaHidden?: boolean;
+  onToggleMediaHidden?: () => void;
   onApply: (englishPrompt: string, translation: PromptTranslation) => void;
   onBackToWorkflow?: () => void;
 }
 
 export default function PromptTranslatorView({
   client,
+  workflowId,
   workflowName = "",
   defaultNativeLang,
   defaultProvider,
@@ -71,6 +77,8 @@ export default function PromptTranslatorView({
   setImageSlots,
   onUseOutputAsInput,
   onOpenOutputsDrawer,
+  mediaHidden = false,
+  onToggleMediaHidden,
   onApply,
   onBackToWorkflow,
 }: Props) {
@@ -89,11 +97,13 @@ export default function PromptTranslatorView({
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
   const [imageZoom, setImageZoom] = useState(false);
   const [dragOverMedia, setDragOverMedia] = useState(false);
+  const [describingImage, setDescribingImage] = useState(false);
 
   const nativeRef = useRef<HTMLTextAreaElement>(null);
   const englishRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const describeAbortRef = useRef<AbortController | null>(null);
   const reqIdRef = useRef(0);
   const timerRef = useRef<number | null>(null);
 
@@ -258,6 +268,7 @@ export default function PromptTranslatorView({
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
       abortRef.current?.abort();
+      describeAbortRef.current?.abort();
     };
   }, []);
 
@@ -357,6 +368,40 @@ export default function PromptTranslatorView({
     navigator.clipboard.writeText(text).catch(() => {});
     setCopiedSide(side);
     window.setTimeout(() => setCopiedSide((cur) => (cur === side ? null : cur)), 1500);
+  };
+
+  const handleDescribeSelectedImage = async () => {
+    if (!selectedMedia || selectedMedia.kind !== "image" || describingImage) return;
+    describeAbortRef.current?.abort();
+    const controller = new AbortController();
+    describeAbortRef.current = controller;
+    setDescribingImage(true);
+    setErrorMsg("");
+    try {
+      const res = await client.describeImage(
+        {
+          image: selectedMedia.filename,
+          workflow_id: workflowId,
+        },
+        controller.signal
+      );
+      const extracted = res.description.trim();
+      if (!extracted) return;
+      const nextEnglish = !englishText.trim()
+        ? extracted
+        : `${englishText}${/\s$/.test(englishText) ? "" : "\n\n"}${extracted}`;
+      setActiveSide("english");
+      setEnglishText(nextEnglish);
+      setDivergenceOpen(false);
+      if (autoTranslate) {
+        void runTranslation("english", nextEnglish);
+      }
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return;
+      setErrorMsg(String(e).replace(/^Error:\s*/, ""));
+    } finally {
+      setDescribingImage(false);
+    }
   };
 
   const nativeLabel = getTranslatorLanguageLabel(nativeLang);
@@ -544,6 +589,16 @@ export default function PromptTranslatorView({
               )}
               <button
                 type="button"
+                onClick={() => void handleDescribeSelectedImage()}
+                disabled={!selectedMedia || selectedMedia.kind !== "image" || describingImage}
+                title={t.translatorDescribeImageTooltip}
+                className="flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] font-medium text-accent hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {describingImage ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                {describingImage ? t.translatorDescribingImage : t.translatorDescribeImage}
+              </button>
+              <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="flex items-center gap-1 rounded border border-border bg-bg px-2 py-1 text-[11px] text-muted hover:border-accent/50 hover:text-text"
               >
@@ -567,7 +622,22 @@ export default function PromptTranslatorView({
           {/* Large Media Preview */}
           <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black/40 p-3">
             {selectedMedia ? (
-              selectedMedia.kind === "video" ? (
+              mediaHidden ? (
+                <div className="flex flex-col items-center justify-center gap-2.5 px-6 text-center text-xs text-faint">
+                  <EyeOff size={28} className="text-muted" />
+                  <span>{t.outputsHiddenNotice}</span>
+                  {onToggleMediaHidden && (
+                    <button
+                      type="button"
+                      onClick={onToggleMediaHidden}
+                      className="flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-text transition-colors hover:border-accent/50 hover:text-accent"
+                    >
+                      <Eye size={12} />
+                      {t.showOutputs}
+                    </button>
+                  )}
+                </div>
+              ) : selectedMedia.kind === "video" ? (
                 <video
                   key={selectedMedia.url}
                   src={selectedMedia.url}
@@ -619,7 +689,11 @@ export default function PromptTranslatorView({
                       onClick={() => setSelectedMediaId(m.id)}
                       className="relative h-14 w-full overflow-hidden bg-black/40"
                     >
-                      {m.kind === "video" ? (
+                      {mediaHidden ? (
+                        <div className="flex h-full w-full items-center justify-center text-faint">
+                          <EyeOff size={14} />
+                        </div>
+                      ) : m.kind === "video" ? (
                         <div className="flex h-full w-full items-center justify-center text-muted">
                           <Film size={16} />
                         </div>

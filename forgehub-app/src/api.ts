@@ -570,6 +570,19 @@ export interface TranslateResponse {
   monthly_chars_used?: number | null;
 }
 
+export interface DescribeImageRequest {
+  image: string;
+  workflow_id?: string;
+  preset_prompt?: string;
+  custom_instruction?: string;
+}
+
+export interface DescribeImageResponse {
+  description: string;
+  model: string;
+  endpoint_id: string;
+}
+
 export interface ForgeHubSettings {
   runpod_endpoint_id: string;
   runpod_api_key_set: boolean;
@@ -1890,6 +1903,14 @@ export class ForgeHubClient {
     return this.request<{ models: GeminiModelOption[] }>("/translator/gemini-models", {
       method: "POST",
       body: JSON.stringify({ api_key: apiKey?.trim() || undefined }),
+    });
+  }
+
+  async describeImage(req: DescribeImageRequest, signal?: AbortSignal): Promise<DescribeImageResponse> {
+    return this.request<DescribeImageResponse>("/translator/describe-image", {
+      method: "POST",
+      body: JSON.stringify(req),
+      signal,
     });
   }
 

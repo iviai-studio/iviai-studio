@@ -119,6 +119,19 @@ class TranslateResponse(BaseModel):
     monthly_chars_used: int | None = None
 
 
+class DescribeImageRequest(BaseModel):
+    image: str
+    workflow_id: str | None = None
+    preset_prompt: str | None = None
+    custom_instruction: str | None = None
+
+
+class DescribeImageResponse(BaseModel):
+    description: str
+    model: str
+    endpoint_id: str
+
+
 class EnhancePromptRequest(BaseModel):
     workflow_id: str
     prompt: str

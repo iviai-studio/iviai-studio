@@ -43,7 +43,7 @@ flowchart LR
 - **`components/SettingsDialog.tsx`**: Comfy Cloud API Key / URL, Partner Nodes opt-in (`comfy_cloud_send_partner_key`), remote cleanup policy (`comfy_cloud_remote_cleanup`), and connection test.
 - **`components/ModeSwitcher.tsx` & `Sidebar.tsx`**: Persistent Left Activity Bar (`Alt+W/T/O/J/C/V/M/S/H/E`), Studio mode tab, and `Edit in Studio` / `COMFY` badges.
 - **`components/AccountBalancesBar.tsx` & `GET /balances`**: Top-right header pill strip displaying RunPod USD balance, Comfy.org credits (with `platform.comfy.org` fallback), and Google Cloud Translate monthly free-tier usage, with 60s TTL cache and per-provider refresh (`?force=true&provider=...`).
-- **`POST /translator/gemini-models`**: Queries Google's `ListModels` API (`generateContent` `gemini-*` text models) to populate the dynamic Gemini model selector in `SettingsDialog.tsx`.
+- **`POST /translator/gemini-models` & `POST /translator/describe-image`**: Queries Google's `ListModels` API (`generateContent` `gemini-*` text models) to populate the dynamic Gemini model selector in `SettingsDialog.tsx`, and dispatches a minimal 3-node V2 `prompt_graph` (`LoadImage` → `QwenVL_Unified` → `PixaromaShowText`) to RunPod (`Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf`, `IMG › Detailed`, `keep_model_loaded: false`) for manual image-to-English description extraction.
 - **`components/EndpointSwitcher.tsx`**: Reusable bottom-left RunPod endpoint switcher embedded in `Sidebar.tsx`, `LibrarySidebar.tsx`, and `VideoEditorView.tsx` (via `endpointSwitcherNode` in `App.tsx`); shows the active Pod/Serverless friendly name with full ID/URL on hover, refreshes live endpoints via `GET /runpod/endpoints` on click, and auto-saves selection (plus Network Volume S3 bucket/datacenter) via `PUT /settings`.
 - **`components/JobTimingMetrics.tsx`**: Shared timing breakdown renderer (`computeJobTimings`) used in `JobsHistoryDrawer.tsx` and `JobInspectorPanel.tsx` to display `Batch queue`, `Queue`, `Exec`, `DL`, and end-to-end `Total` (`batch_wait_ms + delay_ms + execution_ms + download_ms`).
 - **`components/JobsHistoryView.tsx` & `JobsHistoryDrawer.tsx`**: Paginated job history (`continuous` load-more vs `paged` controls synced with gallery settings), `reqIdRef` stale-response guard, `sort` selector, `DateTimelineBar` date-range jumping (`/jobs/timeline` in `JobsHistoryView`), and top-right `Copy`/`Copied` buttons on Prompt, Expanded Prompt, Inputs, and `job.texts` boxes.
@@ -161,9 +161,11 @@ ForgeHub/
 ### Prompt Translator
 - **Backend (`forgehub_backend/translator.py`, `main.py`, `job_store.py`)**:
   - `POST /translate` routes to `google_free`, `google_cloud` (tracking monthly usage in `store_meta`), `gemini`, or `llm` with `[[FHn]]` token protection and a 200-entry LRU cache.
+  - `POST /translator/describe-image` resolves the active workflow's RunPod endpoint (via `_get_catalog().get_workflow()` + `_resolve_endpoint_id()`) or `SETTINGS.runpod_endpoint_id`, encodes the uploaded image as raw base64 in `images`, probes `/object_info/QwenVL_Unified` for `IMG › Detailed` + `GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf`, executes a 3-node V2 `prompt_graph` (`LoadImage` → `QwenVL_Unified` with `keep_model_loaded: false` → `PixaromaShowText`) via `run()`/`wait_for_completion()`, and returns the cleaned `texts["Final prompt"]`.
   - `jobs.prompt_translation_json` stores `PromptTranslation` alongside each job without altering workflow `parameters`, and `list_jobs(q=...)` includes it in bilingual search.
 - **Frontend (`PromptTranslatorView.tsx`, `ModeSwitcher.tsx`, `SettingsDialog.tsx`, `api.ts`)**:
   - Electron exposes `app:get-locale` via IPC for automatic native language detection (`translatorLanguages.ts`).
+  - `PromptTranslatorView.tsx` provides a manual **Describe (QwenVL)** button in the **Job Input Media** panel (enabled when an image is selected) that populates or appends (`\n\n`) to the English prompt and syncs the native side when `autoTranslate` is on, and honors global `mediaHidden` (`outputsHidden` / `Alt+H`) across both the main preview and thumbnail strip.
   - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.powershell
   Set-Location "c:\Users\marco\source\ForgeHub-Companion\ForgeHub"
   .\.venv\Scripts\python.exe -m pytest tests\test_comfy_cloud_p1.py tests\test_comfy_cloud_phase1.py tests\test_comfy_cloud_phase2.py tests\test_comfy_cloud_phase3.py tests\test_comfy_cloud_phase5_e2e.py tests\test_meta_v2_roles.py tests\test_serverless.py
@@ -181,9 +183,11 @@ ForgeHub/
 ### Prompt Translator
 - **Backend (`forgehub_backend/translator.py`, `main.py`, `job_store.py`)**:
   - `POST /translate` routes to `google_free`, `google_cloud` (tracking monthly usage in `store_meta`), `gemini`, or `llm` with `[[FHn]]` token protection and a 200-entry LRU cache.
+  - `POST /translator/describe-image` resolves the active workflow's RunPod endpoint (via `_get_catalog().get_workflow()` + `_resolve_endpoint_id()`) or `SETTINGS.runpod_endpoint_id`, encodes the uploaded image as raw base64 in `images`, probes `/object_info/QwenVL_Unified` for `IMG › Detailed` + `GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf`, executes a 3-node V2 `prompt_graph` (`LoadImage` → `QwenVL_Unified` with `keep_model_loaded: false` → `PixaromaShowText`) via `run()`/`wait_for_completion()`, and returns the cleaned `texts["Final prompt"]`.
   - `jobs.prompt_translation_json` stores `PromptTranslation` alongside each job without altering workflow `parameters`, and `list_jobs(q=...)` includes it in bilingual search.
 - **Frontend (`PromptTranslatorView.tsx`, `ModeSwitcher.tsx`, `SettingsDialog.tsx`, `api.ts`)**:
   - Electron exposes `app:get-locale` via IPC for automatic native language detection (`translatorLanguages.ts`).
+  - `PromptTranslatorView.tsx` provides a manual **Describe (QwenVL)** button in the **Job Input Media** panel (enabled when an image is selected) that populates or appends (`\n\n`) to the English prompt and syncs the native side when `autoTranslate` is on, and honors global `mediaHidden` (`outputsHidden` / `Alt+H`) across both the main preview and thumbnail strip.
   - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.
 - **Frontend build (`tsc --noEmit` + `vite` + `electron`):**
   ```
@@ -200,9 +204,11 @@ ForgeHub/
 ### Prompt Translator
 - **Backend (`forgehub_backend/translator.py`, `main.py`, `job_store.py`)**:
   - `POST /translate` routes to `google_free`, `google_cloud` (tracking monthly usage in `store_meta`), `gemini`, or `llm` with `[[FHn]]` token protection and a 200-entry LRU cache.
+  - `POST /translator/describe-image` resolves the active workflow's RunPod endpoint (via `_get_catalog().get_workflow()` + `_resolve_endpoint_id()`) or `SETTINGS.runpod_endpoint_id`, encodes the uploaded image as raw base64 in `images`, probes `/object_info/QwenVL_Unified` for `IMG › Detailed` + `GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf`, executes a 3-node V2 `prompt_graph` (`LoadImage` → `QwenVL_Unified` with `keep_model_loaded: false` → `PixaromaShowText`) via `run()`/`wait_for_completion()`, and returns the cleaned `texts["Final prompt"]`.
   - `jobs.prompt_translation_json` stores `PromptTranslation` alongside each job without altering workflow `parameters`, and `list_jobs(q=...)` includes it in bilingual search.
 - **Frontend (`PromptTranslatorView.tsx`, `ModeSwitcher.tsx`, `SettingsDialog.tsx`, `api.ts`)**:
   - Electron exposes `app:get-locale` via IPC for automatic native language detection (`translatorLanguages.ts`).
+  - `PromptTranslatorView.tsx` provides a manual **Describe (QwenVL)** button in the **Job Input Media** panel (enabled when an image is selected) that populates or appends (`\n\n`) to the English prompt and syncs the native side when `autoTranslate` is on, and honors global `mediaHidden` (`outputsHidden` / `Alt+H`) across both the main preview and thumbnail strip.
   - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.powershell
   Set-Location "c:\Users\marco\source\ForgeHub-Companion\ForgeHub\forgehub-app"
   npm.cmd run build
@@ -220,7 +226,9 @@ ForgeHub/
 ### Prompt Translator
 - **Backend (`forgehub_backend/translator.py`, `main.py`, `job_store.py`)**:
   - `POST /translate` routes to `google_free`, `google_cloud` (tracking monthly usage in `store_meta`), `gemini`, or `llm` with `[[FHn]]` token protection and a 200-entry LRU cache.
+  - `POST /translator/describe-image` resolves the active workflow's RunPod endpoint (via `_get_catalog().get_workflow()` + `_resolve_endpoint_id()`) or `SETTINGS.runpod_endpoint_id`, encodes the uploaded image as raw base64 in `images`, probes `/object_info/QwenVL_Unified` for `IMG › Detailed` + `GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf`, executes a 3-node V2 `prompt_graph` (`LoadImage` → `QwenVL_Unified` with `keep_model_loaded: false` → `PixaromaShowText`) via `run()`/`wait_for_completion()`, and returns the cleaned `texts["Final prompt"]`.
   - `jobs.prompt_translation_json` stores `PromptTranslation` alongside each job without altering workflow `parameters`, and `list_jobs(q=...)` includes it in bilingual search.
 - **Frontend (`PromptTranslatorView.tsx`, `ModeSwitcher.tsx`, `SettingsDialog.tsx`, `api.ts`)**:
   - Electron exposes `app:get-locale` via IPC for automatic native language detection (`translatorLanguages.ts`).
+  - `PromptTranslatorView.tsx` provides a manual **Describe (QwenVL)** button in the **Job Input Media** panel (enabled when an image is selected) that populates or appends (`\n\n`) to the English prompt and syncs the native side when `autoTranslate` is on, and honors global `mediaHidden` (`outputsHidden` / `Alt+H`) across both the main preview and thumbnail strip.
   - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.
