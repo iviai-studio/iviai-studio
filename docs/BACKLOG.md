@@ -39,6 +39,15 @@ Self-contained pending items, technical debt, and next steps so any future promp
   - [ ] **Phase C (`forgehub_backend/`):** `pytest` covers `live_preview` ingestion, `GET /jobs/{id}/preview?download=1`, job completion/cancellation cleanup, and storage cleanup.
   - [ ] **Phase D (`forgehub-app/`):** `npm.cmd run build` (`tsc --noEmit`) clean + live E2E RunPod test (T2I & I2VA) with mid-flight preview, download, and early cancellation.
 
+### [P2] AI-Powered Image Cataloging & Image-to-Prompt Reverse Engineering (`Qwen3.8-27B` / Multimodal LLM)
+- **Type:** Feature
+- **Status:** Open
+- **Context:** ForgeHub's Outputs Library already persists manual `tags`, `notes`, and `collections` (`MediaAnnotationsCard.tsx`, `PATCH /outputs/{filename}/annotations`, `POST /library/batch-annotations`), and `CHAT_PROXY.complete_llm(..., images=[...])` already supports multimodal OpenAI-compatible VLMs (including `<think>` stripping in `prompt_enhancer.py`). However, there is no automated AI auto-tagging/captioning flow for library assets, and `ChatDrawer.tsx` currently sends chat requests without image attachments.
+- **Acceptance Criteria:**
+  - [ ] Add `POST /library/auto-annotate` (single + batch) calling `CHAT_PROXY.complete_llm(..., images=[...])` with a strict JSON schema (`tags`, `notes`, `suggested_prompt`) and persisting results via `JobStore.update_media_annotations` / `batch_update_media_annotations`.
+  - [ ] Add an "Analyze with AI" trigger in `MediaAnnotationsCard.tsx` and `BatchAnnotationsPanel.tsx`.
+  - [ ] Add optional image attachment support to `ChatDrawer.tsx` so users can reverse-engineer reference images into workflow-ready prompts directly in Prompt Assist.
+
 ### [P2] Visual Diff on Comfy.org Workflow Sync
 - **Type:** Feature
 - **Status:** Open

@@ -361,7 +361,7 @@
   },
   "105:256": {
     "inputs": {
-      "model_name": "GGUF: Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-Q6_K.gguf",
+      "model_name": "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf",
       "prompt_text": [
         "224",
         0
@@ -378,7 +378,7 @@
       "quantization": "None (FP16)",
       "attention_mode": "auto",
       "use_torch_compile": false,
-      "keep_model_loaded": true,
+      "keep_model_loaded": false,
       "seed": 1,
       "keep_last_prompt": false,
       "passthrough": false,

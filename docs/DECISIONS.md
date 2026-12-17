@@ -298,3 +298,14 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Remove all `Ctrl+1..9` and `Ctrl+,` bindings and unify every Left Activity Bar item under `Alt+<letter>` (`Alt+W/T/O/J/C/V/M/S/H/E`), matching with `!ctrlKey && !metaKey && altKey && !shiftKey` (using `e.code` + `e.key` fallback) so Windows `AltGr` (`ctrlKey=true`) and `Ctrl+Alt+Enter`/`+`/`-` execution shortcuts never collide.
 - **Alternatives Considered:** Keeping `Ctrl+1..9` alongside `Alt+<letter>` aliases.
 - **Consequences:** Consistent mnemonic shortcuts across all 10 sidebar items with zero legacy shortcut clutter.
+
+---
+
+## ADR-025: Migrate Official Workflows to `Qwen3.8-27B-Heretic-RVN-Q4_K_M` with Mandatory `keep_model_loaded: false`
+
+- **Date:** 2026-12-17
+- **Status:** Accepted
+- **Context:** All 17 official ComfyUI workflows with built-in prompt enhancement hardcoded `GGUF: Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-Q6_K.gguf` (and `LTX25-Director.json` hardcoded the matching `LTXDirector` catalog key). In addition, 3 `MiniMaxH3-Turbo-*` workflows (`FL2VA`, `I2VA`, `T2VA`) had `keep_model_loaded: true`, which would keep a 27B GGUF (~17–19 GB VRAM) pinned in GPU memory during video diffusion.
+- **Decision:** Standardize all 17 official workflows on `GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf` (and `Qwen3.8-27B-Heretic-RVN-GGUF :: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf` for `LTX25-Director.json`), set `keep_model_loaded: false` on every `QwenVL_Unified*` node, and enforce both invariants via `tests/test_qwenvl_workflows.py`.
+- **Alternatives Considered:** Keeping `Qwen3.5-9B` in official workflows and relying only on external Prompt Assist; using `Q6_K` (~22 GB), which exceeds safe headroom on 24 GB GPUs.
+- **Consequences:** Higher visual description fidelity and near-zero refusals across T2I, Edit, I2V, and Director workflows while remaining safe on 24 GB+ GPUs thanks to guaranteed post-enhance VRAM unload; requires the paired `runpod-forgehub` image (`feat/qwen38-27b-heretic-rvn`) with `patch_qwenvl_gguf_models.py` and updated `manifests/core.txt`.

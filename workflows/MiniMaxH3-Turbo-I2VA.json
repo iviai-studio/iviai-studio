@@ -361,12 +361,12 @@
   },
   "105:255": {
     "inputs": {
-      "model_name": "GGUF: Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-Q6_K.gguf",
+      "model_name": "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf",
       "preset_prompt": "MiniMax › NSFW I2VA",
       "camera_tag": "None",
       "prompt": "",
       "max_tokens": 2048,
-      "keep_model_loaded": true,
+      "keep_model_loaded": false,
       "seed": 3544860425,
       "keep_last_prompt": false,
       "passthrough": false,

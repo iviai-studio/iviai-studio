@@ -817,7 +817,7 @@
   },
   "129:232": {
     "inputs": {
-      "model_name": "GGUF: Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-Q6_K.gguf",
+      "model_name": "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf",
       "preset_prompt": "LTX › NSFW FL2VA",
       "camera_tag": "None",
       "prompt": "__mmh3/nsfw/loop/generic__, lick",
