@@ -4,6 +4,17 @@ Self-contained pending items, technical debt, and next steps so any future promp
 
 ## Open Items
 
+### [P1] RunPod Serverless with Global Volumes, Option-A Worker Shutdown & Cloudflare R2 Offload
+- **Type:** Feature
+- **Status:** Open
+- **Full Plan:** [`docs/RUNPOD_SERVERLESS_GLOBAL_VOLUME_PLAN.md`](RUNPOD_SERVERLESS_GLOBAL_VOLUME_PLAN.md)
+- **Context:** Enable region-independent RunPod Serverless execution using **Global Volumes** (100 GB free tier), **`idleTimeout = 120s`** with a Serverless-only **Shut Down Worker (Option A)** control in ForgeHub, and **Cloudflare R2** (\$0/month free tier, free egress) for >10 MB outputs — while keeping full backward compatibility with classic **RunPod Network Volumes (RunPod S3)** and **RunPod Pods**.
+- **Acceptance Criteria:**
+  - [ ] **Phase 1 (`runpod-forgehub`):** Unified `VOLUME_READ_ONLY=true` + `COMFYUI_DIR=/opt/comfyui-baked` + `/tmp/comfy.log` + `/tmp/pod_outputs` across Serverless and GPU Pods (CPU Pod handles `update-models.sh`); Cloudflare R2 `boto3` (`s3v4`, `region="auto"`, `when_required` checksums) compatibility in `handler.py`; `pytest` green.
+  - [ ] **Phase 2 (`ForgeHub` Backend):** Detect `storageType` (`network_volume` vs `global_volume`), separate `external_s3_*` (Cloudflare R2) from `runpod_s3_*`, enforce Global Volume R2 gate with `GLOBAL_VOLUME_R2_REQUIRED` (`422`) + `allow_env_s3_override` option, implement Serverless-only `/runpod/endpoint-health`, Option-A `/runpod/endpoint-sleep` (`workers.max = 0` when idle, `idleTimeout = 1` when busy), persisted `serverless_sleep_state`, and automatic wake/restore before `POST /run`; `pytest` green.
+  - [ ] **Phase 3 (`ForgeHub` Frontend):** External S3 / Cloudflare R2 settings + connection test + override toggle in `SettingsDialog.tsx`, Serverless-only worker status & Shut Down button in `EndpointSwitcher.tsx` (hidden for Pods; never clobbers RunPod S3 on Global Volume switch), override confirmation modal listing required `S3_*` env vars, 4-locale `i18n.ts`; `npm.cmd run build` clean.
+  - [ ] **Phase 4 (Live E2E):** Verify classic Network Volume S3, GPU Pod with Global Volume, Global Volume R2 gate + override, >10 MB video download via R2, and Option-A idle/busy shutdown + auto-wake on live RunPod.
+
 ### [P1] Manual Verification of Recent Studio v2 Features
 - **Type:** Improvement
 - **Status:** Open

@@ -3,3 +3,4 @@
 	- Melhorar script de inicialização e update do runpd-forgehub para baixar e atualizar modelos (do network storage) e atualizar custom nodes na engine de geração
 	- Mudar inicialização do forgehub para alinhar as minhas modificações relativas ao runpod-forgehub, e possibilidade de uso do comfy.org (Chave)
 	- Mudar README.md para alinhar aos minha padronização.
+- RunPod Serverless com Global Volumes: Executar em um prompt limpo "Implemente o plano descrito em ForgeHub/docs/RUNPOD_SERVERLESS_GLOBAL_VOLUME_PLAN.md (começando pela Fase 1 no runpod-forgehub e seguindo pelas Fases 2 e 3 no ForgeHub, com testes ao final de cada fase)."
