@@ -2333,6 +2333,37 @@ async def _submit_single_job(
                 job_input["audio"] = request.audio
                 inputs_record["audio"] = request.audio
     else:
+        if media_only and request.media_slots:
+            media_params = collect_media_params_multi(meta.parameters, bypass_group_names)
+            aligned_images: list[str] = []
+            aligned_image_targets: list[str] = []
+            matched_image_slot = False
+            for p, kind, node_addrs in media_params:
+                if kind != "images" or not node_addrs:
+                    continue
+                pkey = str(p.get("key") or "")
+                if pkey and pkey in request.media_slots:
+                    matched_image_slot = True
+                    vals = [
+                        str(x).strip()
+                        for x in request.media_slots[pkey]
+                        if isinstance(x, str) and str(x).strip()
+                    ]
+                    for addr, val in zip(node_addrs, vals):
+                        aligned_images.append(val)
+                        aligned_image_targets.append(addr)
+            if matched_image_slot:
+                worker_images = aligned_images
+                mt = dict(job_input.get("media_targets") or {})
+                if aligned_image_targets:
+                    mt["images"] = aligned_image_targets
+                else:
+                    mt.pop("images", None)
+                if mt:
+                    job_input["media_targets"] = mt
+                else:
+                    job_input.pop("media_targets", None)
+            inputs_record["media_slots"] = {k: list(v) for k, v in request.media_slots.items()}
         if worker_images:
             images_key = str(
                 (first_with_role(meta.parameters, ROLE_MEDIA_IMAGE, bypass_group_names) or {}).get("key")

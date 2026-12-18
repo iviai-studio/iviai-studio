@@ -23,7 +23,17 @@ from forgehub_backend.workflow_catalog import (
     _slugify,
 )
 
-_SKIP_UI_NODE_TYPES = {"Note", "Reroute", "MarkdownNote"}
+_SKIP_UI_NODE_TYPES = {
+    "Note",
+    "Reroute",
+    "MarkdownNote",
+    "Fast Groups Muter (rgthree)",
+    "Fast Groups Bypasser (rgthree)",
+    "Fast Muter (rgthree)",
+    "Fast Bypasser (rgthree)",
+    "Label (rgthree)",
+    "YAWSettingsImporter",
+}
 
 
 def _primitive_class_and_default(declared_type: str, val: Any) -> tuple[str, Any] | None:
@@ -214,8 +224,39 @@ def _flatten_graph(
 
         src_node = nodes_by_id.get(orig_id)
         if src_node is not None:
+            src_mode = src_node.get("mode")
+            if src_mode == 2:
+                return None
+            if src_mode == 4:
+                # ComfyUI bypass pass-through: match the first linked input with compatible slot type
+                outs = src_node.get("outputs") or []
+                out_type = (
+                    str((outs[orig_slot] or {}).get("type") or "")
+                    if 0 <= orig_slot < len(outs) and isinstance(outs[orig_slot], dict)
+                    else ""
+                )
+                matched_lid: int | None = None
+                fallback_lid: int | None = None
+                for inp in src_node.get("inputs") or []:
+                    if not isinstance(inp, dict) or inp.get("link") is None:
+                        continue
+                    try:
+                        lid_cand = int(inp["link"])
+                    except (TypeError, ValueError):
+                        continue
+                    if fallback_lid is None:
+                        fallback_lid = lid_cand
+                    inp_type = str(inp.get("type") or "")
+                    if not out_type or inp_type == out_type or inp_type == "*" or out_type == "*":
+                        matched_lid = lid_cand
+                        break
+                pass_lid = matched_lid if matched_lid is not None else fallback_lid
+                if pass_lid is not None and pass_lid in links:
+                    b_orig_id, b_orig_slot, _, _ = links[pass_lid]
+                    return resolve_source(b_orig_id, b_orig_slot, visiting)
+                return None
             src_type = str(src_node.get("type") or "")
-            if src_type in subgraphs_by_id and src_node.get("mode") not in (2, 4):
+            if src_type in subgraphs_by_id:
                 sg_outs = expand_subgraph(src_node)
                 return sg_outs.get(orig_slot)
 

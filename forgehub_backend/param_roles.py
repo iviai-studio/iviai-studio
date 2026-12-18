@@ -256,7 +256,7 @@ def runpod_media_only_plan(meta: Any) -> tuple[bool, dict[str, list[str]]]:
     Returns ``(eligible, media_targets)``; ``media_targets`` maps
     ``images``/``video``/``audio`` to ``<node_id>:<widget>`` lists in form order.
     """
-    if not getattr(meta, "is_custom", False) or int(getattr(meta, "schema_version", 1) or 1) < SCHEMA_VERSION:
+    if int(getattr(meta, "schema_version", 1) or 1) < SCHEMA_VERSION:
         return False, {}
     if getattr(meta, "public_endpoint", False) or getattr(meta, "provider", "runpod") != "runpod":
         return False, {}
