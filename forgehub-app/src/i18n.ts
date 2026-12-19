@@ -346,6 +346,16 @@ export interface Translations {
   runpodCenterVolumes: string;
   runpodFreeVram: string;
   runpodTerminatePod: string;
+  livePreviewToggleLabel: string;
+  livePreviewStudioTitle: string;
+  livePreviewStudioMode: string;
+  livePreviewStudioSampler: string;
+  livePreviewStudioTaehv: string;
+  livePreviewStudioDefaultOn: string;
+  stageQueued: string;
+  stageMedia: string;
+  stageExecuting: string;
+  stageDownload: string;
   runpodModeServerless: string;
   runpodModePod: string;
   runpodRemoteWorkersLabel: string;
@@ -1306,6 +1316,16 @@ export const translations: Record<Language, Translations> = {
     runpodCenterVolumes: "Volumes & Storage",
     runpodFreeVram: "Free VRAM",
     runpodTerminatePod: "Terminate",
+    livePreviewToggleLabel: "Live Preview",
+    livePreviewStudioTitle: "Live Preview",
+    livePreviewStudioMode: "Mode",
+    livePreviewStudioSampler: "Target sampler",
+    livePreviewStudioTaehv: "TAEH model",
+    livePreviewStudioDefaultOn: "Enabled by default",
+    stageQueued: "Queued",
+    stageMedia: "Media",
+    stageExecuting: "Executing",
+    stageDownload: "Download",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (sequential queue)",
     runpodRemoteWorkersLabel: "Remote max workers",
@@ -2248,6 +2268,16 @@ export const translations: Record<Language, Translations> = {
     runpodCenterVolumes: "Volumi e Storage",
     runpodFreeVram: "Libera VRAM",
     runpodTerminatePod: "Termina",
+    livePreviewToggleLabel: "Anteprima Live",
+    livePreviewStudioTitle: "Anteprima Live",
+    livePreviewStudioMode: "Modalità",
+    livePreviewStudioSampler: "Sampler target",
+    livePreviewStudioTaehv: "Modello TAEH",
+    livePreviewStudioDefaultOn: "Attivo per default",
+    stageQueued: "In coda",
+    stageMedia: "Media",
+    stageExecuting: "Esecuzione",
+    stageDownload: "Download",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (coda sequenziale)",
     runpodRemoteWorkersLabel: "Max worker remoti",
@@ -3190,6 +3220,16 @@ export const translations: Record<Language, Translations> = {
     runpodCenterVolumes: "Volúmenes y Almacenamiento",
     runpodFreeVram: "Liberar VRAM",
     runpodTerminatePod: "Terminar",
+    livePreviewToggleLabel: "Vista previa en vivo",
+    livePreviewStudioTitle: "Vista previa en vivo",
+    livePreviewStudioMode: "Modo",
+    livePreviewStudioSampler: "Sampler destino",
+    livePreviewStudioTaehv: "Modelo TAEH",
+    livePreviewStudioDefaultOn: "Activo por defecto",
+    stageQueued: "En cola",
+    stageMedia: "Medios",
+    stageExecuting: "Ejecución",
+    stageDownload: "Descarga",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (cola secuencial)",
     runpodRemoteWorkersLabel: "Máx. workers remotos",
@@ -4132,6 +4172,16 @@ export const translations: Record<Language, Translations> = {
     runpodCenterVolumes: "Volumes e Storage",
     runpodFreeVram: "Limpar VRAM",
     runpodTerminatePod: "Terminar",
+    livePreviewToggleLabel: "Live Preview",
+    livePreviewStudioTitle: "Live Preview",
+    livePreviewStudioMode: "Modo",
+    livePreviewStudioSampler: "Sampler alvo",
+    livePreviewStudioTaehv: "Modelo TAEH",
+    livePreviewStudioDefaultOn: "Ativo por padrão",
+    stageQueued: "Fila",
+    stageMedia: "Mídia",
+    stageExecuting: "Execução",
+    stageDownload: "Download",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (fila sequencial)",
     runpodRemoteWorkersLabel: "Máx. de workers remotos",

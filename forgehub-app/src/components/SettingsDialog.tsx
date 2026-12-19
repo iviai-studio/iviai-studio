@@ -213,9 +213,9 @@ export default function SettingsDialog({
   const [scalerValueInput, setScalerValueInput] = useState("4");
   const [inQueueCount, setInQueueCount] = useState<number | null>(null);
   const [purgingQueue, setPurgingQueue] = useState(false);
-  const [podIdState] = useState("");
+  const [podIdState, setPodIdState] = useState("");
   const [podStatusState, setPodStatusState] = useState("");
-  const [podCostPerHr] = useState<number | null>(null);
+  const [podCostPerHr, setPodCostPerHr] = useState<number | null>(null);
   const [podStopAt, setPodStopAt] = useState<string | null>(null);
   const [actingPod, setActingPod] = useState(false);
   const [syncLocalOnRemoteApply, setSyncLocalOnRemoteApply] = useState(true);
@@ -501,10 +501,29 @@ export default function SettingsDialog({
               res.workers ?? null,
               res.workersMin ?? null
             );
+            if (res.workersMin != null) setRemoteWorkersMinInput(String(res.workersMin));
+            if (res.idleTimeout != null) setIdleTimeoutInput(String(res.idleTimeout));
+            if (res.executionTimeout != null) setExecTimeoutSecInput(String(Math.round(res.executionTimeout / 1000)));
+            if (res.scalerType === "QUEUE_DELAY" || res.scalerType === "REQUEST_COUNT") {
+              setScalerTypeInput(res.scalerType);
+            }
+            if (res.scalerValue != null) setScalerValueInput(String(res.scalerValue));
+            if (res.podId) setPodIdState(res.podId);
+            if (res.status) setPodStatusState(res.status);
+            if (res.costPerHr !== undefined) setPodCostPerHr(res.costPerHr ?? null);
+            if (res.stopAt !== undefined) setPodStopAt(res.stopAt ?? null);
           })
           .catch(() => {
             /* ignore background check failures */
           });
+        client
+          .getRunpodEndpointHealth(trimmedEp)
+          .then((h) => {
+            if (reqId === bgDetectReqRef.current && h.jobs?.inQueue != null) {
+              setInQueueCount(h.jobs.inQueue);
+            }
+          })
+          .catch(() => {});
       }
     }
 

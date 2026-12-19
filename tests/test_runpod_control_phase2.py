@@ -21,6 +21,7 @@ class DummyClient:
                 "total_steps": 20,
                 "progress_pct": 35,
                 "message": "KSampler · 7/20",
+                "early_texts": {"Final prompt": "hello world"},
             }),
         }
 
@@ -37,6 +38,7 @@ async def test_extract_progress_and_no_sqlite_writes(tmp_path, monkeypatch):
     assert st.progress.stage == "sampling"
     assert st.progress.step == 7
     assert st.progress.progress_pct == 35
+    assert st.progress.early_texts == {"Final prompt": "hello world"}
 
     # SQLite record does not store progress
     rec = backend.store.get_job("job-p2", check_files=False)

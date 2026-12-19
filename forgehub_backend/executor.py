@@ -807,6 +807,11 @@ class RunPodServerlessBackend:
                         updated_at=raw_prev.get("updated_at") or raw.get("updated_at"),
                     )
 
+        merged_texts = dict(prev_existing.early_texts) if (prev_existing and prev_existing.early_texts) else {}
+        if isinstance(raw.get("early_texts"), dict):
+            for k, v in raw["early_texts"].items():
+                merged_texts[str(k)] = str(v)
+
         self._job_progress[job_id] = JobProgress(
             stage=raw.get("stage"),
             node_id=raw.get("node_id"),
@@ -819,7 +824,48 @@ class RunPodServerlessBackend:
             message=raw.get("message"),
             updated_at=raw.get("updated_at"),
             preview=preview_model,
+            early_texts=merged_texts or None,
         )
+
+    def _start_pod_sse(self, job_id: str, endpoint_id: str) -> None:
+        if job_id in self._sse_tasks or not is_direct_url(endpoint_id):
+            return
+        self._sse_tasks[job_id] = asyncio.create_task(self._listen_pod_sse(job_id, endpoint_id))
+
+    async def _listen_pod_sse(self, job_id: str, endpoint_id: str) -> None:
+        import aiohttp
+        base = endpoint_id.strip().rstrip("/")
+        key = (SETTINGS.runpod_api_key or "").strip()
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        try:
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=None, sock_read=60),
+                headers=headers,
+            ) as sess:
+                async with sess.get(f"{base}/events/{job_id}") as resp:
+                    if not resp.ok:
+                        return
+                    ev_type = ""
+                    while not resp.content.at_eof():
+                        raw_line = await resp.content.readline()
+                        if not raw_line:
+                            break
+                        line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        if line.startswith("event:"):
+                            ev_type = line[6:].strip()
+                        elif line.startswith("data:"):
+                            data_str = line[5:].strip()
+                            if ev_type == "progress":
+                                try:
+                                    await self._ingest_progress(job_id, json.loads(data_str))
+                                except Exception:
+                                    pass
+                            elif ev_type == "done":
+                                return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return
 
     def _start_monitor(self, job_id: str, initial_delay: float | None = None) -> None:
         if not self._auto_monitor:
@@ -831,6 +877,9 @@ class RunPodServerlessBackend:
             asyncio.get_running_loop()
         except RuntimeError:
             return
+        ep = self._endpoint_for_job(job_id)
+        if self._provider_for_job(job_id) == "runpod" and is_direct_url(ep):
+            self._start_pod_sse(job_id, ep)
         delay = initial_delay if initial_delay is not None else min(max(SETTINGS.runpod_poll_interval, 0.5), 2.5)
         self._tasks[job_id] = asyncio.create_task(self._monitor_job(job_id, initial_delay=delay))
 
@@ -1469,7 +1518,12 @@ class RunPodServerlessBackend:
 
                 if st.status in TERMINAL_STATUSES:
                     return
-                await asyncio.sleep(SETTINGS.runpod_poll_interval)
+                poll_delay = (
+                    min(SETTINGS.runpod_poll_interval, 2.0)
+                    if self._job_preview_seq.get(job_id, 0) > 0
+                    else SETTINGS.runpod_poll_interval
+                )
+                await asyncio.sleep(poll_delay)
         except asyncio.CancelledError:
             return
         finally:

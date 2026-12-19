@@ -29,6 +29,7 @@ export default function LivePreviewModal({
   const src = preview?.seq ? client.previewUrl(jobId, preview.seq, false) : "";
   const downloadHref = preview?.seq ? client.previewUrl(jobId, preview.seq, true) : "";
   const pct = progress?.progress_pct;
+  const mergedTexts = { ...(progress?.early_texts || {}), ...(texts || {}) };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
@@ -80,9 +81,9 @@ export default function LivePreviewModal({
           )}
         </div>
 
-        {texts && Object.keys(texts).length > 0 && (
+        {Object.keys(mergedTexts).length > 0 && (
           <div className="max-h-28 overflow-y-auto border-t border-border bg-panel/60 px-4 py-2 text-[11px] text-muted">
-            {Object.entries(texts).map(([k, v]) => (
+            {Object.entries(mergedTexts).map(([k, v]) => (
               <div key={k} className="truncate">
                 <span className="font-semibold text-text">{k}:</span> {v}
               </div>

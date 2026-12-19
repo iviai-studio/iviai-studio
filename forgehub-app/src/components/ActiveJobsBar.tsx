@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Download, History, Layers, Loader2, Square, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, Eye, History, Layers, Loader2, Square, X } from "lucide-react";
 import { useState } from "react";
 import type { BatchRecord, JobRecord } from "../api";
 import { useT } from "../i18n";
@@ -37,6 +37,7 @@ interface Props {
   onCancelBatch?: (batchId: string) => void;
   onCancelAll: () => void;
   onOpenHistory: () => void;
+  onOpenPreview?: (job: JobRecord) => void;
 }
 
 export default function ActiveJobsBar({
@@ -49,6 +50,7 @@ export default function ActiveJobsBar({
   onCancelBatch,
   onCancelAll,
   onOpenHistory,
+  onOpenPreview,
 }: Props) {
   const t = useT();
   const [collapsed, setCollapsed] = useState(false);
@@ -181,10 +183,18 @@ export default function ActiveJobsBar({
             const isDownloading = job.status === "downloading";
             const isGenerating = job.status === "in_progress";
             const cancelling = cancellingIds.has(job.job_id);
+            const prog = job.progress;
             const pct =
               isDownloading && job.bytes_total && job.bytes_total > 0
                 ? Math.min(100, Math.round((job.bytes_downloaded / job.bytes_total) * 100))
-                : null;
+                : prog?.progress_pct != null
+                  ? Math.min(100, Math.max(0, prog.progress_pct))
+                  : null;
+            const nodesHint =
+              prog?.nodes_done != null && prog?.nodes_total != null
+                ? `Nodes ${prog.nodes_done}/${prog.nodes_total}`
+                : undefined;
+            const hasPreview = Boolean(prog?.preview?.seq);
             const promptSnippet = String((job.parameters?.prompt as string) || "").trim();
 
             return (
@@ -214,9 +224,15 @@ export default function ActiveJobsBar({
                       : t.jobsQueued}
                   </span>
 
-                  <span className="shrink-0 font-semibold text-text">
+                  <span className="shrink-0 font-semibold text-text" title={nodesHint}>
                     {job.workflow_name || job.workflow_id}
                   </span>
+
+                  {prog?.message && !isDownloading && (
+                    <span className="shrink-0 font-mono text-[10px] text-accent-hover" title={nodesHint}>
+                      {prog.message}{prog.progress_pct != null ? ` (${prog.progress_pct}%)` : ""}
+                    </span>
+                  )}
 
                   {job.batch_index != null && job.batch_total != null && (
                     <span className="shrink-0 rounded border border-accent/35 bg-accent/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-accent-hover">
@@ -247,6 +263,22 @@ export default function ActiveJobsBar({
                     {formatDurationMs(elapsedMs)}
                     {job.cost_usd != null && job.cost_usd > 0 ? ` · ~$${job.cost_usd.toFixed(3)}` : ""}
                   </span>
+
+                  {(hasPreview || isGenerating) && onOpenPreview && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPreview(job)}
+                      title={t.livePreviewTitle}
+                      className={
+                        hasPreview
+                          ? "inline-flex shrink-0 items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent-hover transition-colors hover:bg-accent/25"
+                          : "inline-flex shrink-0 items-center gap-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
+                      }
+                    >
+                      <Eye size={10} />
+                      Preview
+                    </button>
+                  )}
 
                   <button
                     type="button"

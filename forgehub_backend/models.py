@@ -64,6 +64,7 @@ class JobProgress(BaseModel):
     message: str | None = None
     updated_at: float | None = None
     preview: JobLivePreview | None = None
+    early_texts: dict[str, str] | None = None
 
 
 class WorkflowMeta(BaseModel):

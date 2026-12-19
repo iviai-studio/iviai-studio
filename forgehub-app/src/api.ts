@@ -562,6 +562,7 @@ export interface JobProgress {
   message?: string | null;
   updated_at?: number | null;
   preview?: JobLivePreview | null;
+  early_texts?: Record<string, string> | null;
 }
 
 export interface WorkflowLivePreviewConfig {
@@ -659,6 +660,14 @@ export interface RunpodStorageDetection {
   datacenter: string;
   workers?: number | null;
   workersMin?: number | null;
+  idleTimeout?: number | null;
+  executionTimeout?: number | null;
+  scalerType?: string | null;
+  scalerValue?: number | null;
+  podId?: string | null;
+  status?: string | null;
+  costPerHr?: number | null;
+  stopAt?: string | null;
   warnings?: string[];
 }
 
@@ -847,6 +856,7 @@ export interface JobRecord {
   batch_index?: number | null;
   batch_total?: number | null;
   prompt_translation?: PromptTranslation | null;
+  progress?: JobProgress | null;
 }
 
 export type JobSort = "newest" | "oldest" | "cost_desc" | "duration_desc";

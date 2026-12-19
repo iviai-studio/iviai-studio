@@ -1,0 +1,414 @@
+{
+  "id": "mmh3-twopass-v2",
+  "name": "MiniMax H3 Two-Pass V2 (R2VA / FL2VA)",
+  "category": "MiniMax H3",
+  "description": "Unified two-pass latent upscale (2D v1) T2VA / I2VA / FL2VA / R2VA with audio, RIFE 48fps & film grain (TriPRISM/PRISM INT8)",
+  "tags": [
+    "two-pass",
+    "r2v",
+    "fl2v",
+    "i2v",
+    "t2v"
+  ],
+  "parameters": [
+    {
+      "key": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "role": "primary_prompt",
+      "target": "node:10:value",
+      "widget": "wildcard_textarea",
+      "wildcard_prefix": "mmh3/",
+      "default": ""
+    },
+    {
+      "key": "images",
+      "label": "Reference images (max 3: <Picture 1..3>)",
+      "type": "images",
+      "role": "media_image",
+      "target": "node:20:image",
+      "targets": [
+        "node:20:image",
+        "node:21:image",
+        "node:22:image"
+      ],
+      "max": 3
+    },
+    {
+      "key": "video",
+      "label": "Reference video (optional: <Video 1>)",
+      "type": "video",
+      "role": "media_video",
+      "target": "node:23:video"
+    },
+    {
+      "key": "audio",
+      "label": "Reference audio (optional: <Audio 1>)",
+      "type": "audio",
+      "role": "media_audio",
+      "target": "node:24:audio"
+    },
+    {
+      "key": "enable_start_frame",
+      "label": "Use Start Frame (I2V / FL2V Guide)",
+      "type": "bool",
+      "role": "bypass_toggle",
+      "target": "bypass_group:start_frame",
+      "default": false
+    },
+    {
+      "key": "start_image",
+      "label": "Start Frame Image (frame 0)",
+      "type": "images",
+      "role": "media_image",
+      "target": "node:25:image",
+      "max": 1,
+      "parent": "enable_start_frame"
+    },
+    {
+      "key": "enable_end_frame",
+      "label": "Use End Frame (Last Frame / FL2V Guide)",
+      "type": "bool",
+      "role": "bypass_toggle",
+      "target": "bypass_group:end_frame",
+      "default": false
+    },
+    {
+      "key": "end_image",
+      "label": "End Frame Image (last frame, frame -1)",
+      "type": "images",
+      "role": "media_image",
+      "target": "node:26:image",
+      "max": 1,
+      "parent": "enable_end_frame"
+    },
+    {
+      "key": "unet_model",
+      "label": "Diffusion model",
+      "type": "select",
+      "role": "none",
+      "target": "node:1:unet_name",
+      "default": "Sulphur3_10ErosMax_SingularityV2_TriPRISM_dmad_pdmd_realism_int8_convrot.safetensors",
+      "options": [
+        "Sulphur3_10ErosMax_SingularityV2_TriPRISM_dmad_pdmd_realism_int8_convrot.safetensors",
+        "PRISM_DMAD_PDMD_int8.safetensors"
+      ]
+    },
+    {
+      "key": "seconds",
+      "label": "Duration (seconds)",
+      "type": "int",
+      "role": "none",
+      "target": "node:11:value",
+      "default": 5,
+      "min": 1,
+      "max": 15
+    },
+    {
+      "key": "seed",
+      "label": "Seed",
+      "type": "int",
+      "role": "random_seed",
+      "target": "node:13:noise_seed",
+      "default": -1
+    },
+    {
+      "key": "pass1_resolution",
+      "label": "Pass 1 Resolution (~0.4 MP draft)",
+      "type": "select",
+      "role": "resolution_split",
+      "target": "job",
+      "widget": "aspect_ratio",
+      "splits": [
+        "node:14:value",
+        "node:15:value"
+      ],
+      "default": "832x480 (16:9)",
+      "options": [
+        "832x480 (16:9)",
+        "480x832 (9:16)",
+        "544x736 (3:4)",
+        "736x544 (4:3)",
+        "640x640 (1:1)"
+      ]
+    },
+    {
+      "key": "final_resolution",
+      "label": "Pass 2 Final Resolution",
+      "type": "select",
+      "role": "resolution_split",
+      "target": "job",
+      "widget": "aspect_ratio",
+      "splits": [
+        "node:16:value",
+        "node:17:value"
+      ],
+      "default": "1344x768 (16:9)",
+      "options": [
+        "1344x768 (16:9)",
+        "768x1344 (9:16)",
+        "864x1184 (3:4)",
+        "1184x864 (4:3)",
+        "1024x1024 (1:1)",
+        "1760x1344 (4:3 2K)",
+        "1344x1760 (3:4 2K)",
+        "1920x1088 (16:9 2K)",
+        "1088x1920 (9:16 2K)"
+      ]
+    },
+    {
+      "key": "upscaler_sharpness",
+      "label": "Latent Upscaler Sharpness (1=faithful, 6=sharpest)",
+      "type": "int",
+      "role": "none",
+      "target": "node:38:sharpness",
+      "default": 1,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "key": "enable_lora",
+      "label": "Style LoRA",
+      "type": "bool",
+      "role": "bypass_toggle",
+      "target": "bypass_group:lora",
+      "default": false
+    },
+    {
+      "key": "lora_name",
+      "label": "LoRA model",
+      "type": "select",
+      "role": "none",
+      "target": "node:5:lora_name",
+      "default": "mmh3-cinematic-lora-v2.safetensors",
+      "options": [
+        "mmh3-cinematic-lora-v2.safetensors",
+        "h3_character_swap_v1.5.safetensors"
+      ],
+      "parent": "enable_lora"
+    },
+    {
+      "key": "lora_strength",
+      "label": "LoRA strength",
+      "type": "float",
+      "role": "none",
+      "target": "node:5:strength_model",
+      "default": 0.8,
+      "min": 0,
+      "max": 2,
+      "step": 0.1,
+      "parent": "enable_lora"
+    },
+    {
+      "key": "enable_rife",
+      "label": "RIFE 48fps (TensorRT)",
+      "type": "bool",
+      "role": "bypass_toggle",
+      "target": "bypass_group:rife",
+      "default": true
+    },
+    {
+      "key": "enable_film_grain",
+      "label": "Film Grain",
+      "type": "bool",
+      "role": "bypass_toggle",
+      "target": "bypass_group:film_grain",
+      "default": true
+    },
+    {
+      "key": "grain_intensity",
+      "label": "Film grain intensity",
+      "type": "float",
+      "role": "none",
+      "target": "node:54:grain_intensity",
+      "default": 0.01,
+      "min": 0,
+      "max": 0.2,
+      "step": 0.01,
+      "parent": "enable_film_grain"
+    },
+    {
+      "key": "pass1_steps",
+      "label": "Pass 1 Steps",
+      "type": "int",
+      "role": "none",
+      "target": "node:35:steps",
+      "section": "Advanced",
+      "default": 8,
+      "min": 4,
+      "max": 20
+    },
+    {
+      "key": "pass1_sampler",
+      "label": "Pass 1 Sampler",
+      "type": "select",
+      "role": "none",
+      "target": "node:34:sampler_name",
+      "section": "Advanced",
+      "default": "er_sde",
+      "options": [
+        "er_sde",
+        "euler",
+        "euler_ancestral",
+        "lcm",
+        "res_multistep",
+        "dpmpp_2m"
+      ]
+    },
+    {
+      "key": "pass1_scheduler",
+      "label": "Pass 1 Scheduler",
+      "type": "select",
+      "role": "none",
+      "target": "node:35:scheduler",
+      "section": "Advanced",
+      "default": "sgm_uniform",
+      "options": [
+        "sgm_uniform",
+        "simple",
+        "beta",
+        "normal",
+        "karras"
+      ]
+    },
+    {
+      "key": "pass2_steps",
+      "label": "Pass 2 Steps",
+      "type": "int",
+      "role": "none",
+      "target": "node:45:steps",
+      "section": "Advanced",
+      "default": 4,
+      "min": 2,
+      "max": 12
+    },
+    {
+      "key": "pass2_denoise",
+      "label": "Pass 2 Denoise",
+      "type": "float",
+      "role": "none",
+      "target": "node:45:denoise",
+      "section": "Advanced",
+      "default": 0.4,
+      "min": 0.1,
+      "max": 0.8,
+      "step": 0.05
+    },
+    {
+      "key": "pass2_sampler",
+      "label": "Pass 2 Sampler",
+      "type": "select",
+      "role": "none",
+      "target": "node:44:sampler_name",
+      "section": "Advanced",
+      "default": "er_sde",
+      "options": [
+        "er_sde",
+        "euler",
+        "euler_ancestral",
+        "lcm",
+        "res_multistep",
+        "dpmpp_2m"
+      ]
+    },
+    {
+      "key": "pass2_scheduler",
+      "label": "Pass 2 Scheduler",
+      "type": "select",
+      "role": "none",
+      "target": "node:45:scheduler",
+      "section": "Advanced",
+      "default": "beta",
+      "options": [
+        "beta",
+        "simple",
+        "sgm_uniform",
+        "normal",
+        "karras"
+      ]
+    },
+    {
+      "key": "enable_sigma_shift",
+      "label": "MiniMax H3 Sigma Shift (off for TriPRISM/PRISM)",
+      "type": "bool",
+      "role": "bypass_toggle",
+      "target": "bypass_group:sigma_shift",
+      "section": "Advanced",
+      "default": false
+    },
+    {
+      "key": "video_format",
+      "label": "Video format",
+      "type": "select",
+      "role": "none",
+      "target": "node:60:format",
+      "section": "Output",
+      "default": "video/h264-mp4",
+      "options": [
+        "video/h264-mp4",
+        "video/h265-mp4",
+        "video/av1-webm",
+        "video/webm"
+      ]
+    },
+    {
+      "key": "video_crf",
+      "label": "Video quality (CRF, lower=better)",
+      "type": "int",
+      "role": "none",
+      "target": "node:60:crf",
+      "section": "Output",
+      "default": 19,
+      "min": 10,
+      "max": 32
+    }
+  ],
+  "outputs": [
+    "video",
+    "audio"
+  ],
+  "format": "api",
+  "handler": "mmh3",
+  "remote_file": "MiniMaxH3-TwoPass-V2.json",
+  "endpoint_id": "",
+  "endpoint_name": "MiniMax H3",
+  "requires_endpoint": false,
+  "public_endpoint": false,
+  "price_hint": "",
+  "bypass_groups": {
+    "start_frame": [
+      "32",
+      "42"
+    ],
+    "end_frame": [
+      "40",
+      "47"
+    ],
+    "lora": [
+      "5"
+    ],
+    "sigma_shift": [
+      "8"
+    ],
+    "rife": [
+      "52",
+      "53"
+    ],
+    "film_grain": [
+      "54"
+    ]
+  },
+  "bypass_group_overrides": {
+    "rife": {
+      "node:60:frame_rate": {
+        "divide": 2
+      }
+    }
+  },
+  "provider": "runpod",
+  "comfy_cloud_url": "",
+  "remote_source_path": "",
+  "base_workflow_id": "",
+  "is_custom": false,
+  "schema_version": 2
+}
