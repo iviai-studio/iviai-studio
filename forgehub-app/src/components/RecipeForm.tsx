@@ -406,6 +406,7 @@ const isCompact = (p: WorkflowParam) => {
 interface Props {
   client: ForgeHubClient;
   workflowId?: string;
+  endpointId?: string;
   parameters: WorkflowParam[];
   values: Record<string, unknown>;
   setValue: (key: string, value: unknown) => void;
@@ -437,6 +438,7 @@ interface Props {
 export default function RecipeForm({
   client,
   workflowId = "",
+  endpointId = "",
   parameters,
   values,
   setValue,
@@ -464,6 +466,25 @@ export default function RecipeForm({
   onPickFromOutputs,
 }: Props) {
   const t = useT();
+  const [preflightMissing, setPreflightMissing] = useState<string[]>([]);
+  useEffect(() => {
+    if (!workflowId || !endpointId) {
+      setPreflightMissing([]);
+      return;
+    }
+    let cancelled = false;
+    client
+      .preflightWorkflow(workflowId, endpointId)
+      .then((res) => {
+        if (!cancelled) setPreflightMissing(res.ready ? [] : res.missing_nodes || []);
+      })
+      .catch(() => {
+        if (!cancelled) setPreflightMissing([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, workflowId, endpointId]);
   const [storyboardVisual, setStoryboardVisual] = useState(true);
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -1227,6 +1248,12 @@ export default function RecipeForm({
 
   return (
     <div className="space-y-4">
+      {preflightMissing.length > 0 && (
+        <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
+          Missing custom node(s) on endpoint: {preflightMissing.slice(0, 3).join(", ")}
+          {preflightMissing.length > 3 ? ` (+${preflightMissing.length - 3})` : ""}
+        </div>
+      )}
       {sections.map((s) => (
         <Card key={s.title}>
           <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">

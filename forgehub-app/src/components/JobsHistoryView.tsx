@@ -835,6 +835,20 @@ export default function JobsHistoryView({
                   <span className="truncate font-mono text-accent-hover">
                     {selectedJob.progress.message || t.jobsGenerating}
                     {selectedJob.progress.progress_pct != null ? ` (${selectedJob.progress.progress_pct}%)` : ""}
+                    {(() => {
+                      const p = selectedJob.progress;
+                      const ms = selectedJob.execution_ms ?? selectedJob.elapsed_ms ?? 0;
+                      const parts: string[] = [];
+                      if (p?.step && p?.total_steps && p.total_steps > p.step && ms > 0) {
+                        const secPerStep = (ms / 1000) / p.step;
+                        const etaS = Math.round(secPerStep * (p.total_steps - p.step));
+                        parts.push(`~${etaS}s left · ${secPerStep.toFixed(1)}s/step`);
+                      }
+                      if (selectedJob.cost_usd != null && selectedJob.cost_usd > 0) {
+                        parts.push(`~$${selectedJob.cost_usd.toFixed(3)}`);
+                      }
+                      return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";
+                    })()}
                   </span>
                   <div className="flex items-center gap-2">
                     <a

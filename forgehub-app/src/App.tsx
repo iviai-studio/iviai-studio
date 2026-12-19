@@ -3198,6 +3198,7 @@ export default function App() {
                 <RecipeForm
                   client={client}
                   workflowId={workflow.id}
+                  endpointId={endpointId}
                   parameters={workflow.parameters || []}
                   values={values}
                   setValue={setValue}
