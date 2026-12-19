@@ -153,3 +153,18 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Phase B: Director Timeline Compiler & Visual Storyboard Editor:** `director_compiler.py` + `director_config` compiling `MiniMaxH3DirectorCS` and `LTXDirector` timelines into V2-pure `prompt_graph` payloads (17/17 official ComfyUI workflows now V2-pure with 0 errors/warnings), plus `DirectorStoryboardEditor.tsx` with Visual/Raw toggle in `RecipeForm`.
 - **Studio UX & Editing Safety:** 3-pane synchronized selection/auto-scroll, `useLayoutEffect` card anchoring, DnD insertion indicators, snapshot `isDirty`, `Revert`, 3-option leave guard, 30-step Undo/Redo, and `localStorage` crash recovery.
 - **Sidebar V1/V2 Filtering, Ephemeral V1→V2 Execution & Upstream V1 Importer:** `All | V2 | V1` segmented filter, `Hide V1 migrated to V2` toggle, `PE`/`Comfy`/`V2`/`V1` badges, compact favorites star toggle next to search, TTL-cached `/runpod/endpoint-capabilities` + in-memory V1→V2 transpilation on `v2_only` workers, and `UpstreamV1ImportModal.tsx` with structured graph/meta diffing and V2 customization merge.
+
+### [P2] Evaluate Upstream `LoraPanel` + Civitai API Key Integration
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Upstream `huchukato/ForgeHub` (`04cd8e0`, `23320a1`, `v0.3.3`–`v0.4.1`) added `LoraPanel.tsx` (list/browse/download/delete LoRAs with per-LoRA weight and worker-side graph injection) plus Civitai API key support in Settings.
+- **Acceptance Criteria:**
+  - [ ] Evaluate compatibility with `runpod-forgehub` worker-side graph injection and Workflow Studio V2 `media_only` patching.
+  - [ ] Align with the RunPod Control / Global Volumes roadmap before porting.
+
+### [P3] Evaluate Optional Layered Image Editor (Without Mandatory `rembg`)
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Upstream `v0.4.0` (`cb0d855`) introduced a ~3,350-line layered Image Editor (`imageEditor/`). Deferred to avoid `rembg`/`onnxruntime` PyInstaller bloat, `qwen21-turbo` hardcoding, and `BUSL-1.1` surface while focusing on RunPod Control.
+- **Acceptance Criteria:**
+  - [ ] If adopted later, make `rembg` optional (or route background removal to a RunPod workflow), wire `onGenerate` to Workflow Studio V2 workflows, and index `/outputs/save` into the Media Library FTS5 database.

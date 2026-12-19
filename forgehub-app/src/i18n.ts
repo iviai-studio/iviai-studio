@@ -185,6 +185,7 @@ export interface Translations {
   exitSelection: string;
   selectAll: string;
   deselectAll: string;
+  downloadZip: string;
   download: string;
   cancel: string;
   delete: string;
@@ -1109,6 +1110,7 @@ export const translations: Record<Language, Translations> = {
     exitSelection: "Exit selection",
     selectAll: "Select all",
     deselectAll: "Deselect all",
+    downloadZip: "Download ZIP",
     download: "Download",
     cancel: "Cancel",
     delete: "Delete",
@@ -2012,6 +2014,7 @@ export const translations: Record<Language, Translations> = {
     exitSelection: "Esci dalla selezione",
     selectAll: "Seleziona tutto",
     deselectAll: "Deseleziona tutto",
+    downloadZip: "Scarica ZIP",
     download: "Scarica",
     cancel: "Annulla",
     delete: "Elimina",
@@ -2915,6 +2918,7 @@ export const translations: Record<Language, Translations> = {
     exitSelection: "Salir de la selección",
     selectAll: "Seleccionar todo",
     deselectAll: "Deseleccionar todo",
+    downloadZip: "Descargar ZIP",
     download: "Descargar",
     cancel: "Cancelar",
     delete: "Eliminar",
@@ -3818,6 +3822,7 @@ export const translations: Record<Language, Translations> = {
     exitSelection: "Sair da seleção",
     selectAll: "Selecionar tudo",
     deselectAll: "Desmarcar tudo",
+    downloadZip: "Baixar ZIP",
     download: "Baixar",
     cancel: "Cancelar",
     delete: "Excluir",

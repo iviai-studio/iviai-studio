@@ -154,6 +154,7 @@ export default function OutputLightbox({
   const [deleting, setDeleting] = useState(false);
   const [togglingFav, setTogglingFav] = useState(false);
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+  const [metaCost, setMetaCost] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -196,6 +197,23 @@ export default function OutputLightbox({
     setIsDragging(false);
     dragOriginRef.current = null;
   }, [outputKey]);
+
+  useEffect(() => {
+    setMetaCost(null);
+    if (!output || output.cost_usd != null || lookup?.job?.cost_usd != null) return;
+    let live = true;
+    fetch(`${output.url}/meta`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m) => {
+        if (live && m && typeof m.cost_usd === "number") setMetaCost(m.cost_usd);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [output, lookup?.job?.cost_usd]);
+
+  const displayCost = output?.cost_usd ?? lookup?.job?.cost_usd ?? metaCost;
 
   useEffect(() => {
     const v = videoRef.current;
@@ -639,6 +657,11 @@ export default function OutputLightbox({
             {dims && (
               <span className="rounded-md border border-border bg-bg-elev px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted">
                 {dims.w}×{dims.h}
+              </span>
+            )}
+            {displayCost != null && (
+              <span className="rounded-md border border-border bg-bg-elev px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted">
+                ~${displayCost.toFixed(3)}
               </span>
             )}
             {!isVideo(output.filename) && !isAudio(output.filename) && (

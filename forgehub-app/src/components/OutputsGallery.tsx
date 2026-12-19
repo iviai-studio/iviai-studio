@@ -6,6 +6,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileArchive,
   Film,
   ImageDown,
   Images,
@@ -20,7 +21,8 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ForgeHubClient, JobRecord, OutputFile, OutputJobLookup } from "../api";
+import type { ForgeHubClient, ForgehubBridge, JobRecord, OutputFile, OutputJobLookup } from "../api";
+import { zipSync } from "fflate";
 import { format, useT } from "../i18n";
 import {
   formatMediaDuration,
@@ -123,6 +125,7 @@ export default function OutputsGallery({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [batchDownloading, setBatchDownloading] = useState(false);
+  const [batchError, setBatchError] = useState("");
 
   const jobCacheRef = useRef<Map<string, OutputJobLookup>>(new Map());
   const ctxReqIdRef = useRef(0);
@@ -326,21 +329,63 @@ export default function OutputsGallery({
     );
   }
 
-  async function downloadSelected() {
+  async function downloadSelected(asZip = false) {
     const targets = items.filter((o) => selected.has(keyOf(o)));
     if (!targets.length) return;
+    setBatchError("");
     setBatchDownloading(true);
     try {
-      for (const o of targets) {
-        const a = document.createElement("a");
-        a.href = o.url;
-        a.download = o.filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        // Browsers throttle/ignore back-to-back programmatic downloads.
-        await new Promise((r) => setTimeout(r, 250));
+      if (!asZip) {
+        for (const o of targets) {
+          const a = document.createElement("a");
+          a.href = o.url;
+          a.download = o.filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          // Browsers throttle/ignore back-to-back programmatic downloads.
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      } else {
+        const zipName = `forgehub-outputs-${new Date().toISOString().slice(0, 10)}.zip`;
+        const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
+        if (bridge?.zipBuild) {
+          const res = await bridge.zipBuild(
+            zipName,
+            targets.map((o) => ({ name: o.filename, url: o.url })),
+          );
+          if (!res.ok && !res.canceled) {
+            throw new Error(res.error || "ZIP build failed");
+          }
+        } else {
+          const entries: Record<string, Uint8Array> = {};
+          const used = new Set<string>();
+          for (const o of targets) {
+            const resp = await fetch(o.url);
+            if (!resp.ok) throw new Error(`Failed to fetch ${o.filename}: ${resp.status}`);
+            const data = new Uint8Array(await resp.arrayBuffer());
+            let name = o.filename;
+            if (used.has(name)) {
+              const dot = name.lastIndexOf(".");
+              name = dot > 0 ? `${name.slice(0, dot)}-${used.size}${name.slice(dot)}` : `${name}-${used.size}`;
+            }
+            used.add(name);
+            entries[name] = data;
+          }
+          const zip = zipSync(entries, { level: 6 });
+          const blob = new Blob([zip.buffer as ArrayBuffer], { type: "application/zip" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = zipName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        }
       }
+    } catch (e) {
+      setBatchError(e instanceof Error ? e.message : String(e));
     } finally {
       setBatchDownloading(false);
     }
@@ -647,13 +692,27 @@ export default function OutputsGallery({
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-medium tabular-nums text-muted">{selected.size}</span>
             <button
-              onClick={downloadSelected}
+              onClick={() => void downloadSelected(false)}
               disabled={selected.size === 0 || batchDownloading}
               className="flex items-center gap-1 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent transition-colors hover:bg-accent/25 disabled:opacity-40"
             >
               <Download size={11} />
               {batchDownloading ? "…" : t.download}
             </button>
+            <button
+              onClick={() => void downloadSelected(true)}
+              disabled={selected.size === 0 || batchDownloading}
+              title={t.downloadZip}
+              className="flex items-center gap-1 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent transition-colors hover:bg-accent/25 disabled:opacity-40"
+            >
+              <FileArchive size={11} />
+              {t.downloadZip}
+            </button>
+            {batchError && (
+              <span className="max-w-48 truncate text-[11px] text-red-400" title={batchError}>
+                {batchError}
+              </span>
+            )}
             <button
               onClick={exitSelect}
               className="rounded-lg border border-border px-2.5 py-1 text-[11px] text-muted transition-colors hover:border-border-strong hover:text-text"

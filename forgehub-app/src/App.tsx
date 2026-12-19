@@ -2820,15 +2820,31 @@ export default function App() {
                                 poster={hero.thumb}
                                 preload="metadata"
                                 controls
+                                controlsList="nofullscreen"
                                 onLoadedMetadata={(e) => setHeroDims({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
                                 className="max-h-[68vh] w-full object-contain"
+                              />
+                              <div
+                                className="absolute inset-x-0 top-0 bottom-12 cursor-zoom-in"
+                                onClick={() => {
+                                  const v = heroVideoRef.current;
+                                  if (!v) return;
+                                  if (v.paused) void v.play().catch(() => {});
+                                  else v.pause();
+                                }}
+                                onDoubleClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  heroVideoRef.current?.pause();
+                                  openLightbox(hero, outputs);
+                                }}
                               />
                               <button
                                 type="button"
                                 onClick={() => openLightbox(hero, outputs)}
                                 title={t.openViewer}
                                 aria-label={t.openViewer}
-                                className="absolute right-2 top-2 rounded-lg border border-border/80 bg-black/65 p-1.5 text-white/85 opacity-0 backdrop-blur-sm transition-all hover:border-accent/60 hover:text-white group-hover:opacity-100 focus-visible:opacity-100"
+                                className="absolute right-2 top-2 z-10 rounded-lg border border-border/80 bg-black/65 p-1.5 text-white/85 opacity-0 backdrop-blur-sm transition-all hover:border-accent/60 hover:text-white group-hover:opacity-100 focus-visible:opacity-100"
                               >
                                 <Maximize2 size={14} />
                               </button>
@@ -2848,9 +2864,27 @@ export default function App() {
                               </button>
                             </div>
                           ) : (
-                            <button onClick={() => openLightbox(hero, outputs)} title={hero.filename} className="block w-full cursor-zoom-in">
-                              <img src={hero.url} alt={hero.filename} onLoad={(e) => setHeroDims({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} className="max-h-[68vh] w-full object-contain" />
-                            </button>
+                            <div
+                              onDoubleClick={() => openLightbox(hero, outputs)}
+                              title={t.openViewer}
+                              className="group relative"
+                            >
+                              <img
+                                src={hero.url}
+                                alt={hero.filename}
+                                onLoad={(e) => setHeroDims({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+                                className="max-h-[68vh] w-full cursor-zoom-in select-none object-contain"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => openLightbox(hero, outputs)}
+                                title={t.openViewer}
+                                aria-label={t.openViewer}
+                                className="absolute right-2 top-2 rounded-lg border border-border/80 bg-black/65 p-1.5 text-white/85 opacity-0 backdrop-blur-sm transition-all hover:border-accent/60 hover:text-white group-hover:opacity-100 focus-visible:opacity-100"
+                              >
+                                <Maximize2 size={14} />
+                              </button>
+                            </div>
                           )}
                           <div className="flex items-center gap-2 border-t border-border/60 bg-panel/60 px-2.5 py-1.5">
                             <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted">{hero.filename}</span>
@@ -2888,6 +2922,7 @@ export default function App() {
                             <button
                               key={k}
                               onClick={() => setPreviewKey(k)}
+                              onDoubleClick={() => openLightbox(o, outputs)}
                               title={o.filename}
                               className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-md border bg-bg transition-all duration-150 ${
                                 active

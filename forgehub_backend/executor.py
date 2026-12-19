@@ -17,6 +17,7 @@ import copy
 import datetime as dt
 import json
 import mimetypes
+import re
 import threading
 import time
 import urllib.parse
@@ -1148,6 +1149,15 @@ class RunPodServerlessBackend:
         cleanup_mode = str(job_inputs.get("_remote_cleanup") or "off").strip().lower()
         cc_client = self._comfy_client_for(endpoint_id) if (provider == "comfy_cloud" and cleanup_mode in ("outputs", "all")) else None
 
+        cost_usd = (
+            float(job_out["cost"])
+            if isinstance(job_out.get("cost"), (int, float))
+            else (None if provider == "comfy_cloud" else self._cost(job_id, elapsed_ms))
+        )
+        if cost_usd is not None:
+            meta["cost_usd"] = cost_usd
+        stamp = dt.datetime.now().strftime("%m%d-%H%M%S")
+
         async with self._get_download_sem():
             if job_id in self._cancelled_jobs or cancel_event.is_set():
                 self.store.update_job(job_id, status="cancelled", remote_status="CANCELLED", finished_at=time.time())
@@ -1162,6 +1172,9 @@ class RunPodServerlessBackend:
                     return ExecutionStatus(prompt_id=job_id, status="cancelled")
 
                 filename = item.get("filename", "output.bin")
+                if re.fullmatch(r"(?:result|output)[_-]?\d*\.\w+", filename):
+                    wf_slug = job_meta.get("workflow") or "cloud"
+                    filename = f"{wf_slug}-{stamp}_{idx}.{filename.rsplit('.', 1)[-1]}"
                 last_progress_ts = [0.0]
 
                 def _on_progress(downloaded: int, total: int | None) -> None:
@@ -1229,6 +1242,7 @@ class RunPodServerlessBackend:
                     url=out_url,
                     remote_url=remote_url,
                     remote_deleted=remote_deleted,
+                    cost_usd=cost_usd,
                     thumb=t_url,
                     size=stat.st_size,
                     mtime=stat.st_mtime,
@@ -1259,11 +1273,6 @@ class RunPodServerlessBackend:
                     await cc_client.delete_asset(str(aid))
                 except Exception as exc:
                     print(f"[executor] failed to delete remote input asset {aid}: {exc}", flush=True)
-        cost_usd = (
-            float(job_out["cost"])
-            if isinstance(job_out.get("cost"), (int, float))
-            else (None if provider == "comfy_cloud" else self._cost(job_id, elapsed_ms))
-        )
 
         if download_errors and not outputs:
             err_msg = "Job completed but output download failed — " + "; ".join(download_errors)

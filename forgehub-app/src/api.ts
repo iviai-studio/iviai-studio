@@ -265,6 +265,10 @@ export interface ForgehubBridge {
   revealFile?: (filePath: string) => Promise<boolean>;
   openPath?: (dirPath: string) => Promise<boolean>;
   getSystemLocale?: () => Promise<string>;
+  zipBuild?: (
+    name: string,
+    files: Array<{ name: string; path?: string; url?: string }>,
+  ) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
 }
 
 export interface ChatChoice {
@@ -331,6 +335,7 @@ export interface OutputFile {
   url: string;
   remote_url?: string; // original PE URL — reusable as chained input (~7d expiry)
   remote_deleted?: boolean;
+  cost_usd?: number;
   thumb?: string;
   size?: number;
   mtime?: number;

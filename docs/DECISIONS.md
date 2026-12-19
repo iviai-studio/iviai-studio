@@ -344,3 +344,13 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   3. Add a collapsible, state-isolated **Translation Playground** below the main panels with its own directional buttons, `Clear`, `Copy`, and `Insert into main` actions.
   4. Keep `Use selected image as visual context` for `gemini` and `llm` (when an image is selected) and add automatic text-only retry + `warning` in `_translate_llm` on HTTP `400`/`415`/`422`, plus Gemini model-aware LRU caching.
 - **Consequences:** Eliminates accidental reverse-overwrites and unnecessary API calls, enables safe snippet testing and 1-click default persistence, and prevents vision-unsupported LLMs from breaking translation.
+
+---
+
+## ADR-029: Selective Upstream Porting (`huchukato/ForgeHub`) & Deferral of Layered Image Editor
+
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Between `970a4fa` (2026-12-02) and `af005aa` (`v0.4.1`), upstream `huchukato/ForgeHub` accumulated 87 commits while this personal fork accumulated 71 commits across Workflow Studio V2, Comfy Cloud, Media Library FTS5, Video Editor, and Job History. A direct `git merge` would cause extensive conflicts across `App.tsx`, `RecipeForm.tsx`, `main.py`, `executor.py`, and `.meta.json` schemas.
+- **Decision:** Adopt a **selective, surgical port** strategy instead of merging upstream history. Port only high-value, low-risk fixes and UX improvements (Tier 1: dedicated-endpoint 422 fix, `OutputLightbox` cost chip, `zip:build` multi-select ZIP download, `RecipeForm` toggle/spinner fixes, RunPod credential links). **Defer** the upstream `v0.4.0` Layered Image Editor (~3,350 lines) because it introduces heavy Python dependencies (`rembg`/`onnxruntime`), hardcodes `qwen21-turbo` for generative fill, lacks Media Library FTS5 indexing on `/outputs/save`, and expands `BUSL-1.1` code surface while current priorities focus on RunPod Control and Global Volumes.
+- **Consequences:** Core fork architecture (Workflow Studio V2, Media Library, Companion workspace) remains clean and conflict-free; Tier 2 upstream features (`LoraPanel` + Civitai API key, Layered Image Editor) can be evaluated independently later.

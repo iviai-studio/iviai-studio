@@ -669,6 +669,7 @@ export default function RecipeForm({
           type="number"
           value={v === undefined || v === null ? "" : String(v)}
           onChange={(e) => setValue(p.key, p.type === "int" ? parseInt(e.target.value || "0", 10) : parseFloat(e.target.value || "0"))}
+          className="[-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
       );
     }
@@ -977,9 +978,12 @@ export default function RecipeForm({
         continue;
       }
       if (isToggle(p)) {
+        const hasKids = (q: WorkflowParam) => parameters.some((k) => k.parent === q.key);
         const toggles = [p];
-        while (i + 1 < params.length && isToggle(params[i + 1]) && toggles.length < 2) {
-          toggles.push(params[++i]);
+        if (!hasKids(p)) {
+          while (i + 1 < params.length && isToggle(params[i + 1]) && !hasKids(params[i + 1]) && toggles.length < 2) {
+            toggles.push(params[++i]);
+          }
         }
         rows.push(
           <div key={p.key} className={`grid gap-3 ${toggles.length > 1 ? "grid-cols-2" : ""}`}>
@@ -1002,7 +1006,7 @@ export default function RecipeForm({
       }
       if (isCompact(p)) {
         const group = [p];
-        while (i + 1 < params.length && !params[i + 1].parent && isCompact(params[i + 1]) && group.length < 2) {
+        while (i + 1 < params.length && !params[i + 1].parent && !isToggle(params[i + 1]) && isCompact(params[i + 1]) && group.length < 2) {
           group.push(params[++i]);
         }
         rows.push(

@@ -182,6 +182,7 @@ class OutputFile(BaseModel):
     url: str
     remote_url: str | None = None  # original Public Endpoint URL (chaining inputs; expires ~7d)
     remote_deleted: bool = False
+    cost_usd: float | None = None
     thumb: str | None = None
     size: int | None = None
     mtime: float | None = None

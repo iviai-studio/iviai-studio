@@ -1528,7 +1528,7 @@ export default function SettingsDialog({
                     />
                     <div className="text-[11px]">
                       <a
-                        href="https://console.runpod.io/user/settings"
+                        href="https://console.runpod.io/user/credentials"
                         target="_blank"
                         rel="noreferrer"
                         className="text-accent hover:underline"
@@ -1638,7 +1638,7 @@ export default function SettingsDialog({
                   <div className="text-[11px] text-muted">
                     {t.s3Hint}{" "}
                     <a
-                      href="https://console.runpod.io/user/settings"
+                      href="https://console.runpod.io/user/credentials?tab=s3-api-key"
                       target="_blank"
                       rel="noreferrer"
                       className="text-accent hover:underline"

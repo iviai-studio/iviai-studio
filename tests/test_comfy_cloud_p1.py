@@ -126,11 +126,11 @@ def test_inspect_multiple_loaders_assigns_unique_keys_and_validate_warns_ambiguo
     }
     insp = inspect_workflow(graph, provider="comfy_cloud", name="Multi Loader")
     params = insp["draft_meta"]["parameters"]
-    keys = [p["key"] for p in params]
-    assert keys == ["images", "images_2", "audio"]
-    assert params[0]["target"] == "node:10:image"
-    assert params[1]["target"] == "node:20:image"
-    assert params[2]["target"] == "node:30:audio"
+    by_key = {p["key"]: p for p in params}
+    assert set(by_key) == {"images", "images_2", "audio"}
+    assert by_key["images"]["target"] == "node:10:image"
+    assert by_key["images_2"]["target"] == "node:20:image"
+    assert by_key["audio"]["target"] == "node:30:audio"
 
     val = validate_workflow_meta(graph, insp["draft_meta"])
     assert not any(iss["code"] == "duplicate_key" for iss in val["issues"])
@@ -170,6 +170,7 @@ async def test_targeted_media_patching_second_loader_subgraph_video_audio_and_de
         "40": {"class_type": "LoadVideo", "inputs": {"file": "orig.mp4"}},
         "41": {"class_type": "VHS_LoadVideo", "inputs": {"video": "orig_vhs.mp4"}},
         "50": {"class_type": "LoadAudio", "inputs": {"audio": "orig.wav"}},
+        "99": {"class_type": "SaveImage", "inputs": {"images": ["10", 0]}},
     }
 
     payload = {

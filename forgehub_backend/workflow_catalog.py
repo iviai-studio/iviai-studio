@@ -164,7 +164,7 @@ def load_meta(
             meta.requires_endpoint = bool(raw["requires_endpoint"]) and (meta.provider != "comfy_cloud")
         else:
             meta.requires_endpoint = (meta.provider != "comfy_cloud") and ("endpoint_id" in raw or "endpoint_name" in raw)
-        if workflow is not None and not _is_api_format(workflow) and not raw.get("public_endpoint"):
+        if workflow is not None and not _is_api_format(workflow) and not raw.get("public_endpoint") and not meta.requires_endpoint:
             meta.format = "ui"
         return meta
 

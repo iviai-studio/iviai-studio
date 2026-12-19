@@ -91,15 +91,18 @@ def temp_import_env(tmp_path: Path):
 
     old_wf_dir = SETTINGS.workflow_dir
     old_data_dir = SETTINGS.data_dir
+    old_storage_dir = SETTINGS.storage_dir
     old_no_sync = os.environ.get("FORGEHUB_NO_WORKFLOW_SYNC")
     SETTINGS.workflow_dir = wf_dir
     SETTINGS.data_dir = tmp_path
+    SETTINGS.storage_dir = tmp_path
     os.environ["FORGEHUB_NO_WORKFLOW_SYNC"] = "1"
     try:
         yield wf_dir, custom_dir
     finally:
         SETTINGS.workflow_dir = old_wf_dir
         SETTINGS.data_dir = old_data_dir
+        SETTINGS.storage_dir = old_storage_dir
         if old_no_sync is None:
             os.environ.pop("FORGEHUB_NO_WORKFLOW_SYNC", None)
         else:
