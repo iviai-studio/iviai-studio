@@ -334,3 +334,13 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Add a `compact` prop (`h-5`, `px-2`, `border-l` separator) to `AccountBalancesBar.tsx` and move it from the Workflows `<header>` to the global 28px bottom Status Bar (`<footer>`) immediately to the right of `EndpointSwitcher`, keeping `workflow.price_hint` in the Workflows header.
 - **Alternatives Considered:** Keeping `AccountBalancesBar` in the Workflows header or duplicating it across mode headers.
 - **Consequences:** Makes account balances and quota refresh controls persistently visible across all ForgeHub modes (Workflows, Translator, Outputs, History, Studio, Editor) while decluttering the Workflows header.
+
+## ADR-028: Explicit Directional Translation Controls, Isolated Playground & Safe LLM Vision Fallback
+- **Status:** Accepted (2026-12-19)
+- **Context:** Auto-translate introduced latency on Gemini/LLM providers, while a single `Translate now` button tied to focus-driven `activeSide` risked overwriting the wrong side. Users also needed to persist provider/Gemini model defaults directly from the translator, test small phrases without disturbing the main prompt, and avoid hard errors when `Use selected image as visual context` is checked with a text-only OpenAI-compatible LLM.
+- **Decision:**
+  1. Replace `Auto-translate` and `Translate now` with two explicit directional buttons (`Native → English` and `English → Native`) decorated with the translation icon, and make `Describe (QwenVL)` update only the English panel.
+  2. Add an inline Gemini model selector (when `provider === "gemini"`) and an explicit **Save as default** button that calls `PUT /settings` (`translator_provider`, `translator_gemini_model`).
+  3. Add a collapsible, state-isolated **Translation Playground** below the main panels with its own directional buttons, `Clear`, `Copy`, and `Insert into main` actions.
+  4. Keep `Use selected image as visual context` for `gemini` and `llm` (when an image is selected) and add automatic text-only retry + `warning` in `_translate_llm` on HTTP `400`/`415`/`422`, plus Gemini model-aware LRU caching.
+- **Consequences:** Eliminates accidental reverse-overwrites and unnecessary API calls, enables safe snippet testing and 1-click default persistence, and prevents vision-unsupported LLMs from breaking translation.

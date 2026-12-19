@@ -117,6 +117,7 @@ class TranslateResponse(BaseModel):
     cached: bool = False
     detected_lang: str | None = None
     monthly_chars_used: int | None = None
+    warning: str | None = None
 
 
 class DescribeImageRequest(BaseModel):

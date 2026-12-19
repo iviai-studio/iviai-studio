@@ -586,6 +586,8 @@ export default function App() {
   const [promptTranslation, setPromptTranslation] = useState<PromptTranslation | null>(null);
   const [translatorNativeLang, setTranslatorNativeLang] = useState("auto");
   const [translatorProvider, setTranslatorProvider] = useState<TranslatorProvider>("google_free");
+  const [translatorGeminiModel, setTranslatorGeminiModel] = useState("gemini-2.5-flash");
+  const [translatorGeminiKeySet, setTranslatorGeminiKeySet] = useState(false);
   const [osLocale, setOsLocale] = useState("");
   const [onboarding, setOnboarding] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -1214,6 +1216,8 @@ export default function App() {
         setDefaultEnhancerEngine(s.enhancer_default_engine === "prompt_assist" ? "prompt_assist" : "qwenvl");
         setTranslatorNativeLang(s.translator_native_lang || "auto");
         setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
+        setTranslatorGeminiModel(s.translator_gemini_model || "gemini-2.5-flash");
+        setTranslatorGeminiKeySet(Boolean(s.translator_gemini_api_key_set));
         const fhBridge = (window as unknown as { forgehub?: ForgehubBridge }).forgehub;
         if (fhBridge?.getSystemLocale) {
           fhBridge.getSystemLocale().then((loc: string) => setOsLocale(loc || "")).catch(() => {});
@@ -2449,6 +2453,14 @@ export default function App() {
           workflowName={workflow?.name || workflow?.id || ""}
           defaultNativeLang={resolveNativeLanguage(translatorNativeLang, osLocale, lang)}
           defaultProvider={translatorProvider}
+          defaultGeminiModel={translatorGeminiModel}
+          geminiKeySet={translatorGeminiKeySet}
+          onSaveTranslatorDefaults={async (updates) => {
+            const s = await client.saveSettings(updates);
+            setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
+            setTranslatorGeminiModel(s.translator_gemini_model || "gemini-2.5-flash");
+            setTranslatorGeminiKeySet(Boolean(s.translator_gemini_api_key_set));
+          }}
           currentEnglishPrompt={String(values[primaryPromptKey(workflow?.parameters)] ?? "")}
           draftTranslation={promptTranslation}
           parameters={workflow?.parameters || []}
@@ -3137,6 +3149,8 @@ export default function App() {
             setDefaultEnhancerEngine(s.enhancer_default_engine === "prompt_assist" ? "prompt_assist" : "qwenvl");
             setTranslatorNativeLang(s.translator_native_lang || "auto");
             setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
+            setTranslatorGeminiModel(s.translator_gemini_model || "gemini-2.5-flash");
+            setTranslatorGeminiKeySet(Boolean(s.translator_gemini_api_key_set));
           }
         }}
         onDataDirChanged={(s) => void handleDataDirChanged(s)}

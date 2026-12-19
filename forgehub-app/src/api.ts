@@ -568,6 +568,7 @@ export interface TranslateResponse {
   cached?: boolean;
   detected_lang?: string | null;
   monthly_chars_used?: number | null;
+  warning?: string | null;
 }
 
 export interface DescribeImageRequest {

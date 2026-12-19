@@ -233,7 +233,7 @@ async def _translate_llm(
     source_lang: str,
     target_lang: str,
     images: list[str],
-) -> tuple[str, str | None]:
+) -> tuple[str, str | None, str | None]:
     base_url = SETTINGS.chat_llm_url.strip().rstrip("/")
     if not base_url:
         raise ValueError("ForgeHub LLM URL is not configured (Settings -> LLM).")
@@ -242,7 +242,6 @@ async def _translate_llm(
     if SETTINGS.chat_llm_key.strip():
         headers["Authorization"] = f"Bearer {SETTINGS.chat_llm_key.strip()}"
 
-    content: Any
     image_parts: list[dict[str, Any]] = []
     for fname in images[:2]:
         loaded = _load_resized_image_b64(fname)
@@ -250,29 +249,44 @@ async def _translate_llm(
             mime, b64 = loaded
             image_parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
 
-    if image_parts:
-        content = [*image_parts, {"type": "text", "text": text}]
-    else:
-        content = text
-
-    payload = {
-        "model": model,
-        "temperature": 0.2,
-        "messages": [
-            {"role": "system", "content": _prompt_system_instruction(source_lang, target_lang)},
-            {"role": "user", "content": content},
-        ],
-    }
-    async with session.post(f"{base_url}/chat/completions", headers=headers, json=payload) as resp:
-        data = await resp.json(content_type=None)
-        if resp.status >= 400:
+    async def _post(content: Any) -> tuple[int, dict[str, Any] | None, str]:
+        payload = {
+            "model": model,
+            "temperature": 0.2,
+            "messages": [
+                {"role": "system", "content": _prompt_system_instruction(source_lang, target_lang)},
+                {"role": "user", "content": content},
+            ],
+        }
+        async with session.post(f"{base_url}/chat/completions", headers=headers, json=payload) as resp:
+            data = await resp.json(content_type=None)
+            if resp.status < 400:
+                return resp.status, data, ""
             msg = data.get("error", {}).get("message") if isinstance(data, dict) else str(data)
-            raise RuntimeError(f"LLM API error ({resp.status}): {msg}")
+            return resp.status, None, str(msg)
+
+    warning: str | None = None
+    if image_parts:
+        status, data, msg = await _post([*image_parts, {"type": "text", "text": text}])
+        if data is None and status in (400, 415, 422):
+            status2, data2, msg2 = await _post(text)
+            if data2 is not None:
+                data = data2
+                warning = "Selected LLM rejected image input; translated from text only."
+            else:
+                raise RuntimeError(f"LLM API error ({status2}): {msg2}")
+        elif data is None:
+            raise RuntimeError(f"LLM API error ({status}): {msg}")
+    else:
+        status, data, msg = await _post(text)
+        if data is None:
+            raise RuntimeError(f"LLM API error ({status}): {msg}")
+
     choices = data.get("choices") or []
     if not choices:
         raise RuntimeError("LLM returned no choices.")
     translated = str(choices[0].get("message", {}).get("content", "")).strip()
-    return translated, None
+    return translated, None, warning
 
 
 async def translate_text(
@@ -299,6 +313,7 @@ async def translate_text(
             "cached": False,
             "detected_lang": None,
             "monthly_chars_used": get_gcloud_monthly_chars(store) if chosen == "google_cloud" else None,
+            "warning": None,
         }
 
     chosen = (provider or SETTINGS.translator_provider or "google_free").strip().lower()
@@ -307,9 +322,11 @@ async def translate_text(
 
     imgs = [x for x in (images or []) if x]
     image_key = ",".join(imgs[:2]) if chosen in ("gemini", "llm") else ""
-    cache_key = (chosen, source_lang, target_lang, raw, image_key)
+    effective_gemini_model = (model or SETTINGS.translator_gemini_model or "gemini-2.5-flash").strip()
+    model_key = effective_gemini_model if chosen == "gemini" else ""
+    cache_key = (chosen, source_lang, target_lang, raw, f"{image_key}|{model_key}")
 
-    bypass_cache = bool((api_key or "").strip() or (model or "").strip())
+    bypass_cache = bool((api_key or "").strip())
 
     if not bypass_cache:
         with _cache_lock:
@@ -324,10 +341,12 @@ async def translate_text(
                     "cached": True,
                     "detected_lang": cached_det,
                     "monthly_chars_used": get_gcloud_monthly_chars(store) if chosen == "google_cloud" else None,
+                    "warning": None,
                 }
 
     protected, tokens = protect_prompt_tokens(raw) if preserve_tokens else (raw, [])
     timeout = aiohttp.ClientTimeout(total=30)
+    warning: str | None = None
     async with aiohttp.ClientSession(timeout=timeout) as session:
         if chosen == "google_free":
             translated_raw, detected = await _translate_google_free(session, protected, source_lang, target_lang)
@@ -338,15 +357,17 @@ async def translate_text(
         elif chosen == "gemini":
             translated_raw, detected = await _translate_gemini(
                 session, protected, source_lang, target_lang, imgs,
-                api_key_override=api_key, model_override=model,
+                api_key_override=api_key, model_override=effective_gemini_model,
             )
         else:
-            translated_raw, detected = await _translate_llm(session, protected, source_lang, target_lang, imgs)
+            translated_raw, detected, warning = await _translate_llm(
+                session, protected, source_lang, target_lang, imgs
+            )
 
     final_text = restore_prompt_tokens(translated_raw, tokens) if preserve_tokens else translated_raw
     monthly_chars = _record_gcloud_chars(store, len(raw)) if chosen == "google_cloud" else None
 
-    if not bypass_cache:
+    if not bypass_cache and warning is None:
         with _cache_lock:
             _cache[cache_key] = (final_text, detected)
             _cache.move_to_end(cache_key)
@@ -361,6 +382,7 @@ async def translate_text(
         "cached": False,
         "detected_lang": detected,
         "monthly_chars_used": monthly_chars,
+        "warning": warning,
     }
 
 

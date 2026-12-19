@@ -355,3 +355,69 @@ def test_describe_translator_image_endpoint():
     finally:
         SETTINGS.runpod_endpoint_id = old_ep
         SETTINGS.runpod_api_key = old_key
+
+
+@pytest.mark.asyncio
+async def test_translate_llm_image_fallback_to_text_only():
+    from unittest.mock import AsyncMock
+    from forgehub_backend import translator
+
+    old_url = SETTINGS.chat_llm_url
+    old_model = SETTINGS.chat_llm_model
+    try:
+        SETTINGS.chat_llm_url = "https://example-llm.test/v1"
+        SETTINGS.chat_llm_model = "text-only-model"
+
+        class _FakeResp:
+            def __init__(self, status: int, payload: dict):
+                self.status = status
+                self._payload = payload
+
+            async def json(self, content_type=None):
+                return self._payload
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+        calls: list[dict] = []
+
+        class _FakeSession:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def post(self, url, headers=None, json=None):
+                calls.append(json)
+                if len(calls) == 1:
+                    return _FakeResp(400, {"error": {"message": "image_url not supported"}})
+                return _FakeResp(200, {"choices": [{"message": {"content": "A sunlit mountain cabin"}}]})
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+        with (
+            patch("forgehub_backend.translator._load_resized_image_b64", return_value=("image/jpeg", "ZmFrZQ==")),
+            patch("forgehub_backend.translator.aiohttp.ClientSession", _FakeSession),
+        ):
+            res = await translator.translate_text(
+                text="Uma cabana na montanha ao sol",
+                source_lang="pt",
+                target_lang="en",
+                provider="llm",
+                images=["test.png"],
+            )
+
+        assert len(calls) == 2
+        assert isinstance(calls[0]["messages"][1]["content"], list)
+        assert isinstance(calls[1]["messages"][1]["content"], str)
+        assert res["translated_text"] == "A sunlit mountain cabin"
+        assert res["warning"] is not None
+        assert "text only" in res["warning"].lower()
+    finally:
+        SETTINGS.chat_llm_url = old_url
+        SETTINGS.chat_llm_model = old_model

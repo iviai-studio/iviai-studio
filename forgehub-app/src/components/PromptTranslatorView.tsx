@@ -3,16 +3,19 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
+  Eraser,
   Eye,
   EyeOff,
   Film,
   Images,
   Languages,
   Loader2,
-  Pause,
-  Play,
+  Plus,
   RefreshCw,
+  Save,
   Sparkles,
   Trash2,
   Upload,
@@ -22,6 +25,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ForgeHubClient,
+  GeminiModelOption,
   OutputFile,
   PromptTranslation,
   TranslatorProvider,
@@ -47,6 +51,12 @@ interface Props {
   workflowName?: string;
   defaultNativeLang: string;
   defaultProvider: TranslatorProvider;
+  defaultGeminiModel?: string;
+  geminiKeySet?: boolean;
+  onSaveTranslatorDefaults?: (updates: {
+    translator_provider?: TranslatorProvider;
+    translator_gemini_model?: string;
+  }) => Promise<void>;
   currentEnglishPrompt: string;
   draftTranslation: PromptTranslation | null;
   parameters: WorkflowParam[];
@@ -68,6 +78,9 @@ export default function PromptTranslatorView({
   workflowName = "",
   defaultNativeLang,
   defaultProvider,
+  defaultGeminiModel = "gemini-2.5-flash",
+  geminiKeySet = false,
+  onSaveTranslatorDefaults,
   currentEnglishPrompt,
   draftTranslation,
   parameters,
@@ -85,13 +98,19 @@ export default function PromptTranslatorView({
   const t = useT();
   const [nativeLang, setNativeLang] = useState(defaultNativeLang);
   const [provider, setProvider] = useState<TranslatorProvider>(defaultProvider);
+  const [geminiModel, setGeminiModel] = useState(defaultGeminiModel);
+  const [geminiModels, setGeminiModels] = useState<GeminiModelOption[]>([]);
+  const [geminiModelsLoading, setGeminiModelsLoading] = useState(false);
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [savedDefaultFeedback, setSavedDefaultFeedback] = useState(false);
   const [nativeText, setNativeText] = useState("");
   const [englishText, setEnglishText] = useState("");
   const [activeSide, setActiveSide] = useState<"native" | "english">("native");
-  const [autoTranslate, setAutoTranslate] = useState(true);
   const [useVisualContext, setUseVisualContext] = useState(false);
   const [status, setStatus] = useState<"idle" | "translating" | "synced" | "error">("idle");
+  const [translatingDir, setTranslatingDir] = useState<"native" | "english" | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [warningMsg, setWarningMsg] = useState("");
   const [divergenceOpen, setDivergenceOpen] = useState(false);
   const [copiedSide, setCopiedSide] = useState<"native" | "english" | null>(null);
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
@@ -99,13 +118,30 @@ export default function PromptTranslatorView({
   const [dragOverMedia, setDragOverMedia] = useState(false);
   const [describingImage, setDescribingImage] = useState(false);
 
+  // Playground state (completely isolated from main prompt & Apply)
+  const [pgCollapsed, setPgCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("forgehub_translator_playground_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [pgNativeText, setPgNativeText] = useState("");
+  const [pgEnglishText, setPgEnglishText] = useState("");
+  const [pgStatus, setPgStatus] = useState<"idle" | "translating" | "synced" | "error">("idle");
+  const [pgTranslatingDir, setPgTranslatingDir] = useState<"native" | "english" | null>(null);
+  const [pgErrorMsg, setPgErrorMsg] = useState("");
+  const [pgWarningMsg, setPgWarningMsg] = useState("");
+  const [pgCopiedSide, setPgCopiedSide] = useState<"native" | "english" | null>(null);
+
   const nativeRef = useRef<HTMLTextAreaElement>(null);
   const englishRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const pgAbortRef = useRef<AbortController | null>(null);
   const describeAbortRef = useRef<AbortController | null>(null);
   const reqIdRef = useRef(0);
-  const timerRef = useRef<number | null>(null);
+  const pgReqIdRef = useRef(0);
 
   const hasImageParams = useMemo(() => parameters.some((p) => p.type === "images"), [parameters]);
   const hasVideoParams = useMemo(() => parameters.some((p) => p.type === "video"), [parameters]);
@@ -167,8 +203,11 @@ export default function PromptTranslatorView({
   useEffect(() => {
     setNativeLang(draftTranslation?.native_lang || defaultNativeLang);
     setProvider(defaultProvider);
+    setGeminiModel(defaultGeminiModel || "gemini-2.5-flash");
     setErrorMsg("");
+    setWarningMsg("");
     setStatus("idle");
+    setTranslatingDir(null);
     setImageZoom(false);
 
     const trimmedCurrent = currentEnglishPrompt.trim();
@@ -188,7 +227,54 @@ export default function PromptTranslatorView({
       setEnglishText(currentEnglishPrompt);
       setDivergenceOpen(false);
     }
-  }, [currentEnglishPrompt, draftTranslation, defaultNativeLang, defaultProvider]);
+  }, [currentEnglishPrompt, draftTranslation, defaultNativeLang, defaultProvider, defaultGeminiModel]);
+
+  const fetchGeminiModels = useCallback(async () => {
+    setGeminiModelsLoading(true);
+    try {
+      const res = await client.listGeminiModels();
+      setGeminiModels(res.models || []);
+    } catch {
+      /* keep current model option */
+    } finally {
+      setGeminiModelsLoading(false);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    if (provider === "gemini" && geminiKeySet && geminiModels.length === 0) {
+      void fetchGeminiModels();
+    }
+  }, [provider, geminiKeySet, geminiModels.length, fetchGeminiModels]);
+
+  const geminiModelOptions = useMemo(() => {
+    const list = [...geminiModels];
+    if (geminiModel && !list.some((m) => m.id === geminiModel)) {
+      list.unshift({ id: geminiModel, display_name: geminiModel });
+    }
+    return list;
+  }, [geminiModels, geminiModel]);
+
+  const isDefaultDirty =
+    provider !== defaultProvider ||
+    (provider === "gemini" && geminiModel !== (defaultGeminiModel || "gemini-2.5-flash"));
+
+  const handleSaveDefault = async () => {
+    if (!onSaveTranslatorDefaults || savingDefault) return;
+    setSavingDefault(true);
+    try {
+      await onSaveTranslatorDefaults({
+        translator_provider: provider,
+        ...(provider === "gemini" ? { translator_gemini_model: geminiModel } : {}),
+      });
+      setSavedDefaultFeedback(true);
+      window.setTimeout(() => setSavedDefaultFeedback(false), 1800);
+    } catch (e) {
+      setErrorMsg(String(e).replace(/^Error:\s*/, ""));
+    } finally {
+      setSavingDefault(false);
+    }
+  };
 
   const runTranslation = useCallback(
     async (
@@ -196,17 +282,15 @@ export default function PromptTranslatorView({
       textToTranslate: string,
       overrideProvider?: TranslatorProvider
     ) => {
-      if (timerRef.current) {
-        window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
       abortRef.current?.abort();
 
       if (!textToTranslate.trim()) {
         if (side === "native") setEnglishText("");
         else setNativeText("");
         setStatus("idle");
+        setTranslatingDir(null);
         setErrorMsg("");
+        setWarningMsg("");
         return;
       }
 
@@ -216,7 +300,9 @@ export default function PromptTranslatorView({
       const activeProv = overrideProvider || provider;
 
       setStatus("translating");
+      setTranslatingDir(side);
       setErrorMsg("");
+      setWarningMsg("");
 
       const src = side === "native" ? nativeLang : "en";
       const dst = side === "native" ? "en" : nativeLang;
@@ -232,6 +318,7 @@ export default function PromptTranslatorView({
             source_lang: src,
             target_lang: dst,
             provider: activeProv,
+            model: activeProv === "gemini" ? geminiModel : undefined,
             preserve_tokens: true,
             images: contextImages,
           },
@@ -243,42 +330,96 @@ export default function PromptTranslatorView({
         } else {
           setNativeText(res.translated_text);
         }
+        if (res.warning) {
+          setWarningMsg(res.warning);
+        }
         setStatus("synced");
+        setTranslatingDir(null);
       } catch (e) {
         if ((e as Error)?.name === "AbortError" || myReqId !== reqIdRef.current) return;
         setStatus("error");
+        setTranslatingDir(null);
         setErrorMsg(String(e).replace(/^Error:\s*/, ""));
       }
     },
-    [client, nativeLang, provider, useVisualContext, selectedMedia]
+    [client, nativeLang, provider, geminiModel, useVisualContext, selectedMedia]
   );
 
-  const scheduleTranslation = useCallback(
-    (side: "native" | "english", textValue: string) => {
-      if (!autoTranslate) return;
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => {
-        void runTranslation(side, textValue);
-      }, 500);
+  const runPlaygroundTranslation = useCallback(
+    async (side: "native" | "english", textToTranslate: string) => {
+      pgAbortRef.current?.abort();
+
+      if (!textToTranslate.trim()) {
+        if (side === "native") setPgEnglishText("");
+        else setPgNativeText("");
+        setPgStatus("idle");
+        setPgTranslatingDir(null);
+        setPgErrorMsg("");
+        setPgWarningMsg("");
+        return;
+      }
+
+      const controller = new AbortController();
+      pgAbortRef.current = controller;
+      const myReqId = ++pgReqIdRef.current;
+
+      setPgStatus("translating");
+      setPgTranslatingDir(side);
+      setPgErrorMsg("");
+      setPgWarningMsg("");
+
+      const src = side === "native" ? nativeLang : "en";
+      const dst = side === "native" ? "en" : nativeLang;
+      const contextImages =
+        useVisualContext && (provider === "gemini" || provider === "llm") && selectedMedia?.kind === "image"
+          ? [selectedMedia.filename]
+          : [];
+
+      try {
+        const res = await client.translatePrompt(
+          {
+            text: textToTranslate,
+            source_lang: src,
+            target_lang: dst,
+            provider,
+            model: provider === "gemini" ? geminiModel : undefined,
+            preserve_tokens: true,
+            images: contextImages,
+          },
+          controller.signal
+        );
+        if (myReqId !== pgReqIdRef.current) return;
+        if (side === "native") {
+          setPgEnglishText(res.translated_text);
+        } else {
+          setPgNativeText(res.translated_text);
+        }
+        if (res.warning) {
+          setPgWarningMsg(res.warning);
+        }
+        setPgStatus("synced");
+        setPgTranslatingDir(null);
+      } catch (e) {
+        if ((e as Error)?.name === "AbortError" || myReqId !== pgReqIdRef.current) return;
+        setPgStatus("error");
+        setPgTranslatingDir(null);
+        setPgErrorMsg(String(e).replace(/^Error:\s*/, ""));
+      }
     },
-    [autoTranslate, runTranslation]
+    [client, nativeLang, provider, geminiModel, useVisualContext, selectedMedia]
   );
 
   useEffect(() => {
     return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
       abortRef.current?.abort();
+      pgAbortRef.current?.abort();
       describeAbortRef.current?.abort();
     };
   }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && e.key === "Enter") {
-        e.preventDefault();
-        const text = activeSide === "native" ? nativeText : englishText;
-        void runTranslation(activeSide, text);
-      } else if (e.ctrlKey && !e.shiftKey && e.key === "Enter") {
+      if (e.ctrlKey && !e.shiftKey && e.key === "Enter") {
         e.preventDefault();
         onApply(englishText, {
           native_lang: nativeLang,
@@ -290,7 +431,7 @@ export default function PromptTranslatorView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSide, nativeText, englishText, nativeLang, provider, runTranslation, onApply]);
+  }, [nativeText, englishText, nativeLang, provider, onApply]);
 
   const attachOutputFile = async (o: OutputFile) => {
     try {
@@ -351,11 +492,11 @@ export default function PromptTranslatorView({
     const nextVal = currentVal.slice(0, start) + prefix + refText + suffix + currentVal.slice(end);
     if (activeSide === "native") {
       setNativeText(nextVal);
-      scheduleTranslation("native", nextVal);
     } else {
       setEnglishText(nextVal);
-      scheduleTranslation("english", nextVal);
     }
+    setStatus("idle");
+    setWarningMsg("");
     requestAnimationFrame(() => {
       targetRef?.focus();
       const pos = start + prefix.length + refText.length + suffix.length;
@@ -393,15 +534,59 @@ export default function PromptTranslatorView({
       setActiveSide("english");
       setEnglishText(nextEnglish);
       setDivergenceOpen(false);
-      if (autoTranslate) {
-        void runTranslation("english", nextEnglish);
-      }
+      setStatus("idle");
+      setWarningMsg("");
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return;
       setErrorMsg(String(e).replace(/^Error:\s*/, ""));
     } finally {
       setDescribingImage(false);
     }
+  };
+
+  const togglePlaygroundCollapsed = () => {
+    setPgCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("forgehub_translator_playground_collapsed", String(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
+  const insertPlaygroundIntoMain = (side: "native" | "english") => {
+    const snippet = (side === "native" ? pgNativeText : pgEnglishText).trim();
+    if (!snippet) return;
+    const targetRef = side === "native" ? nativeRef.current : englishRef.current;
+    const currentVal = side === "native" ? nativeText : englishText;
+    const start = targetRef?.selectionStart ?? currentVal.length;
+    const end = targetRef?.selectionEnd ?? currentVal.length;
+    const prefix = start > 0 && !/\s$/.test(currentVal.slice(0, start)) ? " " : "";
+    const suffix = end < currentVal.length && !/^\s/.test(currentVal.slice(end)) ? " " : "";
+    const nextVal = currentVal.slice(0, start) + prefix + snippet + suffix + currentVal.slice(end);
+    if (side === "native") {
+      setNativeText(nextVal);
+      setActiveSide("native");
+    } else {
+      setEnglishText(nextVal);
+      setActiveSide("english");
+    }
+    setStatus("idle");
+    setWarningMsg("");
+    requestAnimationFrame(() => {
+      targetRef?.focus();
+      const pos = start + prefix.length + snippet.length + suffix.length;
+      targetRef?.setSelectionRange(pos, pos);
+    });
+  };
+
+  const copyPgText = (side: "native" | "english", text: string) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text).catch(() => {});
+    setPgCopiedSide(side);
+    window.setTimeout(() => setPgCopiedSide((cur) => (cur === side ? null : cur)), 1500);
   };
 
   const nativeLabel = getTranslatorLanguageLabel(nativeLang);
@@ -439,6 +624,49 @@ export default function PromptTranslatorView({
             <option value="gemini">{t.translatorProviderGemini}</option>
             <option value="llm">{t.translatorProviderLlm}</option>
           </select>
+          {provider === "gemini" && (
+            <div className="flex items-center gap-1">
+              <select
+                value={geminiModel}
+                onChange={(e) => setGeminiModel(e.target.value)}
+                className="max-w-[190px] rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-text outline-none focus:border-accent"
+              >
+                {geminiModelOptions.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.display_name || m.id}
+                  </option>
+                ))}
+              </select>
+              {geminiKeySet && (
+                <button
+                  type="button"
+                  onClick={() => void fetchGeminiModels()}
+                  disabled={geminiModelsLoading}
+                  title={t.translatorGeminiModelsRefresh}
+                  className="rounded-md border border-border bg-bg p-1 text-muted hover:border-accent/50 hover:text-text disabled:opacity-50"
+                >
+                  <RefreshCw size={12} className={geminiModelsLoading ? "animate-spin" : ""} />
+                </button>
+              )}
+            </div>
+          )}
+          {onSaveTranslatorDefaults && (
+            <button
+              type="button"
+              onClick={() => void handleSaveDefault()}
+              disabled={savingDefault || (!isDefaultDirty && !savedDefaultFeedback)}
+              className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                savedDefaultFeedback
+                  ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                  : isDefaultDirty
+                    ? "border-accent/60 bg-accent/15 text-accent hover:bg-accent/25"
+                    : "border-border bg-bg text-muted opacity-60"
+              }`}
+            >
+              {savedDefaultFeedback ? <Check size={11} /> : <Save size={11} />}
+              <span>{savedDefaultFeedback ? t.translatorSavedDefault : t.translatorSaveDefault}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -454,28 +682,6 @@ export default function PromptTranslatorView({
               <span>{t.translatorVisualContext}</span>
             </label>
           )}
-          <button
-            type="button"
-            onClick={() => setAutoTranslate((v) => !v)}
-            className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              autoTranslate
-                ? "border-accent/50 bg-accent/10 text-accent"
-                : "border-border bg-bg text-muted hover:text-text"
-            }`}
-          >
-            {autoTranslate ? <Play size={11} /> : <Pause size={11} />}
-            {t.translatorAutoTranslate}
-          </button>
-          <button
-            type="button"
-            onClick={() => void runTranslation(activeSide, activeSide === "native" ? nativeText : englishText)}
-            disabled={status === "translating"}
-            className="flex items-center gap-1 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-text disabled:opacity-50"
-            title="Ctrl+Shift+Enter"
-          >
-            <RefreshCw size={11} className={status === "translating" ? "animate-spin" : ""} />
-            {t.translatorTranslateNow}
-          </button>
           {onBackToWorkflow && (
             <button
               type="button"
@@ -780,7 +986,8 @@ export default function PromptTranslatorView({
                   const v = e.target.value;
                   setActiveSide("native");
                   setNativeText(v);
-                  scheduleTranslation("native", v);
+                  setStatus("idle");
+                  setWarningMsg("");
                 }}
                 onFocus={() => setActiveSide("native")}
                 placeholder={`${nativeLabel}…`}
@@ -788,26 +995,45 @@ export default function PromptTranslatorView({
               />
             </div>
 
-            {/* Direction Indicator */}
-            <div className="flex shrink-0 flex-row items-center justify-center gap-2 md:w-10 md:flex-col">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-bg-elev text-muted">
-                {status === "translating" ? (
+            {/* Explicit Directional Translation Buttons */}
+            <div className="flex shrink-0 flex-row items-center justify-center gap-2 md:w-12 md:flex-col">
+              <button
+                type="button"
+                onClick={() => void runTranslation("native", nativeText)}
+                disabled={status === "translating" || !nativeText.trim()}
+                title={t.translatorDirNativeToEn.replace("{0}", nativeLabel)}
+                className="flex h-9 w-11 items-center justify-center gap-0.5 rounded-lg border border-border bg-bg-elev text-text transition-colors hover:border-accent/60 hover:bg-accent/15 hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {translatingDir === "native" ? (
                   <Loader2 size={14} className="animate-spin text-accent" />
-                ) : activeSide === "native" ? (
-                  <ArrowRight size={14} className="text-accent" />
                 ) : (
-                  <ArrowLeft size={14} className="text-accent" />
+                  <>
+                    <Languages size={12} />
+                    <ArrowRight size={12} />
+                  </>
                 )}
-              </div>
-              <span className="text-center text-[9px] font-medium text-faint">
-                {status === "translating"
-                  ? t.translatorTranslating
-                  : status === "synced"
-                    ? t.translatorSynced
-                    : !autoTranslate
-                      ? t.translatorPaused
-                      : ""}
-              </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void runTranslation("english", englishText)}
+                disabled={status === "translating" || !englishText.trim()}
+                title={t.translatorDirEnToNative.replace("{0}", nativeLabel)}
+                className="flex h-9 w-11 items-center justify-center gap-0.5 rounded-lg border border-border bg-bg-elev text-text transition-colors hover:border-accent/60 hover:bg-accent/15 hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {translatingDir === "english" ? (
+                  <Loader2 size={14} className="animate-spin text-accent" />
+                ) : (
+                  <>
+                    <ArrowLeft size={12} />
+                    <Languages size={12} />
+                  </>
+                )}
+              </button>
+              {status === "synced" && (
+                <span className="text-center text-[9px] font-medium text-emerald-400">
+                  {t.translatorSynced}
+                </span>
+              )}
             </div>
 
             {/* English */}
@@ -839,7 +1065,8 @@ export default function PromptTranslatorView({
                   const v = e.target.value;
                   setActiveSide("english");
                   setEnglishText(v);
-                  scheduleTranslation("english", v);
+                  setStatus("idle");
+                  setWarningMsg("");
                 }}
                 onFocus={() => setActiveSide("english")}
                 placeholder="English prompt…"
@@ -847,6 +1074,12 @@ export default function PromptTranslatorView({
               />
             </div>
           </div>
+
+          {warningMsg && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+              {warningMsg}
+            </div>
+          )}
 
           {errorMsg && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-1.5 text-[11px] text-danger">
@@ -869,6 +1102,180 @@ export default function PromptTranslatorView({
               )}
             </div>
           )}
+
+          {/* Translation Playground (isolated from main prompt) */}
+          <div className="flex shrink-0 flex-col rounded-xl border border-border bg-panel/40">
+            <div className="flex items-center justify-between border-b border-border/70 px-3.5 py-2">
+              <button
+                type="button"
+                onClick={togglePlaygroundCollapsed}
+                title={pgCollapsed ? t.translatorPlaygroundExpand : t.translatorPlaygroundCollapse}
+                className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-text"
+              >
+                {pgCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                <Languages size={12} className="text-accent" />
+                <span>{t.translatorPlaygroundTitle}</span>
+              </button>
+              {!pgCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    pgAbortRef.current?.abort();
+                    setPgNativeText("");
+                    setPgEnglishText("");
+                    setPgStatus("idle");
+                    setPgTranslatingDir(null);
+                    setPgErrorMsg("");
+                    setPgWarningMsg("");
+                  }}
+                  disabled={!pgNativeText && !pgEnglishText}
+                  className="flex items-center gap-1 rounded border border-border bg-bg px-2 py-0.5 text-[10px] text-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Eraser size={10} />
+                  <span>{t.translatorPlaygroundClear}</span>
+                </button>
+              )}
+            </div>
+
+            {!pgCollapsed && (
+              <div className="flex flex-col gap-2 p-2.5">
+                <div className="flex flex-col gap-2.5 md:flex-row">
+                  {/* Playground Native */}
+                  <div className="flex min-h-[104px] flex-1 flex-col rounded-lg border border-border bg-bg/60">
+                    <div className="flex items-center justify-between border-b border-border/60 px-2.5 py-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        {nativeLabel}
+                      </span>
+                      <div className="flex items-center gap-1.5 text-[10px] text-faint">
+                        <span>{pgNativeText.length}</span>
+                        <button
+                          type="button"
+                          onClick={() => insertPlaygroundIntoMain("native")}
+                          disabled={!pgNativeText.trim()}
+                          title={t.translatorPlaygroundInsert}
+                          className="flex items-center gap-0.5 rounded border border-border px-1.5 py-0.5 text-[10px] text-accent hover:border-accent/50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Plus size={10} />
+                          <span>{t.translatorPlaygroundInsert}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyPgText("native", pgNativeText)}
+                          className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-muted hover:text-text"
+                        >
+                          {pgCopiedSide === "native" ? (
+                            <Check size={10} className="text-emerald-400" />
+                          ) : (
+                            <Copy size={10} />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <textarea
+                      value={pgNativeText}
+                      onChange={(e) => {
+                        setPgNativeText(e.target.value);
+                        setPgStatus("idle");
+                        setPgWarningMsg("");
+                      }}
+                      placeholder={`${nativeLabel}…`}
+                      className="h-20 resize-none bg-transparent p-2.5 text-xs leading-relaxed text-text outline-none placeholder:text-faint"
+                    />
+                  </div>
+
+                  {/* Playground Directional Buttons */}
+                  <div className="flex shrink-0 flex-row items-center justify-center gap-1.5 md:w-12 md:flex-col">
+                    <button
+                      type="button"
+                      onClick={() => void runPlaygroundTranslation("native", pgNativeText)}
+                      disabled={pgStatus === "translating" || !pgNativeText.trim()}
+                      title={t.translatorDirNativeToEn.replace("{0}", nativeLabel)}
+                      className="flex h-8 w-10 items-center justify-center gap-0.5 rounded-md border border-border bg-bg-elev text-text transition-colors hover:border-accent/60 hover:bg-accent/15 hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {pgTranslatingDir === "native" ? (
+                        <Loader2 size={12} className="animate-spin text-accent" />
+                      ) : (
+                        <>
+                          <Languages size={11} />
+                          <ArrowRight size={11} />
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runPlaygroundTranslation("english", pgEnglishText)}
+                      disabled={pgStatus === "translating" || !pgEnglishText.trim()}
+                      title={t.translatorDirEnToNative.replace("{0}", nativeLabel)}
+                      className="flex h-8 w-10 items-center justify-center gap-0.5 rounded-md border border-border bg-bg-elev text-text transition-colors hover:border-accent/60 hover:bg-accent/15 hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {pgTranslatingDir === "english" ? (
+                        <Loader2 size={12} className="animate-spin text-accent" />
+                      ) : (
+                        <>
+                          <ArrowLeft size={11} />
+                          <Languages size={11} />
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Playground English */}
+                  <div className="flex min-h-[104px] flex-1 flex-col rounded-lg border border-border bg-bg/60">
+                    <div className="flex items-center justify-between border-b border-border/60 px-2.5 py-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        English
+                      </span>
+                      <div className="flex items-center gap-1.5 text-[10px] text-faint">
+                        <span>{pgEnglishText.length}</span>
+                        <button
+                          type="button"
+                          onClick={() => insertPlaygroundIntoMain("english")}
+                          disabled={!pgEnglishText.trim()}
+                          title={t.translatorPlaygroundInsert}
+                          className="flex items-center gap-0.5 rounded border border-border px-1.5 py-0.5 text-[10px] text-accent hover:border-accent/50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Plus size={10} />
+                          <span>{t.translatorPlaygroundInsert}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyPgText("english", pgEnglishText)}
+                          className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-muted hover:text-text"
+                        >
+                          {pgCopiedSide === "english" ? (
+                            <Check size={10} className="text-emerald-400" />
+                          ) : (
+                            <Copy size={10} />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <textarea
+                      value={pgEnglishText}
+                      onChange={(e) => {
+                        setPgEnglishText(e.target.value);
+                        setPgStatus("idle");
+                        setPgWarningMsg("");
+                      }}
+                      placeholder="English…"
+                      className="h-20 resize-none bg-transparent p-2.5 text-xs leading-relaxed text-text outline-none placeholder:text-faint"
+                    />
+                  </div>
+                </div>
+
+                {pgWarningMsg && (
+                  <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-200">
+                    {pgWarningMsg}
+                  </div>
+                )}
+                {pgErrorMsg && (
+                  <div className="rounded border border-danger/30 bg-danger/10 px-2.5 py-1 text-[10px] text-danger">
+                    {pgErrorMsg}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -147,6 +147,15 @@ export interface Translations {
   translatorDivergenceKeepNative: string;
   translatorFallbackGoogleFree: string;
   translatorVisualContext: string;
+  translatorDirNativeToEn: string;
+  translatorDirEnToNative: string;
+  translatorSaveDefault: string;
+  translatorSavedDefault: string;
+  translatorPlaygroundTitle: string;
+  translatorPlaygroundClear: string;
+  translatorPlaygroundInsert: string;
+  translatorPlaygroundCollapse: string;
+  translatorPlaygroundExpand: string;
   translatorMediaPanelTitle: string;
   translatorMediaEmpty: string;
   translatorFromOutputs: string;
@@ -1063,6 +1072,15 @@ export const translations: Record<Language, Translations> = {
     translatorDivergenceKeepNative: "Keep previous native",
     translatorFallbackGoogleFree: "Use Google Translate (Free) now",
     translatorVisualContext: "Use selected image as visual context",
+    translatorDirNativeToEn: "Translate {0} → English",
+    translatorDirEnToNative: "Translate English → {0}",
+    translatorSaveDefault: "Save as default",
+    translatorSavedDefault: "Saved",
+    translatorPlaygroundTitle: "Translation Playground",
+    translatorPlaygroundClear: "Clear",
+    translatorPlaygroundInsert: "Insert into main",
+    translatorPlaygroundCollapse: "Collapse playground",
+    translatorPlaygroundExpand: "Expand playground",
     translatorMediaPanelTitle: "Job Input Media",
     translatorMediaEmpty: "Drop images/videos here or import from Outputs",
     translatorFromOutputs: "From Outputs",
@@ -1957,6 +1975,15 @@ export const translations: Record<Language, Translations> = {
     translatorDivergenceKeepNative: "Mantieni testo precedente",
     translatorFallbackGoogleFree: "Usa Google Traduttore (Gratuito) ora",
     translatorVisualContext: "Usa immagine selezionata come contesto visivo",
+    translatorDirNativeToEn: "Traduci {0} → English",
+    translatorDirEnToNative: "Traduci English → {0}",
+    translatorSaveDefault: "Salva come predefinito",
+    translatorSavedDefault: "Salvato",
+    translatorPlaygroundTitle: "Playground di traduzione",
+    translatorPlaygroundClear: "Pulisci",
+    translatorPlaygroundInsert: "Inserisci nel principale",
+    translatorPlaygroundCollapse: "Comprimi playground",
+    translatorPlaygroundExpand: "Espandi playground",
     translatorMediaPanelTitle: "Media di Input del Job",
     translatorMediaEmpty: "Trascina immagini/video qui o importa dagli Output",
     translatorFromOutputs: "Dagli Output",
@@ -2851,6 +2878,15 @@ export const translations: Record<Language, Translations> = {
     translatorDivergenceKeepNative: "Mantener texto anterior",
     translatorFallbackGoogleFree: "Usar Google Traductor (Gratis) ahora",
     translatorVisualContext: "Usar imagen seleccionada como contexto visual",
+    translatorDirNativeToEn: "Traducir {0} → English",
+    translatorDirEnToNative: "Traducir English → {0}",
+    translatorSaveDefault: "Guardar como predeterminado",
+    translatorSavedDefault: "Guardado",
+    translatorPlaygroundTitle: "Playground de traducción",
+    translatorPlaygroundClear: "Limpiar",
+    translatorPlaygroundInsert: "Insertar en principal",
+    translatorPlaygroundCollapse: "Contraer playground",
+    translatorPlaygroundExpand: "Expandir playground",
     translatorMediaPanelTitle: "Medios de Entrada del Job",
     translatorMediaEmpty: "Arrastra imágenes/videos aquí o importa desde Outputs",
     translatorFromOutputs: "Desde Outputs",
@@ -3745,6 +3781,15 @@ export const translations: Record<Language, Translations> = {
     translatorDivergenceKeepNative: "Manter texto anterior",
     translatorFallbackGoogleFree: "Usar Google Tradutor (Gratuito) agora",
     translatorVisualContext: "Usar imagem selecionada como contexto visual",
+    translatorDirNativeToEn: "Traduzir {0} → English",
+    translatorDirEnToNative: "Traduzir English → {0}",
+    translatorSaveDefault: "Salvar como padrão",
+    translatorSavedDefault: "Salvo",
+    translatorPlaygroundTitle: "Playground de tradução",
+    translatorPlaygroundClear: "Limpar",
+    translatorPlaygroundInsert: "Inserir no principal",
+    translatorPlaygroundCollapse: "Recolher playground",
+    translatorPlaygroundExpand: "Expandir playground",
     translatorMediaPanelTitle: "Mídias de Entrada do Job",
     translatorMediaEmpty: "Arraste imagens/vídeos aqui ou importe dos Outputs",
     translatorFromOutputs: "Dos Outputs",
