@@ -104,6 +104,7 @@ export interface Workflow {
   remote_media_cleanup?: RemoteMediaCleanup | null; // null/undefined = inherit Settings.comfy_cloud_remote_cleanup
   doc_file?: string;
   has_doc?: boolean;
+  live_preview?: WorkflowLivePreviewConfig | null;
 }
 
 export interface WorkflowDoc {

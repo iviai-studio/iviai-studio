@@ -308,6 +308,9 @@ export default function EndpointSwitcher({
         details.push(ep.workersMin != null ? `${ep.workersMin}-${ep.workers}w` : `max ${ep.workers}w`);
       }
       if (ep.idleTimeout != null) details.push(`${ep.idleTimeout}s`);
+      if (isSelected && health?.kind === "serverless" && health.reachable && health.jobs?.inQueue != null) {
+        details.push(`Q${health.jobs.inQueue}`);
+      }
     }
 
     return (
@@ -600,6 +603,17 @@ export default function EndpointSwitcher({
             {(health.workers?.ready ?? 0) + (health.workers?.idle ?? 0)}/{health.workers?.running ?? 0}/Q{health.jobs?.inQueue ?? 0}
           </span>
         )}
+        {health && health.kind === "pod" && health.reachable && (() => {
+          const activePod = endpoints.find((ep) => normalizeEndpointId(ep.id) === normalizedCurrent);
+          return activePod?.stopAt ? (
+            <span
+              title={`Auto-stop: ${activePod.stopAt}`}
+              className="hidden shrink-0 rounded bg-amber-400/15 px-1 py-0.2 font-mono text-[9px] text-amber-300 sm:inline"
+            >
+              auto-stop
+            </span>
+          ) : null;
+        })()}
         {health && health.kind === "pod" && health.reachable && health.system?.vram_total_mb && health.system?.vram_free_mb != null && (() => {
           const totalGb = health.system.vram_total_mb / 1024;
           const usedGb = (health.system.vram_total_mb - health.system.vram_free_mb) / 1024;

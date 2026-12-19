@@ -842,7 +842,11 @@ export default function OutputLightbox({
                 </>
               )}
             {canReference &&
-              (referenceKinds ? !!referenceKinds[kindOf(output.filename)] : !isVideo(output.filename)) && (
+              (pickerTarget
+                ? pickerTarget.kind === kindOf(output.filename)
+                : referenceKinds
+                  ? !!referenceKinds[kindOf(output.filename)]
+                  : !isVideo(output.filename)) && (
                 <div className="relative">
                   <button
                     type="button"

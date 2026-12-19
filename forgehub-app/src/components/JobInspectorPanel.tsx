@@ -146,6 +146,16 @@ export default function JobInspectorPanel({
     job !== null &&
     (job.status === "queued" || job.status === "in_progress" || job.status === "downloading");
 
+  const activeStageIndex = !job
+    ? 0
+    : job.status === "downloading"
+      ? 3
+      : job.progress?.stage === "uploading_media"
+        ? 1
+        : job.status === "in_progress"
+          ? 2
+          : 0;
+
   const rawPrompt = job ? String((job.parameters?.prompt as string) || "").trim() : "";
   const expandedPrompt = job ? String((job.parameters_expanded?.prompt as string) || "").trim() : "";
   const promptToUse = rawPrompt || expandedPrompt;
@@ -326,6 +336,24 @@ export default function JobInspectorPanel({
                   </span>
                 )}
               </div>
+              {isActive && (
+                <div className="mt-2 flex items-center gap-1.5 text-[10px]">
+                  {[t.stageQueued, t.stageMedia, t.stageExecuting, t.stageDownload].map((label, idx) => (
+                    <span
+                      key={label}
+                      className={`rounded px-1.5 py-0.5 font-medium ${
+                        idx === activeStageIndex
+                          ? "bg-accent/20 text-accent-hover ring-1 ring-accent/40"
+                          : idx < activeStageIndex
+                            ? "bg-emerald-500/15 text-emerald-300"
+                            : "bg-panel text-faint"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-faint">
                 <span>{formatDate(job.created_at)}</span>
                 {isJobStore && (

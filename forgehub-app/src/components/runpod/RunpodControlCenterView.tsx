@@ -34,6 +34,9 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
   const [updProfiles, setUpdProfiles] = useState("core,mmh3");
   const [updMissingOnly, setUpdMissingOnly] = useState(true);
   const [updDryRun, setUpdDryRun] = useState(false);
+  const [updPruneModels, setUpdPruneModels] = useState(false);
+  const [updCleanCache, setUpdCleanCache] = useState(false);
+  const [prepStatus, setPrepStatus] = useState<unknown>(null);
 
   useEffect(() => {
     return () => {
@@ -80,6 +83,8 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
         profiles: updProfiles,
         missing_only: updMissingOnly,
         dry_run: updDryRun,
+        prune_models: updPruneModels,
+        clean_cache: updCleanCache,
       });
       setMsg("Model update started");
     } catch (e) {
@@ -114,6 +119,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
     try {
       const res = await client.getPodLogs(activeEndpointId, 200);
       setLogs(res.lines || []);
+      setPrepStatus(res.prep ?? null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
@@ -262,6 +268,17 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                           <Button type="button" variant="ghost" onClick={() => void handleFreeVram(ep.id)}>
                             {t.runpodFreeVram}
                           </Button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void client
+                                .updatePod(ep.podId!, { stop_at: new Date(Date.now() + 3600 * 1000).toISOString() })
+                                .then(() => refreshAll())
+                            }
+                            className="rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted hover:text-text"
+                          >
+                            +1h
+                          </button>
                         </>
                       )}
                       <Button
@@ -271,6 +288,23 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                         className="ml-auto text-danger hover:bg-danger/10"
                       >
                         <Trash2 size={11} /> {t.runpodTerminatePod}
+                      </Button>
+                    </div>
+                  )}
+                  {!isPod && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() =>
+                          void client
+                            .purgeServerlessQueue(ep.id)
+                            .then((r) => setMsg(`Purged ${r.removed} queued job(s)`))
+                            .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+                        }
+                        className="text-danger hover:bg-danger/10"
+                      >
+                        {t.runpodPurgeQueue}
                       </Button>
                     </div>
                   )}
@@ -300,8 +334,35 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                 <Button type="button" variant="ghost" onClick={() => void loadLogs()}>
                   <RefreshCw size={12} /> Refresh
                 </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => void navigator.clipboard?.writeText(logs.join("\n"))}
+                >
+                  Copy
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    const blob = new Blob([logs.join("\n")], { type: "text/plain" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "comfy.log";
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  Download
+                </Button>
               </div>
             </div>
+            {prepStatus != null && (
+              <div className="rounded-lg border border-border bg-panel px-3 py-1.5 font-mono text-[10px] text-muted">
+                PREP_STATUS: {JSON.stringify(prepStatus)}
+              </div>
+            )}
             <pre className="max-h-[45vh] overflow-auto rounded-xl border border-border bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
               {(() => {
                 const filtered = logFilter.trim()
@@ -339,6 +400,14 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={updDryRun} onChange={(e) => setUpdDryRun(e.target.checked)} />
                   <span>--dry-run</span>
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={updPruneModels} onChange={(e) => setUpdPruneModels(e.target.checked)} />
+                  <span>--prune-models</span>
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={updCleanCache} onChange={(e) => setUpdCleanCache(e.target.checked)} />
+                  <span>--clean-cache</span>
                 </label>
                 <Button type="button" variant="primary" onClick={() => void handleUpdateModels()}>
                   {t.runpodUpdateModels}

@@ -2539,6 +2539,105 @@ export default function WorkflowStudioView({
                   )}
                   <details className="col-span-2 rounded-lg border border-border/70 bg-bg-elev/40 px-3 py-2">
                     <summary className="cursor-pointer select-none text-[11px] font-semibold text-muted hover:text-text">
+                      {t.livePreviewStudioTitle}
+                    </summary>
+                    <div className="mt-2.5 grid grid-cols-2 gap-2.5 text-[11px]">
+                      <label className="col-span-2 flex items-center gap-2 text-muted">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(draftMeta.live_preview?.enabled)}
+                          onChange={(e) =>
+                            updateMeta((m) => ({
+                              ...m,
+                              live_preview: {
+                                mode: m.live_preview?.mode ?? "auto",
+                                target_node_id: m.live_preview?.target_node_id ?? null,
+                                model_input: m.live_preview?.model_input ?? "model",
+                                taehv_model: m.live_preview?.taehv_model ?? "taeh3.safetensors",
+                                default_on: m.live_preview?.default_on ?? true,
+                                enabled: e.target.checked,
+                              },
+                            }))
+                          }
+                        />
+                        <span>{t.livePreviewToggleLabel}</span>
+                      </label>
+                      {draftMeta.live_preview?.enabled && (
+                        <>
+                          <div>
+                            <Label>{t.livePreviewStudioMode}</Label>
+                            <Select
+                              value={draftMeta.live_preview.mode}
+                              onChange={(e) =>
+                                updateMeta((m) => ({
+                                  ...m,
+                                  live_preview: {
+                                    ...m.live_preview!,
+                                    mode: e.target.value as "auto" | "ws_binary" | "video_kj" | "intermediate",
+                                  },
+                                }))
+                              }
+                            >
+                              <option value="auto">auto</option>
+                              <option value="ws_binary">ws_binary</option>
+                              <option value="video_kj">video_kj</option>
+                              <option value="intermediate">intermediate</option>
+                            </Select>
+                          </div>
+                          <div>
+                            <Label>{t.livePreviewStudioSampler}</Label>
+                            <TextInput
+                              value={draftMeta.live_preview.target_node_id ?? ""}
+                              onChange={(e) =>
+                                updateMeta((m) => ({
+                                  ...m,
+                                  live_preview: {
+                                    ...m.live_preview!,
+                                    target_node_id: e.target.value.trim() || null,
+                                  },
+                                }))
+                              }
+                              placeholder="e.g. 14"
+                            />
+                          </div>
+                          <div>
+                            <Label>{t.livePreviewStudioTaehv}</Label>
+                            <TextInput
+                              value={draftMeta.live_preview.taehv_model ?? ""}
+                              onChange={(e) =>
+                                updateMeta((m) => ({
+                                  ...m,
+                                  live_preview: {
+                                    ...m.live_preview!,
+                                    taehv_model: e.target.value.trim() || null,
+                                  },
+                                }))
+                              }
+                              placeholder="taeh3.safetensors"
+                            />
+                          </div>
+                          <label className="flex items-center gap-2 self-end pb-1 text-muted">
+                            <input
+                              type="checkbox"
+                              checked={draftMeta.live_preview.default_on ?? true}
+                              onChange={(e) =>
+                                updateMeta((m) => ({
+                                  ...m,
+                                  live_preview: {
+                                    ...m.live_preview!,
+                                    default_on: e.target.checked,
+                                  },
+                                }))
+                              }
+                            />
+                            <span>{t.livePreviewStudioDefaultOn}</span>
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  </details>
+                  <details className="col-span-2 rounded-lg border border-border/70 bg-bg-elev/40 px-3 py-2">
+                    <summary className="cursor-pointer select-none text-[11px] font-semibold text-muted hover:text-text">
                       {t.studioMoreWorkflowMeta}
                     </summary>
                     <div className="mt-2.5 grid grid-cols-2 gap-2.5">

@@ -24,7 +24,6 @@ import { resolveNativeLanguage } from "./utils/translatorLanguages";
 import { firstWithRole, hasRole, primaryPromptKey } from "./paramRoles";
 import AccountBalancesBar from "./components/AccountBalancesBar";
 import ActiveJobsBar from "./components/ActiveJobsBar";
-import LivePreviewModal from "./components/LivePreviewModal";
 import ChatDrawer from "./components/ChatDrawer";
 import EndpointSwitcher from "./components/EndpointSwitcher";
 import ExportMediaModal from "./components/ExportMediaModal";
@@ -587,7 +586,7 @@ export default function App() {
   const previewKeyRef = useRef<string | null>(null);
   previewKeyRef.current = previewKey;
   const [heroDims, setHeroDims] = useState<{ w: number; h: number } | null>(null);
-  const [previewJobId, setPreviewJobId] = useState<string | null>(null);
+  const [historyFocusJob, setHistoryFocusJob] = useState<{ jobId: string; seq: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [studioInitialWorkflowId, setStudioInitialWorkflowId] = useState<string | null>(null);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | null>(null);
@@ -2460,7 +2459,11 @@ export default function App() {
       onCancelBatch={(id) => void cancelBatch(id)}
       onCancelAll={() => void cancelAllJobs()}
       onOpenHistory={openHistoryDrawer}
-      onOpenPreview={(job) => setPreviewJobId(job.job_id)}
+      onOpenPreview={(job) => {
+        setHistoryFocusJob({ jobId: job.job_id, seq: Date.now() });
+        setHistoryOpen(false);
+        setAppMode("history");
+      }}
     />
   );
 
@@ -2695,6 +2698,8 @@ export default function App() {
           refreshToken={historyRefreshToken}
           externalQuery={historyExternalQuery}
           activeJobsBar={activeJobsBarNode}
+          activeJobs={activeJobs}
+          focusJob={historyFocusJob}
         />
       ) : appMode === "outputs" ? (
         <OutputsLibraryView
@@ -3661,20 +3666,6 @@ export default function App() {
           </div>
         </div>
       )}
-      {previewJobId && (() => {
-        const pJob = activeJobs.find((j) => j.job_id === previewJobId);
-        return (
-          <LivePreviewModal
-            open
-            jobId={previewJobId}
-            client={client}
-            progress={pJob?.progress}
-            texts={pJob?.texts}
-            onClose={() => setPreviewJobId(null)}
-            onCancelJob={(id) => void cancelJob(id)}
-          />
-        );
-      })()}
     </div>
     </LangContext.Provider>
   );

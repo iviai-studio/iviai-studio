@@ -8,6 +8,7 @@ interface Props {
   refreshingProvider?: "all" | BalanceProvider | null;
   onRefresh: (provider?: BalanceProvider) => void;
   compact?: boolean;
+  activePodCostPerHr?: number | null;
 }
 
 function openExternalUrl(url: string) {
@@ -26,7 +27,7 @@ function formatCompactChars(chars: number): string {
   return String(chars);
 }
 
-export default function AccountBalancesBar({ balances, refreshingProvider = null, onRefresh, compact = false }: Props) {
+export default function AccountBalancesBar({ balances, refreshingProvider = null, onRefresh, compact = false, activePodCostPerHr = null }: Props) {
   const t = useT();
   if (!balances) return null;
 
@@ -55,7 +56,11 @@ export default function AccountBalancesBar({ balances, refreshingProvider = null
           disabled={isRefreshing("runpod")}
           title={
             runpod.available && runpod.balance_usd !== null
-              ? format(t.balanceRunpodTooltip, runpod.billing_mode || "PREPAID")
+              ? `${format(t.balanceRunpodTooltip, runpod.billing_mode || "PREPAID")}${
+                  activePodCostPerHr && activePodCostPerHr > 0
+                    ? ` · ~${(runpod.balance_usd / activePodCostPerHr).toFixed(1)}h`
+                    : ""
+                }`
               : runpod.error || t.balanceUnavailable
           }
           className={clsx(

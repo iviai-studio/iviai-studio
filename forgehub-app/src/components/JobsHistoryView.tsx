@@ -51,6 +51,8 @@ interface Props {
   refreshToken: number;
   externalQuery?: { q: string; seq: number } | null;
   activeJobsBar?: React.ReactNode;
+  activeJobs?: JobRecord[];
+  focusJob?: { jobId: string; seq: number } | null;
 }
 
 const STATUS_TABS = ["all", "active", "success", "error", "cancelled"] as const;
@@ -82,6 +84,8 @@ export default function JobsHistoryView({
   refreshToken,
   externalQuery = null,
   activeJobsBar,
+  activeJobs = [],
+  focusJob = null,
 }: Props) {
   const t = useT();
   const [statusFilter, setStatusFilter] = useState<(typeof STATUS_TABS)[number]>("all");
@@ -268,9 +272,25 @@ export default function JobsHistoryView({
     }
   }, [jobs, selectedJobId]);
 
+  const activeJobsById = useMemo(() => {
+    const m = new Map<string, JobRecord>();
+    for (const j of activeJobs) m.set(j.job_id, j);
+    return m;
+  }, [activeJobs]);
+
+  useEffect(() => {
+    if (!focusJob?.jobId) return;
+    setSelectedJobId(focusJob.jobId);
+    setSelectedOutputIdx(0);
+  }, [focusJob]);
+
   const selectedJob = useMemo(
-    () => jobs.find((j) => j.job_id === selectedJobId) ?? null,
-    [jobs, selectedJobId],
+    () => {
+      const base = jobs.find((j) => j.job_id === selectedJobId) ?? null;
+      if (!base) return null;
+      return activeJobsById.get(base.job_id) ?? base;
+    },
+    [jobs, selectedJobId, activeJobsById],
   );
 
   useEffect(() => {
@@ -790,10 +810,81 @@ export default function JobsHistoryView({
               <AlertCircle size={22} />
               <span>{t.fileRemoved}</span>
             </div>
+          ) : isSelectedActive && selectedJob?.progress?.preview?.seq ? (
+            <div className="flex h-full w-full max-w-3xl flex-col items-center justify-center gap-3">
+              {selectedJob.progress.preview.media_type === "video" ? (
+                <video
+                  key={selectedJob.progress.preview.seq}
+                  src={client.previewUrl(selectedJob.job_id, selectedJob.progress.preview.seq, false)}
+                  controls
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="max-h-[65vh] max-w-full rounded-xl border border-border bg-black shadow-2xl"
+                />
+              ) : (
+                <img
+                  src={client.previewUrl(selectedJob.job_id, selectedJob.progress.preview.seq, false)}
+                  alt={t.livePreviewTitle}
+                  className="max-h-[65vh] max-w-full rounded-xl border border-border object-contain shadow-2xl"
+                />
+              )}
+              <div className="flex w-full max-w-xl flex-col gap-2 rounded-xl border border-border bg-panel/80 p-3">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="truncate font-mono text-accent-hover">
+                    {selectedJob.progress.message || t.jobsGenerating}
+                    {selectedJob.progress.progress_pct != null ? ` (${selectedJob.progress.progress_pct}%)` : ""}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={client.previewUrl(selectedJob.job_id, selectedJob.progress.preview.seq, true)}
+                      download
+                      className="inline-flex items-center gap-1 rounded-md border border-border bg-bg-elev px-2 py-1 text-[10px] font-medium text-text hover:border-border-strong"
+                    >
+                      <Download size={11} />
+                      {t.livePreviewDownload}
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void onCancelJob(selectedJob.job_id)}
+                      className="inline-flex items-center gap-1 rounded-md border border-danger/40 bg-danger/10 px-2 py-1 text-[10px] font-semibold text-danger hover:bg-danger/20"
+                    >
+                      {t.livePreviewAbort}
+                    </button>
+                  </div>
+                </div>
+                {selectedJob.progress.progress_pct != null && (
+                  <div className="h-1.5 overflow-hidden rounded-full bg-bg">
+                    <div
+                      className="h-full rounded-full bg-accent transition-[width] duration-300"
+                      style={{ width: `${Math.min(100, Math.max(0, selectedJob.progress.progress_pct))}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
           ) : (
-            <div className="flex flex-col items-center gap-3 text-center text-[12px] text-muted">
+            <div className="flex w-full max-w-md flex-col items-center gap-3 text-center text-[12px] text-muted">
               {isSelectedActive ? <Loader2 size={22} className="animate-spin text-accent" /> : <History size={22} className="text-faint" />}
-              <span>{isSelectedActive ? t.jobsGenerating : t.outputsEmpty}</span>
+              <span>
+                {isSelectedActive
+                  ? selectedJob?.progress?.message
+                    ? `${selectedJob.progress.message}${selectedJob.progress.progress_pct != null ? ` (${selectedJob.progress.progress_pct}%)` : ""}`
+                    : t.jobsGenerating
+                  : t.outputsEmpty}
+              </span>
+              {isSelectedActive && selectedJob?.progress?.progress_pct != null && (
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg">
+                  <div
+                    className="h-full rounded-full bg-accent transition-[width] duration-300"
+                    style={{ width: `${Math.min(100, Math.max(0, selectedJob.progress.progress_pct))}%` }}
+                  />
+                </div>
+              )}
+              {isSelectedActive && (
+                <span className="text-[11px] text-faint">{t.livePreviewEmpty}</span>
+              )}
             </div>
           )}
         </div>
