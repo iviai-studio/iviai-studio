@@ -31,6 +31,12 @@ import {
 } from "../utils/mediaFormat";
 import MediaContextMenu from "./MediaContextMenu";
 import OutputThumb, { isAudioFile, isVideoFile } from "./OutputThumb";
+import InputTargetMenu from "./InputTargetMenu";
+import type {
+  MediaInputTargetsByKind,
+  OutputPickerTarget,
+  UseAsInputTargetOverride,
+} from "../utils/mediaInputTargets";
 
 export type GalleryPaginationMode = "continuous" | "paged";
 export const GALLERY_PAGE_SIZES = [40, 100, 200, 500] as const;
@@ -46,7 +52,11 @@ interface Props {
   onToggleMediaHidden?: () => void;
   canReference?: boolean;
   referenceKinds?: { image?: boolean; audio?: boolean; video?: boolean };
-  onUseAsInput?: (file: File, remoteUrl?: string) => Promise<void>;
+  onUseAsInput?: (file: File, remoteUrl?: string, target?: UseAsInputTargetOverride) => Promise<void>;
+  pickerTarget?: OutputPickerTarget | null;
+  pickerCurrentCount?: number;
+  onCancelPicker?: () => void;
+  inputTargets?: MediaInputTargetsByKind;
   onPreviewOutput?: (output: OutputFile, list: OutputFile[], initialJob?: JobRecord | null) => void;
   onExpandToLibrary?: () => void;
   onDelete?: (o: OutputFile) => Promise<void>;
@@ -92,6 +102,10 @@ export default function OutputsGallery({
   canReference,
   referenceKinds,
   onUseAsInput,
+  pickerTarget = null,
+  pickerCurrentCount = 0,
+  onCancelPicker,
+  inputTargets,
   onPreviewOutput,
   onExpandToLibrary,
   onDelete,
@@ -141,14 +155,24 @@ export default function OutputsGallery({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const reqIdRef = useRef(0);
 
+  const [openTargetMenu, setOpenTargetMenu] = useState<{ key: string; rect: DOMRect } | null>(null);
+
+  useEffect(() => {
+    if (pickerTarget) setSelecting(false);
+    setOpenTargetMenu(null);
+  }, [pickerTarget, open]);
+
   useEffect(() => {
     if (!open || contextMenu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (pickerTarget && onCancelPicker) onCancelPicker();
+        else onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, contextMenu, onClose]);
+  }, [open, contextMenu, onClose, pickerTarget, onCancelPicker]);
 
   function openCardContextMenu(o: OutputFile, e: React.MouseEvent) {
     e.preventDefault();
@@ -283,11 +307,19 @@ export default function OutputsGallery({
     scrollRef.current?.scrollTo({ top: 0 });
   }
 
-  async function useAsInput(e: React.MouseEvent | null, o: OutputFile) {
+  async function useAsInput(
+    e: React.MouseEvent | null,
+    o: OutputFile,
+    target?: UseAsInputTargetOverride
+  ) {
     e?.stopPropagation();
     try {
       const blob = await (await fetch(o.url)).blob();
-      await onUseAsInput?.(new File([blob], o.filename, { type: blob.type }), o.remote_url ?? undefined);
+      await onUseAsInput?.(
+        new File([blob], o.filename, { type: blob.type }),
+        o.remote_url ?? undefined,
+        target
+      );
     } catch {
       /* parent surfaces errors */
     }
@@ -456,9 +488,44 @@ export default function OutputsGallery({
           >
             <ListChecks size={15} />
           </button>
-          <button onClick={onClose} className="rounded-md p-1.5 text-muted transition-colors hover:bg-panel-hover hover:text-text"><X size={15} /></button>
+          <button
+            onClick={() => {
+              if (pickerTarget && onCancelPicker) onCancelPicker();
+              else onClose();
+            }}
+            className="rounded-md p-1.5 text-muted transition-colors hover:bg-panel-hover hover:text-text"
+          >
+            <X size={15} />
+          </button>
         </div>
       </div>
+
+      {pickerTarget && (
+        <div className="flex items-center justify-between gap-2 border-b border-accent/30 bg-accent/10 px-3 py-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold text-accent-hover">
+              <span className="truncate">{format(t.pickerBannerTitle, pickerTarget.label)}</span>
+              {pickerTarget.max > 1 && (
+                <span className="shrink-0 rounded bg-accent/20 px-1.5 py-0.5 font-mono text-[10px]">
+                  {pickerCurrentCount}/{pickerTarget.max}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {pickerTarget.kind === "image" ? t.pickerBannerImageHint : t.pickerBannerMediaHint}
+            </p>
+          </div>
+          {onCancelPicker && (
+            <button
+              type="button"
+              onClick={onCancelPicker}
+              className="shrink-0 rounded-md border border-border-strong bg-bg-elev px-2.5 py-1 text-[11px] font-medium text-text transition-colors hover:border-accent/50 hover:text-accent"
+            >
+              {t.pickerCancel}
+            </button>
+          )}
+        </div>
+      )}
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-3">
         {mediaHidden && items.length > 0 && (
@@ -498,6 +565,13 @@ export default function OutputsGallery({
             const isSel = selected.has(k);
             const isVid = isVideoFile(o.filename);
             const isAud = isAudioFile(o.filename);
+            const mediaKind = kindOf(o);
+            const compatibleTargets = inputTargets ? inputTargets[mediaKind] : [];
+            const pickerDisabled =
+              !!pickerTarget &&
+              ((pickerTarget.kind === "image" && isAud) ||
+                (pickerTarget.kind === "video" && !isVid) ||
+                (pickerTarget.kind === "audio" && !isAud));
             const inEditor = isVid && Boolean(editorSourceKeys?.has(k));
             const durLabel = isVid || isAud ? formatMediaDuration(o.duration_s) : "";
             const durTitle = isVid || isAud ? formatMediaDurationTitle(o.duration_s) : "";
@@ -520,13 +594,33 @@ export default function OutputsGallery({
                 }}
                 onContextMenu={(e) => openCardContextMenu(o, e)}
                 className={`group relative aspect-video overflow-hidden rounded-lg border bg-bg transition-all duration-150 ${
+                  pickerDisabled ? "pointer-events-none opacity-35" : ""
+                } ${
                   isSel
                     ? "border-accent ring-1 ring-accent shadow-[0_0_14px_rgb(124_92_255/0.25)]"
                     : "border-border hover:border-border-strong hover:shadow-[var(--shadow-panel)]"
                 }`}
               >
                 <button
-                  onClick={() => (selecting ? toggleSelect(o) : !mediaHidden && onPreviewOutput?.(o, items))}
+                  onClick={(e) => {
+                    if (selecting) {
+                      toggleSelect(o);
+                      return;
+                    }
+                    if (pickerTarget) {
+                      if (pickerDisabled) return;
+                      if (pickerTarget.kind === "image" && isVid) {
+                        onPreviewOutput?.(o, items);
+                      } else {
+                        void useAsInput(e, o, {
+                          paramKey: pickerTarget.paramKey,
+                          slotIndex: pickerTarget.slotIndex,
+                        });
+                      }
+                      return;
+                    }
+                    if (!mediaHidden) onPreviewOutput?.(o, items);
+                  }}
                   className={`block h-full w-full ${mediaHidden && !selecting ? "cursor-default" : ""}`}
                 >
                   {mediaHidden ? (
@@ -604,14 +698,52 @@ export default function OutputsGallery({
                           {inEditor ? <Check size={11} /> : <Scissors size={11} />}
                         </button>
                       )}
-                      {canReference && (referenceKinds ? !!referenceKinds[kindOf(o)] : !isVid) && (
-                        <button
-                          onClick={(e) => useAsInput(e, o)}
-                          className="pointer-events-auto rounded-md bg-black/60 p-1 text-white/80 backdrop-blur-sm transition-colors hover:text-accent"
-                          title={t.useAsInput}
-                        >
-                          <ImageDown size={11} />
-                        </button>
+                      {canReference && (referenceKinds ? !!referenceKinds[mediaKind] : !isVid) && !pickerDisabled && (
+                        <div className="relative">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (pickerTarget) {
+                                if (pickerTarget.kind === "image" && isVid) {
+                                  onPreviewOutput?.(o, items);
+                                } else {
+                                  void useAsInput(e, o, {
+                                    paramKey: pickerTarget.paramKey,
+                                    slotIndex: pickerTarget.slotIndex,
+                                    skipContinueModal: true,
+                                  });
+                                }
+                              } else if (compatibleTargets.length > 1) {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                setOpenTargetMenu((prev) =>
+                                  prev?.key === k ? null : { key: k, rect }
+                                );
+                              } else {
+                                void useAsInput(e, o);
+                              }
+                            }}
+                            className="pointer-events-auto rounded-md bg-black/60 p-1 text-white/80 backdrop-blur-sm transition-colors hover:text-accent"
+                            title={
+                              pickerTarget
+                                ? pickerTarget.kind === "image" && isVid
+                                  ? t.pickerCaptureFrameBadge
+                                  : t.useAsInput
+                                : compatibleTargets.length > 1
+                                  ? t.useAsInputChooseTarget
+                                  : t.useAsInput
+                            }
+                          >
+                            <ImageDown size={11} />
+                          </button>
+                          {openTargetMenu?.key === k && compatibleTargets.length > 1 && (
+                            <InputTargetMenu
+                              targets={compatibleTargets}
+                              anchorRect={openTargetMenu.rect}
+                              onSelect={(target) => void useAsInput(null, o, target)}
+                              onClose={() => setOpenTargetMenu(null)}
+                            />
+                          )}
+                        </div>
                       )}
                       <a
                         href={o.url}
@@ -768,7 +900,8 @@ export default function OutputsGallery({
                 }
               : undefined
           }
-          onUseAsInput={(o) => useAsInput(null, o)}
+          onUseAsInput={(o, target) => useAsInput(null, o, target)}
+          inputTargets={inputTargets}
           onToggleFavorite={
             onToggleFavorite
               ? async (o) => {

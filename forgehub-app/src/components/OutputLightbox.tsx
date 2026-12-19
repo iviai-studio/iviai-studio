@@ -21,6 +21,12 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ForgeHubClient, JobRecord, OutputFile, OutputJobLookup } from "../api";
+import InputTargetMenu from "./InputTargetMenu";
+import type {
+  MediaInputTargetsByKind,
+  OutputPickerTarget,
+  UseAsInputTargetOverride,
+} from "../utils/mediaInputTargets";
 import { format, useT } from "../i18n";
 import JobInspectorPanel from "./JobInspectorPanel";
 
@@ -34,7 +40,10 @@ interface Props {
   canReference?: boolean;
   referenceKinds?: { image?: boolean; audio?: boolean; video?: boolean };
   canUsePrompt?: boolean;
-  onUseAsInput?: (file: File, remoteUrl?: string) => Promise<void>;
+  onUseAsInput?: (file: File, remoteUrl?: string, target?: UseAsInputTargetOverride) => Promise<void>;
+  pickerTarget?: OutputPickerTarget | null;
+  pickerCurrentCount?: number;
+  inputTargets?: MediaInputTargetsByKind;
   onImportJob?: (job: JobRecord) => void | Promise<void>;
   onUsePromptOnly?: (prompt: string) => void;
   onCancelJob?: (jobId: string) => Promise<void>;
@@ -136,6 +145,9 @@ export default function OutputLightbox({
   referenceKinds,
   canUsePrompt = false,
   onUseAsInput,
+  pickerTarget = null,
+  pickerCurrentCount = 0,
+  inputTargets,
   onImportJob,
   onUsePromptOnly,
   onCancelJob,
@@ -415,11 +427,21 @@ export default function OutputLightbox({
     toggleVideoLoop,
   ]);
 
-  async function useAsInput(e: React.MouseEvent | null, o: OutputFile) {
+  const [openMenu, setOpenMenu] = useState<"current" | "last" | "ref" | null>(null);
+
+  async function useAsInput(
+    e: React.MouseEvent | null,
+    o: OutputFile,
+    target?: UseAsInputTargetOverride
+  ) {
     e?.stopPropagation();
     try {
       const blob = await (await fetch(o.url)).blob();
-      await onUseAsInput?.(new File([blob], o.filename, { type: blob.type }), o.remote_url ?? undefined);
+      await onUseAsInput?.(
+        new File([blob], o.filename, { type: blob.type }),
+        o.remote_url ?? undefined,
+        target
+      );
     } catch {
       /* parent surfaces errors */
     }
@@ -488,7 +510,7 @@ export default function OutputLightbox({
     [onDeleteJob, refreshCurrentLookup]
   );
 
-  async function captureFrame(position: "current" | "last") {
+  async function captureFrame(position: "current" | "last", target?: UseAsInputTargetOverride) {
     const v = videoRef.current;
     if (!v || !output) return;
     setCapturing(position);
@@ -512,7 +534,11 @@ export default function OutputLightbox({
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
       if (blob) {
         const suffix = position === "last" ? "_last-frame.jpg" : "_frame.jpg";
-        await onUseAsInput?.(new File([blob], output.filename.replace(/\.\w+$/, suffix), { type: "image/jpeg" }));
+        await onUseAsInput?.(
+          new File([blob], output.filename.replace(/\.\w+$/, suffix), { type: "image/jpeg" }),
+          undefined,
+          target
+        );
       }
     } finally {
       setCapturing(null);
@@ -737,38 +763,117 @@ export default function OutputLightbox({
                 </button>
               </div>
             )}
-            {canReference && isVideo(output.filename) && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => captureFrame("current")}
-                  disabled={capturing !== null}
-                  className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 font-medium text-accent transition-colors hover:bg-accent/20 hover:shadow-[0_0_12px_rgb(124_92_255/0.2)] disabled:opacity-50"
-                >
-                  <Camera size={15} />
-                  {capturing === "current" ? t.capturing : t.setCurrentFrame}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => captureFrame("last")}
-                  disabled={capturing !== null}
-                  className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 font-medium text-accent transition-colors hover:bg-accent/20 hover:shadow-[0_0_12px_rgb(124_92_255/0.2)] disabled:opacity-50"
-                >
-                  <SkipForward size={15} />
-                  {capturing === "last" ? t.capturing : t.setLastFrame}
-                </button>
-              </>
+            {pickerTarget && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent-hover">
+                <span>→ {pickerTarget.label}</span>
+                {pickerTarget.max > 1 && (
+                  <span className="rounded bg-accent/20 px-1 font-mono text-[10px]">
+                    {pickerCurrentCount}/{pickerTarget.max}
+                  </span>
+                )}
+              </span>
             )}
             {canReference &&
+              isVideo(output.filename) &&
+              (pickerTarget ? pickerTarget.kind === "image" : !!referenceKinds?.image) && (
+                <>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const imgTargets = inputTargets?.image ?? [];
+                        if (pickerTarget) {
+                          void captureFrame("current", {
+                            paramKey: pickerTarget.paramKey,
+                            slotIndex: pickerTarget.slotIndex,
+                          });
+                        } else if (imgTargets.length > 1) {
+                          setOpenMenu((prev) => (prev === "current" ? null : "current"));
+                        } else {
+                          void captureFrame("current");
+                        }
+                      }}
+                      disabled={capturing !== null}
+                      className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 font-medium text-accent transition-colors hover:bg-accent/20 hover:shadow-[0_0_12px_rgb(124_92_255/0.2)] disabled:opacity-50"
+                    >
+                      <Camera size={15} />
+                      {capturing === "current" ? t.capturing : t.setCurrentFrame}
+                    </button>
+                    {openMenu === "current" && (inputTargets?.image?.length ?? 0) > 1 && (
+                      <InputTargetMenu
+                        targets={inputTargets!.image}
+                        onSelect={(target) => void captureFrame("current", target)}
+                        onClose={() => setOpenMenu(null)}
+                        align="left"
+                      />
+                    )}
+                  </div>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const imgTargets = inputTargets?.image ?? [];
+                        if (pickerTarget) {
+                          void captureFrame("last", {
+                            paramKey: pickerTarget.paramKey,
+                            slotIndex: pickerTarget.slotIndex,
+                          });
+                        } else if (imgTargets.length > 1) {
+                          setOpenMenu((prev) => (prev === "last" ? null : "last"));
+                        } else {
+                          void captureFrame("last");
+                        }
+                      }}
+                      disabled={capturing !== null}
+                      className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 font-medium text-accent transition-colors hover:bg-accent/20 hover:shadow-[0_0_12px_rgb(124_92_255/0.2)] disabled:opacity-50"
+                    >
+                      <SkipForward size={15} />
+                      {capturing === "last" ? t.capturing : t.setLastFrame}
+                    </button>
+                    {openMenu === "last" && (inputTargets?.image?.length ?? 0) > 1 && (
+                      <InputTargetMenu
+                        targets={inputTargets!.image}
+                        onSelect={(target) => void captureFrame("last", target)}
+                        onClose={() => setOpenMenu(null)}
+                        align="left"
+                      />
+                    )}
+                  </div>
+                </>
+              )}
+            {canReference &&
               (referenceKinds ? !!referenceKinds[kindOf(output.filename)] : !isVideo(output.filename)) && (
-                <button
-                  type="button"
-                  onClick={() => useAsInput(null, output)}
-                  className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 font-medium text-accent transition-colors hover:bg-accent/20 hover:shadow-[0_0_12px_rgb(124_92_255/0.2)]"
-                >
-                  <ImageDown size={15} />
-                  {t.useAsRef}
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const k = kindOf(output.filename);
+                      const targets = inputTargets ? inputTargets[k] : [];
+                      if (pickerTarget) {
+                        void useAsInput(null, output, {
+                          paramKey: pickerTarget.paramKey,
+                          slotIndex: pickerTarget.slotIndex,
+                        });
+                      } else if (targets.length > 1) {
+                        setOpenMenu((prev) => (prev === "ref" ? null : "ref"));
+                      } else {
+                        void useAsInput(null, output);
+                      }
+                    }}
+                    className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 font-medium text-accent transition-colors hover:bg-accent/20 hover:shadow-[0_0_12px_rgb(124_92_255/0.2)]"
+                  >
+                    <ImageDown size={15} />
+                    {t.useAsRef}
+                  </button>
+                  {openMenu === "ref" && (inputTargets?.[kindOf(output.filename)]?.length ?? 0) > 1 && (
+                    <InputTargetMenu
+                      targets={inputTargets![kindOf(output.filename)]}
+                      onSelect={(target) => void useAsInput(null, output, target)}
+                      onClose={() => setOpenMenu(null)}
+                      align="left"
+                    />
+                  )}
+                </div>
               )}
             {onToggleFavorite && (
               <button

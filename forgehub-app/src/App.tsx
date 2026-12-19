@@ -32,6 +32,12 @@ import JobsHistoryDrawer from "./components/JobsHistoryDrawer";
 import JobsHistoryView from "./components/JobsHistoryView";
 import LibrarySidebar, { DEFAULT_LIBRARY_FILTERS, LibraryFilters } from "./components/LibrarySidebar";
 import ModeSwitcher, { type AppMode } from "./components/ModeSwitcher";
+import {
+  type MediaInputTarget,
+  type MediaInputTargetsByKind,
+  type OutputPickerTarget,
+  type UseAsInputTargetOverride,
+} from "./utils/mediaInputTargets";
 import OnboardingWizard from "./components/OnboardingWizard";
 import OutputsGallery, { GALLERY_PAGE_SIZES, GalleryPaginationMode } from "./components/OutputsGallery";
 import OutputLightbox from "./components/OutputLightbox";
@@ -1648,7 +1654,11 @@ export default function App() {
         const key = e.key.toLowerCase();
         if (code === "KeyW" || key === "w") {
           e.preventDefault();
-          setAppMode("workflows");
+          if (appMode === "workflows") {
+            toggleSidebarCollapsed();
+          } else {
+            setAppMode("workflows");
+          }
         } else if (code === "KeyT" || key === "t") {
           e.preventDefault();
           setAppMode("translate");
@@ -1995,45 +2005,186 @@ export default function App() {
     [client, refreshHeroOutputs, refreshLibraryFacets]
   );
 
-  const imageParam = (workflow?.parameters || []).find((p) => p.type === "images");
-  const audioParam = (workflow?.parameters || []).find((p) => p.type === "audio");
-  const videoParam = (workflow?.parameters || []).find((p) => p.type === "video");
+  const imageParams = useMemo(
+    () => (workflow?.parameters || []).filter((p) => p.type === "images"),
+    [workflow?.parameters]
+  );
+  const audioParams = useMemo(
+    () => (workflow?.parameters || []).filter((p) => p.type === "audio"),
+    [workflow?.parameters]
+  );
+  const videoParams = useMemo(
+    () => (workflow?.parameters || []).filter((p) => p.type === "video"),
+    [workflow?.parameters]
+  );
+  const imageParam = imageParams[0];
+  const audioParam = audioParams[0];
+  const videoParam = videoParams[0];
 
-  const useAsInput = async (file: File, remoteUrl?: string) => {
+  const mediaInputTargets = useMemo<MediaInputTargetsByKind>(
+    () => ({
+      image: imageParams.map<MediaInputTarget>((p) => ({
+        paramKey: p.key,
+        label: p.label || p.key,
+        kind: "image",
+        max: p.max ?? 1,
+        currentCount: (imageSlots[p.key] ?? []).filter(Boolean).length,
+      })),
+      video: videoParams.map<MediaInputTarget>((p) => ({
+        paramKey: p.key,
+        label: p.label || p.key,
+        kind: "video",
+        max: 1,
+        currentCount: values[p.key] ? 1 : 0,
+      })),
+      audio: audioParams.map<MediaInputTarget>((p) => ({
+        paramKey: p.key,
+        label: p.label || p.key,
+        kind: "audio",
+        max: 1,
+        currentCount: values[p.key] ? 1 : 0,
+      })),
+    }),
+    [imageParams, videoParams, audioParams, imageSlots, values]
+  );
+
+  const imageSlotsRef = useRef(imageSlots);
+  imageSlotsRef.current = imageSlots;
+
+  const [outputPickerTarget, setOutputPickerTarget] = useState<OutputPickerTarget | null>(null);
+  const [continuePickModal, setContinuePickModal] = useState<{
+    label: string;
+    currentCount: number;
+    max: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setOutputPickerTarget(null);
+    setContinuePickModal(null);
+  }, [workflow?.id]);
+
+  const openOutputPicker = useCallback((target: Omit<OutputPickerTarget, "returnMode">) => {
+    setOutputPickerTarget({ ...target, returnMode: appModeRef.current });
+    setContinuePickModal(null);
+    setLightboxState(null);
+    setGalleryOpen(true);
+  }, []);
+
+  const finishOrCancelOutputPicker = useCallback(() => {
+    const returnMode = outputPickerTarget?.returnMode;
+    setOutputPickerTarget(null);
+    setContinuePickModal(null);
+    setLightboxState(null);
+    setGalleryOpen(false);
+    if (returnMode && appModeRef.current !== returnMode) {
+      setAppMode(returnMode);
+    }
+  }, [outputPickerTarget]);
+
+  useEffect(() => {
+    if (!continuePickModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setContinuePickModal(null);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [continuePickModal]);
+
+  const useAsInput = async (
+    file: File,
+    remoteUrl?: string,
+    targetOverride?: UseAsInputTargetOverride
+  ) => {
     const kind = file.type.startsWith("audio/") ? "audio" : file.type.startsWith("video/") ? "video" : "image";
+    const activePicker =
+      outputPickerTarget && (!targetOverride || targetOverride.paramKey === outputPickerTarget.paramKey)
+        ? outputPickerTarget
+        : null;
     try {
-      const target = kind === "audio" ? audioParam : kind === "video" ? videoParam : imageParam;
+      const target = targetOverride?.paramKey
+        ? (workflow?.parameters || []).find((p) => p.key === targetOverride.paramKey)
+        : activePicker?.paramKey
+          ? (workflow?.parameters || []).find((p) => p.key === activePicker.paramKey)
+          : kind === "audio"
+            ? audioParam
+            : kind === "video"
+              ? videoParam
+              : imageParam;
       if (!target) {
         showUiToast(t.editorNoWorkflowInputSlot, false);
         return;
       }
+
+      const slotIndex = targetOverride?.slotIndex ?? activePicker?.slotIndex;
+      let storedValue: string;
       if (remoteUrl && (kind !== "image" || workflow?.public_endpoint)) {
-        if (kind === "image") {
+        storedValue = remoteUrl;
+      } else {
+        const res = await client.uploadImage(file);
+        storedValue = res.filename;
+      }
+
+      let newCount = 1;
+      let effectiveMax = 1;
+
+      if (target.type === "images") {
+        const max = target.max ?? 1;
+        const prevList = imageSlotsRef.current[target.key] ?? [];
+        if (slotIndex !== undefined) {
+          setImageSlotsAndPersist((prev) => {
+            const cur = [...(prev[target.key] ?? [])];
+            while (cur.length <= slotIndex) cur.push("");
+            cur[slotIndex] = storedValue;
+            return { ...prev, [target.key]: cur };
+          });
+          newCount = 1;
+          effectiveMax = 1;
+        } else {
+          const nextList = [...prevList, storedValue].slice(-max);
           setImageSlotsAndPersist((prev) => ({
             ...prev,
-            [target.key]: [...(prev[target.key] ?? []), remoteUrl].slice(-(target.max ?? 1)),
+            [target.key]: [...(prev[target.key] ?? []), storedValue].slice(-max),
           }));
-        } else {
-          setValue(target.key, remoteUrl);
+          newCount = nextList.filter(Boolean).length;
+          effectiveMax = max;
         }
-        if (appModeRef.current === "outputs" || appModeRef.current === "editor") {
+      } else {
+        setValue(target.key, storedValue);
+      }
+
+      if (activePicker) {
+        if (activePicker.slotIndex === undefined && effectiveMax > 1 && newCount < effectiveMax) {
           setLightboxState(null);
-          setAppMode("workflows");
+          if (targetOverride?.skipContinueModal) {
+            showUiToast(
+              `${format(t.useAsInputAddedToast, activePicker.label)} (${newCount}/${effectiveMax})`,
+              false
+            );
+          } else {
+            setContinuePickModal({
+              label: activePicker.label,
+              currentCount: newCount,
+              max: effectiveMax,
+            });
+          }
+        } else {
+          finishOrCancelOutputPicker();
+          showUiToast(format(t.useAsInputAddedToast, activePicker.label), false);
         }
         return;
       }
-      const res = await client.uploadImage(file);
-      if (kind === "image") {
-        setImageSlotsAndPersist((prev) => ({
-          ...prev,
-          [target.key]: [...(prev[target.key] ?? []), res.filename].slice(-(target.max ?? 1)),
-        }));
-      } else {
-        setValue(target.key, res.filename);
-      }
+
       if (appModeRef.current === "outputs" || appModeRef.current === "editor") {
         setLightboxState(null);
         setAppMode("workflows");
+      }
+      const compatibleCount =
+        kind === "audio" ? audioParams.length : kind === "video" ? videoParams.length : imageParams.length;
+      if (compatibleCount > 1) {
+        showUiToast(format(t.useAsInputAddedToast, target.label || target.key), false);
       }
     } catch (e) {
       setError(String(e));
@@ -2347,7 +2498,13 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <ModeSwitcher
         mode={appMode}
-        onChange={setAppMode}
+        onChange={(next) => {
+          if (next === "workflows" && appMode === "workflows") {
+            toggleSidebarCollapsed();
+          } else {
+            setAppMode(next);
+          }
+        }}
         favoritesCount={libraryFacets?.favorites}
         editorCount={editorSources.length}
         outputsCompactOpen={galleryOpen}
@@ -2558,6 +2715,18 @@ export default function App() {
           referenceKinds={{ image: !!imageParam, audio: !!audioParam, video: !!videoParam }}
           canUsePrompt={hasRole(workflow?.parameters, "primary_prompt")}
           onUseAsInput={useAsInput}
+          pickerTarget={outputPickerTarget}
+          pickerCurrentCount={
+            outputPickerTarget
+              ? outputPickerTarget.kind === "image"
+                ? (imageSlots[outputPickerTarget.paramKey] ?? []).filter(Boolean).length
+                : values[outputPickerTarget.paramKey]
+                  ? 1
+                  : 0
+              : 0
+          }
+          onCancelPicker={finishOrCancelOutputPicker}
+          inputTargets={mediaInputTargets}
           onImportJob={(job) => void importJobToForm(job)}
           onUsePromptOnly={(text) => {
             setValue("prompt", text);
@@ -3061,6 +3230,7 @@ export default function App() {
                     setWildcardsOpen(true);
                   }}
                   directorConfig={workflow.director_config}
+                  onPickFromOutputs={openOutputPicker}
                 />
               )}
               {!workflow && !error && (
@@ -3128,6 +3298,18 @@ export default function App() {
         canReference={!!(imageParam || audioParam || videoParam)}
         referenceKinds={{ image: !!imageParam, audio: !!audioParam, video: !!videoParam }}
         onUseAsInput={useAsInput}
+        pickerTarget={outputPickerTarget}
+        pickerCurrentCount={
+          outputPickerTarget
+            ? outputPickerTarget.kind === "image"
+              ? (imageSlots[outputPickerTarget.paramKey] ?? []).filter(Boolean).length
+              : values[outputPickerTarget.paramKey]
+                ? 1
+                : 0
+            : 0
+        }
+        onCancelPicker={finishOrCancelOutputPicker}
+        inputTargets={mediaInputTargets}
         onPreviewOutput={(output, list, job) => openLightbox(output, list, job)}
         onExpandToLibrary={() => {
           setGalleryOpen(false);
@@ -3441,6 +3623,44 @@ export default function App() {
           )}
         </div>
       </footer>
+      {continuePickModal && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => setContinuePickModal(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-border bg-panel p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold text-text">{t.pickerContinueTitle}</h3>
+            <p className="mt-2 text-xs leading-relaxed text-muted">
+              {format(
+                t.pickerContinueBody,
+                continuePickModal.label,
+                continuePickModal.currentCount,
+                continuePickModal.max,
+                Math.max(0, continuePickModal.max - continuePickModal.currentCount)
+              )}
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={finishOrCancelOutputPicker}
+                className="rounded-lg border border-border bg-bg-elev px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
+              >
+                {t.pickerFinishAction}
+              </button>
+              <button
+                type="button"
+                onClick={() => setContinuePickModal(null)}
+                className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+              >
+                {t.pickerContinueAction}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {previewJobId && (() => {
         const pJob = activeJobs.find((j) => j.job_id === previewJobId);
         return (

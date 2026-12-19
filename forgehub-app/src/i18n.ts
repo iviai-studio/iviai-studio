@@ -212,6 +212,21 @@ export interface Translations {
   setCurrentFrame: string;
   setLastFrame: string;
   useAsRef: string;
+  uploadFromDisk: string;
+  pickFromOutputs: string;
+  pickFromOutputsTitle: string;
+  pickMediaFromOutputsTitle: string;
+  pickerBannerTitle: string;
+  pickerBannerImageHint: string;
+  pickerBannerMediaHint: string;
+  pickerCancel: string;
+  pickerCaptureFrameBadge: string;
+  pickerContinueTitle: string;
+  pickerContinueBody: string;
+  pickerContinueAction: string;
+  pickerFinishAction: string;
+  useAsInputChooseTarget: string;
+  useAsInputAddedToast: string;
   openViewer: string;
   generationDetails: string;
   toggleDetails: string;
@@ -1204,6 +1219,21 @@ export const translations: Record<Language, Translations> = {
     setCurrentFrame: "Set current frame",
     setLastFrame: "Set last frame as reference",
     useAsRef: "Use as reference",
+    uploadFromDisk: "Disk",
+    pickFromOutputs: "Outputs",
+    pickFromOutputsTitle: "Pick image or video frame from Outputs",
+    pickMediaFromOutputsTitle: "Pick from Outputs",
+    pickerBannerTitle: "Selecting for: {0}",
+    pickerBannerImageHint: "Click an image to select, or open a video to capture a frame",
+    pickerBannerMediaHint: "Click an item to select it for this field",
+    pickerCancel: "Cancel selection",
+    pickerCaptureFrameBadge: "Capture frame",
+    pickerContinueTitle: "Continue selecting images?",
+    pickerContinueBody: "Added to {0} ({1}/{2}). {3} slot(s) still available. Do you want to keep selecting from Outputs or finish and return?",
+    pickerContinueAction: "Continue selecting",
+    pickerFinishAction: "Finish and return",
+    useAsInputChooseTarget: "Send to input slot",
+    useAsInputAddedToast: "Added to {0}",
     openViewer: "Open viewer",
     generationDetails: "Generation details",
     toggleDetails: "Toggle details (I)",
@@ -2175,6 +2205,21 @@ export const translations: Record<Language, Translations> = {
     setCurrentFrame: "Usa frame corrente",
     setLastFrame: "Usa ultimo frame come riferimento",
     useAsRef: "Usa come riferimento",
+    uploadFromDisk: "Disco",
+    pickFromOutputs: "Outputs",
+    pickFromOutputsTitle: "Scegli immagine o frame video dagli Output",
+    pickMediaFromOutputsTitle: "Scegli dagli Output",
+    pickerBannerTitle: "Selezione per: {0}",
+    pickerBannerImageHint: "Clicca un'immagine per selezionarla, o apri un video per catturare un frame",
+    pickerBannerMediaHint: "Clicca un elemento per selezionarlo per questo campo",
+    pickerCancel: "Annulla selezione",
+    pickerCaptureFrameBadge: "Cattura frame",
+    pickerContinueTitle: "Continuare a selezionare immagini?",
+    pickerContinueBody: "Aggiunto a {0} ({1}/{2}). {3} spazio/i ancora disponibile/i. Vuoi continuare a selezionare dagli Output o concludere e tornare indietro?",
+    pickerContinueAction: "Continua selezione",
+    pickerFinishAction: "Concludi e torna indietro",
+    useAsInputChooseTarget: "Invia al campo di input",
+    useAsInputAddedToast: "Aggiunto a {0}",
     openViewer: "Apri visualizzatore",
     generationDetails: "Dettagli generazione",
     toggleDetails: "Mostra/nascondi dettagli (I)",
@@ -3146,6 +3191,21 @@ export const translations: Record<Language, Translations> = {
     setCurrentFrame: "Usar fotograma actual",
     setLastFrame: "Usar último fotograma como referencia",
     useAsRef: "Usar como referencia",
+    uploadFromDisk: "Disco",
+    pickFromOutputs: "Outputs",
+    pickFromOutputsTitle: "Elegir imagen o fotograma de video de Outputs",
+    pickMediaFromOutputsTitle: "Elegir de Outputs",
+    pickerBannerTitle: "Seleccionando para: {0}",
+    pickerBannerImageHint: "Haz clic en una imagen para seleccionarla, o abre un video para capturar un fotograma",
+    pickerBannerMediaHint: "Haz clic en un elemento para seleccionarlo para este campo",
+    pickerCancel: "Cancelar selección",
+    pickerCaptureFrameBadge: "Capturar fotograma",
+    pickerContinueTitle: "¿Continuar seleccionando imágenes?",
+    pickerContinueBody: "Añadido a {0} ({1}/{2}). Queda(n) {3} espacio(s) disponible(s). ¿Quieres seguir seleccionando de Outputs o finalizar y volver?",
+    pickerContinueAction: "Seguir seleccionando",
+    pickerFinishAction: "Finalizar y volver",
+    useAsInputChooseTarget: "Enviar al campo de entrada",
+    useAsInputAddedToast: "Añadido a {0}",
     openViewer: "Abrir visor",
     generationDetails: "Detalles de generación",
     toggleDetails: "Mostrar/ocultar detalles (I)",
@@ -4117,6 +4177,21 @@ export const translations: Record<Language, Translations> = {
     setCurrentFrame: "Definir quadro atual",
     setLastFrame: "Usar último quadro como referência",
     useAsRef: "Usar como referência",
+    uploadFromDisk: "Disco",
+    pickFromOutputs: "Outputs",
+    pickFromOutputsTitle: "Selecionar imagem ou frame de vídeo dos Outputs",
+    pickMediaFromOutputsTitle: "Selecionar dos Outputs",
+    pickerBannerTitle: "Selecionando para: {0}",
+    pickerBannerImageHint: "Clique em uma imagem para selecionar ou abra um vídeo para capturar um frame",
+    pickerBannerMediaHint: "Clique em um item para selecioná-lo para este campo",
+    pickerCancel: "Cancelar seleção",
+    pickerCaptureFrameBadge: "Capturar frame",
+    pickerContinueTitle: "Continuar selecionando imagens?",
+    pickerContinueBody: "Adicionado em {0} ({1}/{2}). Ainda há {3} espaço(s) disponível(is). Deseja continuar selecionando dos Outputs ou concluir e voltar?",
+    pickerContinueAction: "Continuar selecionando",
+    pickerFinishAction: "Concluir e voltar",
+    useAsInputChooseTarget: "Enviar para campo de entrada",
+    useAsInputAddedToast: "Adicionado em {0}",
     openViewer: "Abrir visualizador",
     generationDetails: "Detalhes da geração",
     toggleDetails: "Alternar detalhes (I)",

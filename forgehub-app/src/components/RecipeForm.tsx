@@ -1,4 +1,5 @@
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, EyeOff, Film, History, ImagePlus, Languages, Music, RotateCcw, Search, Sparkles, X, XCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, EyeOff, Film, GripVertical, History, ImagePlus, Images, Languages, Music, RotateCcw, Search, Sparkles, X, XCircle } from "lucide-react";
+import type { OutputPickerTarget } from "../utils/mediaInputTargets";
 import { useEffect, useRef, useState } from "react";
 import type { DirectorConfig, EnhancerEngine, ForgeHubClient, JobRecord, PromptTranslation, WorkflowParam } from "../api";
 import DirectorStoryboardEditor from "./DirectorStoryboardEditor";
@@ -430,6 +431,7 @@ interface Props {
   promptTranslation?: PromptTranslation | null;
   onPromptTranslationChange?: (t: PromptTranslation | null) => void;
   onOpenTranslator?: () => void;
+  onPickFromOutputs?: (target: Omit<OutputPickerTarget, "returnMode">) => void;
 }
 
 export default function RecipeForm({
@@ -459,6 +461,7 @@ export default function RecipeForm({
   promptTranslation = null,
   onPromptTranslationChange,
   onOpenTranslator,
+  onPickFromOutputs,
 }: Props) {
   const t = useT();
   const [storyboardVisual, setStoryboardVisual] = useState(true);
@@ -466,7 +469,33 @@ export default function RecipeForm({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<JobRecord[] | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
+  const [dragSlot, setDragSlot] = useState<{ paramKey: string; index: number } | null>(null);
+  const [dragOverSlot, setDragOverSlot] = useState<{
+    paramKey: string;
+    index: number;
+    position: "before" | "after";
+  } | null>(null);
   const [enhancingPreview, setEnhancingPreview] = useState(false);
+
+  const reorderImageSlot = (
+    paramKey: string,
+    fromIndex: number,
+    targetIndex: number,
+    position: "before" | "after"
+  ) => {
+    setImageSlots((prev) => {
+      const cur = [...(prev[paramKey] ?? [])];
+      if (fromIndex < 0 || fromIndex >= cur.length || targetIndex < 0 || targetIndex >= cur.length) {
+        return prev;
+      }
+      let insertAt = position === "after" ? targetIndex + 1 : targetIndex;
+      if (fromIndex < insertAt) insertAt -= 1;
+      if (fromIndex === insertAt) return prev;
+      const [moved] = cur.splice(fromIndex, 1);
+      cur.splice(insertAt, 0, moved);
+      return { ...prev, [paramKey]: cur };
+    });
+  };
 
   useEffect(() => {
     setHistoryOpen(false);
@@ -530,6 +559,7 @@ export default function RecipeForm({
 
   const dropProps = (key: string, accept: (f: File) => boolean, onFiles: (files: File[]) => void) => ({
     onDragOver: (e: React.DragEvent) => {
+      if (dragSlot || e.dataTransfer.types.includes("application/x-forgehub-slot-reorder")) return;
       if (e.dataTransfer.types.includes("Files")) {
         e.preventDefault();
         setDragKey(key);
@@ -537,6 +567,7 @@ export default function RecipeForm({
     },
     onDragLeave: () => setDragKey((k) => (k === key ? null : k)),
     onDrop: (e: React.DragEvent) => {
+      if (dragSlot || e.dataTransfer.types.includes("application/x-forgehub-slot-reorder")) return;
       e.preventDefault();
       setDragKey(null);
       const files = [...e.dataTransfer.files].filter(accept);
@@ -552,6 +583,7 @@ export default function RecipeForm({
     if (p.type === "images") {
       const files = imageSlots[p.key] ?? [];
       const max = p.max ?? 1;
+      const canReorder = max > 1 && files.length > 1;
       return (
         <div
           className={`flex flex-wrap gap-2 rounded-lg p-1 transition-all duration-150 ${dropRing(p.key)}`}
@@ -559,8 +591,91 @@ export default function RecipeForm({
             for (const f of dropped) upload(p, f);
           })}
         >
-          {files.map((f, i) => (
-            <div key={i} className="group relative">
+          {files.map((f, i) => {
+            const isDragging = dragSlot?.paramKey === p.key && dragSlot.index === i;
+            const isOverThis = dragOverSlot?.paramKey === p.key && dragOverSlot.index === i;
+            const overPos = isOverThis ? dragOverSlot.position : null;
+            const isNoOp =
+              !dragSlot ||
+              dragSlot.paramKey !== p.key ||
+              dragSlot.index === i ||
+              (overPos === "before" && dragSlot.index === i - 1) ||
+              (overPos === "after" && dragSlot.index === i + 1);
+            const showBeforeBar = isOverThis && overPos === "before" && !isNoOp;
+            const showAfterBar = isOverThis && overPos === "after" && !isNoOp;
+            return (
+            <div
+              key={i}
+              draggable={canReorder}
+              onDragStart={(e) => {
+                if (!canReorder) return;
+                setDragSlot({ paramKey: p.key, index: i });
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData(
+                  "application/x-forgehub-slot-reorder",
+                  JSON.stringify({ paramKey: p.key, index: i })
+                );
+              }}
+              onDragOver={(e) => {
+                if (!dragSlot || dragSlot.paramKey !== p.key) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = "move";
+                const rect = e.currentTarget.getBoundingClientRect();
+                const position: "before" | "after" =
+                  e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+                if (
+                  dragOverSlot?.paramKey !== p.key ||
+                  dragOverSlot.index !== i ||
+                  dragOverSlot.position !== position
+                ) {
+                  setDragOverSlot({ paramKey: p.key, index: i, position });
+                }
+              }}
+              onDragLeave={(e) => {
+                if (
+                  dragOverSlot?.paramKey === p.key &&
+                  dragOverSlot.index === i &&
+                  !e.currentTarget.contains(e.relatedTarget as Node | null)
+                ) {
+                  setDragOverSlot(null);
+                }
+              }}
+              onDrop={(e) => {
+                if (!dragSlot || dragSlot.paramKey !== p.key) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const rect = e.currentTarget.getBoundingClientRect();
+                const fallbackPos: "before" | "after" =
+                  e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+                const pos =
+                  dragOverSlot?.paramKey === p.key && dragOverSlot.index === i
+                    ? dragOverSlot.position
+                    : fallbackPos;
+                reorderImageSlot(p.key, dragSlot.index, i, pos);
+                setDragSlot(null);
+                setDragOverSlot(null);
+              }}
+              onDragEnd={() => {
+                setDragSlot(null);
+                setDragOverSlot(null);
+              }}
+              className={`group relative rounded-lg transition-all duration-150 ${
+                canReorder ? "cursor-grab active:cursor-grabbing" : ""
+              } ${isDragging ? "scale-95 opacity-40" : ""}`}
+            >
+              {showBeforeBar && (
+                <div className="pointer-events-none absolute -left-1.5 bottom-1 top-1 z-20 w-1 rounded-full bg-accent shadow-[0_0_10px_rgb(124_92_255/0.9)]">
+                  <span className="absolute -left-1 -top-1 h-3 w-3 rounded-full border-2 border-panel bg-accent" />
+                  <span className="absolute -bottom-1 -left-1 h-3 w-3 rounded-full border-2 border-panel bg-accent" />
+                </div>
+              )}
+              {showAfterBar && (
+                <div className="pointer-events-none absolute -right-1.5 bottom-1 top-1 z-20 w-1 rounded-full bg-accent shadow-[0_0_10px_rgb(124_92_255/0.9)]">
+                  <span className="absolute -left-1 -top-1 h-3 w-3 rounded-full border-2 border-panel bg-accent" />
+                  <span className="absolute -bottom-1 -left-1 h-3 w-3 rounded-full border-2 border-panel bg-accent" />
+                </div>
+              )}
               {mediaHidden ? (
                 <div
                   title={f}
@@ -575,22 +690,26 @@ export default function RecipeForm({
                   src={client.abs(`/outputs/${f}?type=input`)}
                   alt={f}
                   title={f}
+                  draggable={false}
                   className="h-36 w-auto max-w-60 rounded-lg border border-border object-cover shadow-[var(--shadow-panel)]"
                 />
               )}
               {max > 1 && (
-                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                <span className="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                  {canReorder && <GripVertical size={10} className="opacity-80" />}
                   #{i + 1}
                 </span>
               )}
               <button
+                type="button"
                 onClick={() => setImageSlots((prev) => ({ ...prev, [p.key]: files.filter((_, j) => j !== i) }))}
                 className="absolute -right-1.5 -top-1.5 rounded-full bg-danger p-0.5 text-white opacity-0 shadow-md transition-opacity group-hover:opacity-100"
               >
                 <X size={10} />
               </button>
             </div>
-          ))}
+            );
+          })}
           {files.length < max && (
             <>
               <input
@@ -604,12 +723,45 @@ export default function RecipeForm({
                   e.target.value = "";
                 }}
               />
-              <button
-                onClick={() => fileRefs.current[p.key]?.click()}
-                className="flex h-36 w-36 items-center justify-center rounded-lg border border-dashed border-border-strong bg-bg-elev/50 text-muted transition-all duration-150 hover:border-accent/60 hover:bg-accent/5 hover:text-accent hover:shadow-[0_0_12px_rgb(124_92_255/0.12)]"
-              >
-                <ImagePlus size={24} />
-              </button>
+              {onPickFromOutputs ? (
+                <div className="flex h-36 w-36 flex-col overflow-hidden rounded-lg border border-dashed border-border-strong bg-bg-elev/50 transition-all duration-150 hover:border-accent/50">
+                  <button
+                    type="button"
+                    onClick={() => fileRefs.current[p.key]?.click()}
+                    className="flex flex-1 flex-col items-center justify-center gap-1 border-b border-dashed border-border-strong/80 text-muted transition-colors hover:bg-accent/5 hover:text-accent"
+                  >
+                    <ImagePlus size={18} />
+                    <span className="text-[11px] font-medium">{t.uploadFromDisk}</span>
+                  </button>
+                  <button
+                    type="button"
+                    title={t.pickFromOutputsTitle}
+                    onClick={() =>
+                      onPickFromOutputs({
+                        paramKey: p.key,
+                        label: p.label || p.key,
+                        kind: "image",
+                        max,
+                      })
+                    }
+                    className="flex flex-1 flex-col items-center justify-center gap-1 text-muted transition-colors hover:bg-accent/5 hover:text-accent"
+                  >
+                    <span className="flex items-center gap-1">
+                      <Images size={16} />
+                      <Film size={13} className="opacity-80" />
+                    </span>
+                    <span className="text-[11px] font-medium">{t.pickFromOutputs}</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileRefs.current[p.key]?.click()}
+                  className="flex h-36 w-36 items-center justify-center rounded-lg border border-dashed border-border-strong bg-bg-elev/50 text-muted transition-all duration-150 hover:border-accent/60 hover:bg-accent/5 hover:text-accent hover:shadow-[0_0_12px_rgb(124_92_255/0.12)]"
+                >
+                  <ImagePlus size={24} />
+                </button>
+              )}
             </>
           )}
         </div>
@@ -711,11 +863,29 @@ export default function RecipeForm({
             }}
           />
           <button
+            type="button"
             onClick={() => fileRefs.current[p.key]?.click()}
             className="flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-bg-elev/50 px-3 py-1.5 text-xs text-muted transition-all duration-150 hover:border-accent/60 hover:text-accent"
           >
             <Film size={14} /> {fname ? t.changeVideo : t.uploadVideo}
           </button>
+          {onPickFromOutputs && (
+            <button
+              type="button"
+              title={t.pickMediaFromOutputsTitle}
+              onClick={() =>
+                onPickFromOutputs({
+                  paramKey: p.key,
+                  label: p.label || p.key,
+                  kind: "video",
+                  max: 1,
+                })
+              }
+              className="flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-bg-elev/50 px-3 py-1.5 text-xs text-muted transition-all duration-150 hover:border-accent/60 hover:text-accent"
+            >
+              <Images size={14} /> {t.pickFromOutputs}
+            </button>
+          )}
         </div>
       );
     }
@@ -745,11 +915,29 @@ export default function RecipeForm({
             }}
           />
           <button
+            type="button"
             onClick={() => fileRefs.current[p.key]?.click()}
             className="flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-bg-elev/50 px-3 py-1.5 text-xs text-muted transition-all duration-150 hover:border-accent/60 hover:text-accent"
           >
             <Music size={14} /> {fname ? t.changeAudio : t.uploadAudio}
           </button>
+          {onPickFromOutputs && (
+            <button
+              type="button"
+              title={t.pickMediaFromOutputsTitle}
+              onClick={() =>
+                onPickFromOutputs({
+                  paramKey: p.key,
+                  label: p.label || p.key,
+                  kind: "audio",
+                  max: 1,
+                })
+              }
+              className="flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-bg-elev/50 px-3 py-1.5 text-xs text-muted transition-all duration-150 hover:border-accent/60 hover:text-accent"
+            >
+              <Images size={14} /> {t.pickFromOutputs}
+            </button>
+          )}
         </div>
       );
     }
@@ -1212,6 +1400,18 @@ export default function RecipeForm({
                 setImageSlots={setImageSlots}
                 promptKey={primaryPromptKey(parameters)}
                 onError={onError}
+                onPickKeyframeFromOutputs={
+                  onPickFromOutputs
+                    ? (sceneIdx) =>
+                        onPickFromOutputs({
+                          paramKey: "images",
+                          label: `Scene #${sceneIdx + 1}`,
+                          kind: "image",
+                          max: 1,
+                          slotIndex: sceneIdx,
+                        })
+                    : undefined
+                }
               />
             )}
             {renderRows(s.params)}

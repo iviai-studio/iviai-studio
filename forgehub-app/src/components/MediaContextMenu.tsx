@@ -34,6 +34,7 @@ import type {
   OutputJobLookup,
 } from "../api";
 import { format, useT } from "../i18n";
+import type { MediaInputTargetsByKind, UseAsInputTargetOverride } from "../utils/mediaInputTargets";
 import { copyImageToClipboard } from "../utils/mediaFormat";
 import { isAudioFile, isVideoFile } from "./OutputThumb";
 
@@ -62,7 +63,8 @@ interface Props {
   onUsePromptOnly?: (prompt: string) => void;
   onOpenInHistory?: (jobId?: string) => void;
   onDeleteJob?: (jobId: string) => Promise<void>;
-  onUseAsInput?: (o: OutputFile) => Promise<void>;
+  onUseAsInput?: (o: OutputFile, target?: UseAsInputTargetOverride) => Promise<void>;
+  inputTargets?: MediaInputTargetsByKind;
   onCompareWithSelected?: (other: OutputFile, target: OutputFile) => void;
   onToggleFavorite?: (o: OutputFile) => Promise<void>;
   onToggleCollection?: (o: OutputFile, collectionId: string, add: boolean) => Promise<void>;
@@ -106,6 +108,7 @@ export default function MediaContextMenu({
   onOpenInHistory,
   onDeleteJob,
   onUseAsInput,
+  inputTargets,
   onCompareWithSelected,
   onToggleFavorite,
   onToggleCollection,
@@ -589,19 +592,55 @@ export default function MediaContextMenu({
           {sep}
 
           {/* Reference, Compare, Favorite, Collections & Quick Filters */}
-          {canReference && onUseAsInput && (
-            <button
-              type="button"
-              onClick={() => {
-                void onUseAsInput(target);
-                onClose();
-              }}
-              className={itemCls}
-            >
-              <ImageDown size={13} className="text-accent" />
-              <span>{t.useAsInput}</span>
-            </button>
-          )}
+          {canReference && onUseAsInput && (() => {
+            const mediaKind = isVideoFile(target.filename)
+              ? "video"
+              : isAudioFile(target.filename)
+                ? "audio"
+                : "image";
+            const compatibleTargets = inputTargets ? inputTargets[mediaKind] : [];
+            if (compatibleTargets.length > 1) {
+              return (
+                <div className="py-0.5">
+                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-faint">
+                    {t.useAsInputChooseTarget}
+                  </div>
+                  {compatibleTargets.map((item) => (
+                    <button
+                      key={item.paramKey}
+                      type="button"
+                      onClick={() => {
+                        void onUseAsInput(target, { paramKey: item.paramKey });
+                        onClose();
+                      }}
+                      className={`${itemCls} justify-between`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <ImageDown size={13} className="shrink-0 text-accent" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <span className="shrink-0 rounded bg-bg-elev px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                        {item.currentCount}/{item.max}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              );
+            }
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  void onUseAsInput(target);
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <ImageDown size={13} className="text-accent" />
+                <span>{t.useAsInput}</span>
+              </button>
+            );
+          })()}
 
           {compareTarget &&
             onCompareWithSelected &&

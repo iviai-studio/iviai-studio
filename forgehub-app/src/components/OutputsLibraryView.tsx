@@ -69,6 +69,12 @@ import JobInspectorPanel from "./JobInspectorPanel";
 import type { LibraryFilters } from "./LibrarySidebar";
 import MediaAnnotationsCard from "./MediaAnnotationsCard";
 import MediaContextMenu from "./MediaContextMenu";
+import type {
+  MediaInputTargetsByKind,
+  OutputPickerTarget,
+  UseAsInputTargetOverride,
+} from "../utils/mediaInputTargets";
+import InputTargetMenu from "./InputTargetMenu";
 import OutputCompareModal from "./OutputCompareModal";
 import type { GalleryPaginationMode } from "./OutputsGallery";
 import OutputThumb, { isAudioFile, isVideoFile } from "./OutputThumb";
@@ -93,7 +99,11 @@ interface Props {
   canReference?: boolean;
   referenceKinds?: { image?: boolean; audio?: boolean; video?: boolean };
   canUsePrompt?: boolean;
-  onUseAsInput?: (file: File, remoteUrl?: string) => Promise<void>;
+  onUseAsInput?: (file: File, remoteUrl?: string, target?: UseAsInputTargetOverride) => Promise<void>;
+  pickerTarget?: OutputPickerTarget | null;
+  pickerCurrentCount?: number;
+  onCancelPicker?: () => void;
+  inputTargets?: MediaInputTargetsByKind;
   onImportJob?: (job: JobRecord) => void | Promise<void>;
   onUsePromptOnly?: (prompt: string) => void;
   onPreviewOutput: (output: OutputFile, list: OutputFile[], initialJob?: JobRecord | null) => void;
@@ -307,6 +317,10 @@ export default function OutputsLibraryView({
   referenceKinds,
   canUsePrompt = false,
   onUseAsInput,
+  pickerTarget = null,
+  pickerCurrentCount = 0,
+  onCancelPicker,
+  inputTargets,
   onImportJob,
   onUsePromptOnly,
   onPreviewOutput,
@@ -1052,12 +1066,22 @@ export default function OutputsLibraryView({
     scrollRef.current?.scrollTo({ top: 0 });
   }
 
-  async function useAsInput(o: OutputFile, e?: React.MouseEvent) {
+  const [openTargetMenu, setOpenTargetMenu] = useState<{ key: string; rect: DOMRect } | null>(null);
+
+  async function useAsInput(
+    o: OutputFile,
+    e?: React.MouseEvent,
+    target?: UseAsInputTargetOverride
+  ) {
     e?.stopPropagation();
     if (!onUseAsInput) return;
     try {
       const blob = await (await fetch(o.url)).blob();
-      await onUseAsInput(new File([blob], o.filename, { type: blob.type }), o.remote_url ?? undefined);
+      await onUseAsInput(
+        new File([blob], o.filename, { type: blob.type }),
+        o.remote_url ?? undefined,
+        target
+      );
     } catch {
       /* parent surfaces errors */
     }
@@ -1782,16 +1806,56 @@ export default function OutputsLibraryView({
                   {inEditor ? <Check size={12} /> : <Scissors size={12} />}
                 </button>
               )}
-              {canRef && (
-                <button
-                  type="button"
-                  onClick={(e) => void useAsInput(o, e)}
-                  className="pointer-events-auto rounded-md bg-black/65 p-1 text-white/85 backdrop-blur-sm transition-colors hover:text-accent"
-                  title={t.useAsInput}
-                >
-                  <ImageDown size={12} />
-                </button>
-              )}
+              {canRef && (() => {
+                const mediaKind = kindOf(o);
+                const compatibleTargets = inputTargets ? inputTargets[mediaKind] : [];
+                return (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (pickerTarget) {
+                          if (pickerTarget.kind === "image" && isVid) {
+                            onPreviewOutput(o, items, isActive ? (lookup?.job ?? null) : null);
+                          } else {
+                            void useAsInput(o, e, {
+                              paramKey: pickerTarget.paramKey,
+                              slotIndex: pickerTarget.slotIndex,
+                              skipContinueModal: true,
+                            });
+                          }
+                        } else if (compatibleTargets.length > 1) {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setOpenTargetMenu((prev) => (prev?.key === k ? null : { key: k, rect }));
+                        } else {
+                          void useAsInput(o, e);
+                        }
+                      }}
+                      className="pointer-events-auto rounded-md bg-black/65 p-1 text-white/85 backdrop-blur-sm transition-colors hover:text-accent"
+                      title={
+                        pickerTarget
+                          ? pickerTarget.kind === "image" && isVid
+                            ? t.pickerCaptureFrameBadge
+                            : t.useAsInput
+                          : compatibleTargets.length > 1
+                            ? t.useAsInputChooseTarget
+                            : t.useAsInput
+                      }
+                    >
+                      <ImageDown size={12} />
+                    </button>
+                    {openTargetMenu?.key === k && compatibleTargets.length > 1 && (
+                      <InputTargetMenu
+                        targets={compatibleTargets}
+                        anchorRect={openTargetMenu.rect}
+                        onSelect={(target) => void useAsInput(o, undefined, target)}
+                        onClose={() => setOpenTargetMenu(null)}
+                      />
+                    )}
+                  </div>
+                );
+              })()}
               {!mediaHidden && (
                 <button
                   type="button"
@@ -2156,6 +2220,35 @@ export default function OutputsLibraryView({
                 }}
                 className="pointer-events-none absolute z-20 rounded-md border border-accent bg-accent/15 shadow-[0_0_12px_rgb(124_92_255/0.25)]"
               />
+            )}
+            {pickerTarget && (
+              <div
+                data-no-marquee="true"
+                className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-accent-hover">
+                    <span className="truncate">{format(t.pickerBannerTitle, pickerTarget.label)}</span>
+                    {pickerTarget.max > 1 && (
+                      <span className="shrink-0 rounded bg-accent/20 px-1.5 py-0.5 font-mono text-[10px]">
+                        {pickerCurrentCount}/{pickerTarget.max}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-muted">
+                    {pickerTarget.kind === "image" ? t.pickerBannerImageHint : t.pickerBannerMediaHint}
+                  </p>
+                </div>
+                {onCancelPicker && (
+                  <button
+                    type="button"
+                    onClick={onCancelPicker}
+                    className="shrink-0 rounded-md border border-border-strong bg-bg-elev px-3 py-1 text-xs font-medium text-text transition-colors hover:border-accent/50 hover:text-accent"
+                  >
+                    {t.pickerCancel}
+                  </button>
+                )}
+              </div>
             )}
             {mediaHidden && items.length > 0 && (
               <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-border bg-panel/60 px-3 py-2 text-[11px] text-muted">
@@ -2593,16 +2686,50 @@ export default function OutputsLibraryView({
                           <Scissors size={13} />
                         </button>
                       )}
-                      {canRefSelected && (
-                        <button
-                          type="button"
-                          onClick={() => void useAsInput(selectedItem)}
-                          title={t.useAsInput}
-                          className="rounded-md border border-border bg-bg-elev p-1.5 text-muted transition-colors hover:border-accent/50 hover:text-accent"
-                        >
-                          <ImageDown size={13} />
-                        </button>
-                      )}
+                      {canRefSelected && (() => {
+                        const mediaKind = kindOf(selectedItem);
+                        const compatibleTargets = inputTargets ? inputTargets[mediaKind] : [];
+                        return (
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                if (pickerTarget) {
+                                  if (pickerTarget.kind === "image" && isVideoFile(selectedItem.filename)) {
+                                    onPreviewOutput(selectedItem, items, lookup?.job ?? null);
+                                  } else {
+                                    void useAsInput(selectedItem, e, {
+                                      paramKey: pickerTarget.paramKey,
+                                      slotIndex: pickerTarget.slotIndex,
+                                      skipContinueModal: true,
+                                    });
+                                  }
+                                } else if (compatibleTargets.length > 1) {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  setOpenTargetMenu((prev) =>
+                                    prev?.key === "__selected__" ? null : { key: "__selected__", rect }
+                                  );
+                                } else {
+                                  void useAsInput(selectedItem);
+                                }
+                              }}
+                              title={compatibleTargets.length > 1 && !pickerTarget ? t.useAsInputChooseTarget : t.useAsInput}
+                              className="rounded-md border border-border bg-bg-elev p-1.5 text-muted transition-colors hover:border-accent/50 hover:text-accent"
+                            >
+                              <ImageDown size={13} />
+                            </button>
+                            {openTargetMenu?.key === "__selected__" && compatibleTargets.length > 1 && (
+                              <InputTargetMenu
+                                targets={compatibleTargets}
+                                anchorRect={openTargetMenu.rect}
+                                onSelect={(target) => void useAsInput(selectedItem, undefined, target)}
+                                onClose={() => setOpenTargetMenu(null)}
+                                direction="down"
+                              />
+                            )}
+                          </div>
+                        );
+                      })()}
                       {onRevealInFolder && (
                         <button
                           type="button"
@@ -2804,7 +2931,8 @@ export default function OutputsLibraryView({
                 }
               : undefined
           }
-          onUseAsInput={(o) => useAsInput(o)}
+          onUseAsInput={(o, target) => useAsInput(o, undefined, target)}
+          inputTargets={inputTargets}
           onCompareWithSelected={(a, b) => setComparePair([a as LibraryItem, b as LibraryItem])}
           onToggleFavorite={async (o) => {
             await handleToggleFavorite(o);

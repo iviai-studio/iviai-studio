@@ -376,3 +376,17 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Support sidecar `<stem>.md` (with language fallback `.<lang>.md` / `.pt-br.md`) plus optional `doc_file` in `WorkflowMeta` (bundling `../docs` in Electron `extraResources`). Expose a lightweight `has_doc` flag on `WorkflowMeta` and serve content on demand via `GET /workflows/{workflow_id}/doc` with path-traversal protection. Render safely in `WorkflowDocDrawer.tsx` using `react-markdown` + `remark-gfm` (no `dangerouslySetInnerHTML`), adding interactive `prompt` (Copy / Use in Prompt) and `forgehub-preset` (1-click Apply Recipe) blocks, a resizable pinned/overlay drawer (`forgehub.docWidth`, `forgehub.docPinned`), and a retractable `WORKFLOWS` sidebar (`Ctrl+B`).
 - **Alternatives Considered:** Embedding long HTML/Markdown strings directly in `.meta.json` or opening external browser links.
 - **Consequences:** Keeps `GET /workflows` payloads small, works offline in packaged Electron builds, and turns workflow documentation into an active form-filling assistant.
+
+---
+
+## ADR-032: Hybrid Multi-Slot Output Picker (Pull + Push), Portal Target Menu & Multi-Image DnD Reordering
+
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** `App.tsx` previously resolved media inputs with `.find()`, trapping all output and video-frame selections on the first parameter in multi-slot workflows (`MiniMaxH3-TwoPass-V2`, `MiniMaxH3-TwoPass-R2VA`, `LTX25-Director`). Additionally, `overflow-hidden` gallery cards clipped inline target popovers, and multi-image drag-and-drop lacked a clear before/after insertion cue.
+- **Decision:** Implement a hybrid Pull + Push architecture over `useAsInput(file, remoteUrl?, targetOverride?)`:
+  1. **Pull:** Dual **Disk | Outputs** tile in `RecipeForm` (plus **Outputs** button on `video`/`audio` and per-scene keyframe picking in `DirectorStoryboardEditor`), opening `OutputsGallery`/`OutputsLibraryView` in *Picking Mode* (images select directly; videos open `OutputLightbox` for frame capture). Card clicks open a Continue/Finish modal when `max > 1 && newCount < max`, while card `ImageDown` passes `skipContinueModal: true` for uninterrupted continuous selection until `max` is reached.
+  2. **Push:** Portal-rendered `InputTargetMenu` (`createPortal` to `document.body` with viewport clamping) when a workflow has multiple compatible fields, preserving 1-click direct routing for single-slot workflows.
+  3. **DnD Reorder:** Multi-image thumbnails in `RecipeForm` use a `before`/`after` vertical insertion bar and `application/x-forgehub-slot-reorder` MIME isolation.
+- **Alternatives Considered:** Push-only dropdowns, Pull-only picker, or a standalone duplicate picker modal.
+- **Consequences:** Reuses existing gallery search/filters and `OutputLightbox` video frame capture with zero duplication, avoids card clipping, and keeps slot reordering isolated from OS file drops.

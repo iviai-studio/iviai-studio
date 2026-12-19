@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, Film, ImagePlus, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Film, ImagePlus, Images, Plus, Trash2, X } from "lucide-react";
+import { useRef } from "react";
 import type { DirectorConfig, ForgeHubClient } from "../api";
 import { TextArea, TextInput } from "./ui";
 
@@ -11,6 +12,7 @@ interface Props {
   setImageSlots: React.Dispatch<React.SetStateAction<Record<string, string[]>>>;
   promptKey: string;
   onError: (msg: string) => void;
+  onPickKeyframeFromOutputs?: (sceneIdx: number) => void;
 }
 
 export default function DirectorStoryboardEditor({
@@ -22,8 +24,10 @@ export default function DirectorStoryboardEditor({
   setImageSlots,
   promptKey,
   onError,
+  onPickKeyframeFromOutputs,
 }: Props) {
   const isLtx = directorConfig.kind === "ltx25";
+  const keyframeInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
   if (!isLtx) {
     const raw = String(values[promptKey] ?? "");
@@ -229,26 +233,63 @@ export default function DirectorStoryboardEditor({
               </div>
 
               <div className="flex items-start gap-2">
-                <label className="relative flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-border-strong bg-bg-elev hover:border-accent">
-                  {thumbSrc ? (
-                    <img src={thumbSrc} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <ImagePlus size={16} className="text-faint" />
-                  )}
+                <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-border-strong bg-bg-elev">
                   <input
+                    ref={(el) => {
+                      keyframeInputRefs.current[idx] = el;
+                    }}
                     type="file"
                     accept="image/*"
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
+                      e.target.value = "";
                       if (f) void uploadKeyframe(idx, f);
                     }}
                   />
+                  {thumbSrc ? (
+                    <button
+                      type="button"
+                      onClick={() => keyframeInputRefs.current[idx]?.click()}
+                      className="h-full w-full"
+                      title="Replace keyframe from disk"
+                    >
+                      <img src={thumbSrc} alt="" className="h-full w-full object-cover" />
+                    </button>
+                  ) : onPickKeyframeFromOutputs ? (
+                    <div className="flex h-full w-full flex-col">
+                      <button
+                        type="button"
+                        onClick={() => keyframeInputRefs.current[idx]?.click()}
+                        className="flex flex-1 items-center justify-center border-b border-dashed border-border-strong/70 text-faint transition-colors hover:bg-accent/10 hover:text-accent"
+                        title="Upload keyframe from disk"
+                      >
+                        <ImagePlus size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onPickKeyframeFromOutputs(idx)}
+                        className="flex flex-1 items-center justify-center text-faint transition-colors hover:bg-accent/10 hover:text-accent"
+                        title="Pick image or video frame from Outputs"
+                      >
+                        <Images size={12} />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => keyframeInputRefs.current[idx]?.click()}
+                      className="flex h-full w-full items-center justify-center text-faint hover:text-accent"
+                    >
+                      <ImagePlus size={16} />
+                    </button>
+                  )}
                   {imgVal && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.preventDefault();
+                        e.stopPropagation();
                         const nextImgs = [...imgs];
                         nextImgs[idx] = "";
                         setImageSlots((prev) => ({ ...prev, images: nextImgs }));
@@ -259,7 +300,7 @@ export default function DirectorStoryboardEditor({
                       <X size={9} />
                     </button>
                   )}
-                </label>
+                </div>
 
                 <TextArea
                   value={text}
