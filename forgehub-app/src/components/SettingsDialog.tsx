@@ -201,11 +201,23 @@ export default function SettingsDialog({
   const [batchConcurrency, setBatchConcurrency] = useState(1);
   const [batchConcurrencyInput, setBatchConcurrencyInput] = useState("1");
   const [remoteEndpointKind, setRemoteEndpointKind] = useState<"serverless" | "pod" | "">("");
-  const [remoteEndpointName, setRemoteEndpointName] = useState("");
+  const [, setRemoteEndpointName] = useState("");
   const [detectedEndpointId, setDetectedEndpointId] = useState("");
   const [remoteWorkersMax, setRemoteWorkersMax] = useState<number | null>(null);
   const [remoteWorkersMin, setRemoteWorkersMin] = useState<number | null>(null);
   const [remoteWorkersInput, setRemoteWorkersInput] = useState("1");
+  const [remoteWorkersMinInput, setRemoteWorkersMinInput] = useState("0");
+  const [idleTimeoutInput, setIdleTimeoutInput] = useState("5");
+  const [execTimeoutSecInput, setExecTimeoutSecInput] = useState("600");
+  const [scalerTypeInput, setScalerTypeInput] = useState<"QUEUE_DELAY" | "REQUEST_COUNT">("QUEUE_DELAY");
+  const [scalerValueInput, setScalerValueInput] = useState("4");
+  const [inQueueCount, setInQueueCount] = useState<number | null>(null);
+  const [purgingQueue, setPurgingQueue] = useState(false);
+  const [podIdState] = useState("");
+  const [podStatusState, setPodStatusState] = useState("");
+  const [podCostPerHr] = useState<number | null>(null);
+  const [podStopAt, setPodStopAt] = useState<string | null>(null);
+  const [actingPod, setActingPod] = useState(false);
   const [syncLocalOnRemoteApply, setSyncLocalOnRemoteApply] = useState(true);
   const [updatingRemoteWorkers, setUpdatingRemoteWorkers] = useState(false);
   const [workersMsg, setWorkersMsg] = useState("");
@@ -609,19 +621,42 @@ export default function SettingsDialog({
   const applyRemoteWorkers = async () => {
     const target = endpointId.trim();
     const n = parseInt(remoteWorkersInput, 10);
-    if (!target || Number.isNaN(n) || n < 1 || n > 50) return;
-    const label = remoteEndpointName || target;
-    if (!window.confirm(format(t.runpodApplyRemoteConfirm, label, n))) return;
+    const nMin = parseInt(remoteWorkersMinInput, 10);
+    const idleSec = parseInt(idleTimeoutInput, 10);
+    const execSec = parseInt(execTimeoutSecInput, 10);
+    const scalerVal = parseInt(scalerValueInput, 10);
+    if (!target || Number.isNaN(n) || n < 0 || n > 50) return;
 
     setUpdatingRemoteWorkers(true);
     setWorkersMsg("");
     setWorkersErr("");
     try {
-      const res = await client.updateRunpodWorkers(n, target, apiKey || undefined);
-      setRemoteWorkersMax(res.workersMax);
-      if (res.workersMin !== undefined) setRemoteWorkersMin(res.workersMin ?? null);
-      setRemoteWorkersInput(String(Math.min(50, res.workersMax)));
-      if (syncLocalOnRemoteApply) {
+      const res = await client.updateServerlessConfig({
+        endpoint_id: target,
+        workers_min: Number.isNaN(nMin) ? undefined : nMin,
+        workers_max: n,
+        idle_timeout: Number.isNaN(idleSec) ? undefined : idleSec,
+        execution_timeout: Number.isNaN(execSec) ? undefined : execSec * 1000,
+        scaler_type: scalerTypeInput,
+        scaler_value: Number.isNaN(scalerVal) ? undefined : scalerVal,
+        api_key: apiKey || undefined,
+      });
+      if (res.workersMax != null) {
+        setRemoteWorkersMax(res.workersMax);
+        setRemoteWorkersInput(String(Math.min(50, res.workersMax)));
+      }
+      if (res.workersMin !== undefined) {
+        setRemoteWorkersMin(res.workersMin ?? null);
+        if (res.workersMin != null) setRemoteWorkersMinInput(String(res.workersMin));
+      }
+      if (res.idleTimeout != null) setIdleTimeoutInput(String(res.idleTimeout));
+      if (res.executionTimeout != null) setExecTimeoutSecInput(String(Math.round(res.executionTimeout / 1000)));
+      if (res.scalerType === "QUEUE_DELAY" || res.scalerType === "REQUEST_COUNT") {
+        setScalerTypeInput(res.scalerType);
+      }
+      if (res.scalerValue != null) setScalerValueInput(String(res.scalerValue));
+
+      if (syncLocalOnRemoteApply && res.workersMax != null && res.workersMax >= 1) {
         const nextConc = clampConcurrency(res.workersMax);
         setBatchConcurrency(nextConc);
         setBatchConcurrencyInput(String(nextConc));
@@ -632,11 +667,64 @@ export default function SettingsDialog({
           /* user can still persist via Save */
         }
       }
-      setWorkersMsg(format(t.runpodApplyRemoteDone, res.workersMax));
+      setWorkersMsg(t.runpodApplyConfigDone);
     } catch (e) {
       setWorkersErr(extractApiError(e));
     } finally {
       setUpdatingRemoteWorkers(false);
+    }
+  };
+
+  const handlePurgeQueue = async () => {
+    const target = endpointId.trim();
+    if (!target || purgingQueue) return;
+    setPurgingQueue(true);
+    setWorkersMsg("");
+    setWorkersErr("");
+    try {
+      const res = await client.purgeServerlessQueue(target, apiKey || undefined);
+      setInQueueCount(0);
+      setWorkersMsg(format(t.runpodPurgeQueueDone, res.removed));
+    } catch (e) {
+      setWorkersErr(extractApiError(e));
+    } finally {
+      setPurgingQueue(false);
+    }
+  };
+
+  const handlePodActionInSettings = async (action: "start" | "stop" | "restart") => {
+    const target = podIdState || endpointId.trim();
+    if (!target || actingPod) return;
+    setActingPod(true);
+    setWorkersMsg("");
+    setWorkersErr("");
+    try {
+      const res = await client.podAction(target, action, apiKey || undefined);
+      if (res.status) setPodStatusState(res.status);
+      setWorkersMsg(`${action}: ${res.status || "ok"}`);
+    } catch (e) {
+      setWorkersErr(extractApiError(e));
+    } finally {
+      setActingPod(false);
+    }
+  };
+
+  const handlePodAutoStopInSettings = async (hoursFromNow: number | null) => {
+    const target = podIdState || endpointId.trim();
+    if (!target || actingPod) return;
+    setActingPod(true);
+    setWorkersMsg("");
+    setWorkersErr("");
+    try {
+      const stopAt =
+        hoursFromNow === null ? null : new Date(Date.now() + hoursFromNow * 3600 * 1000).toISOString();
+      const res = await client.updatePod(target, { stop_at: stopAt, api_key: apiKey || undefined });
+      setPodStopAt(res.stopAt ?? null);
+      setWorkersMsg(res.stopAt ? `Auto-stop: ${res.stopAt}` : t.runpodPodClearAutoStop);
+    } catch (e) {
+      setWorkersErr(extractApiError(e));
+    } finally {
+      setActingPod(false);
     }
   };
 
@@ -1619,6 +1707,25 @@ export default function SettingsDialog({
                   remoteWorkersInput={remoteWorkersInput}
                   onRemoteWorkersInputChange={setRemoteWorkersInput}
                   onRemoteWorkersBlur={handleRemoteWorkersBlur}
+                  remoteWorkersMinInput={remoteWorkersMinInput}
+                  onRemoteWorkersMinInputChange={setRemoteWorkersMinInput}
+                  idleTimeoutInput={idleTimeoutInput}
+                  onIdleTimeoutInputChange={setIdleTimeoutInput}
+                  execTimeoutSecInput={execTimeoutSecInput}
+                  onExecTimeoutSecInputChange={setExecTimeoutSecInput}
+                  scalerTypeInput={scalerTypeInput}
+                  onScalerTypeInputChange={setScalerTypeInput}
+                  scalerValueInput={scalerValueInput}
+                  onScalerValueInputChange={setScalerValueInput}
+                  inQueueCount={inQueueCount}
+                  purgingQueue={purgingQueue}
+                  onPurgeQueue={() => void handlePurgeQueue()}
+                  podStatus={podStatusState}
+                  podCostPerHr={podCostPerHr}
+                  podStopAt={podStopAt}
+                  actingPod={actingPod}
+                  onPodAction={(action) => void handlePodActionInSettings(action)}
+                  onPodAutoStop={(hours) => void handlePodAutoStopInSettings(hours)}
                   syncLocalOnRemoteApply={syncLocalOnRemoteApply}
                   onSyncLocalOnRemoteApplyChange={setSyncLocalOnRemoteApply}
                   updatingRemoteWorkers={updatingRemoteWorkers}

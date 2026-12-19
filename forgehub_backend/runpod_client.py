@@ -1,6 +1,7 @@
 """Async client for the RunPod serverless HTTP API (/run + /status)."""
 
 import asyncio
+import datetime as dt
 import json
 import re
 import urllib.parse
@@ -12,6 +13,9 @@ from forgehub_backend.config import SETTINGS, is_direct_url, runpod_base_url_for
 
 
 TERMINAL_STATES = {"COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"}
+_UNSET = object()
+_VALID_SCALER_TYPES = {"QUEUE_DELAY", "REQUEST_COUNT"}
+_VALID_POD_ACTIONS = {"start", "stop", "restart"}
 
 
 def _pod_has_port_8000(pod: dict[str, Any]) -> bool:
@@ -105,6 +109,10 @@ async def _fetch_network_volumes(session: aiohttp.ClientSession) -> dict[str, di
             "id": vol_id,
             "name": str(vol.get("name") or "").strip(),
             "datacenter": dc,
+            "dataCenterId": str(vol.get("dataCenterId") or vol.get("dataCenter") or "").strip(),
+            "size": vol.get("size"),
+            "storageTier": vol.get("storageTier"),
+            "createdAt": vol.get("createdAt"),
         }
     return volumes
 
@@ -127,12 +135,23 @@ async def _fetch_serverless(session: aiohttp.ClientSession) -> list[dict[str, An
             if isinstance(dc_ids, list) and dc_ids and isinstance(dc_ids[0], str)
             else ""
         )
+        workers_obj = ep.get("workers") if isinstance(ep.get("workers"), dict) else {}
+        scaling_obj = ep.get("scaling") if isinstance(ep.get("scaling"), dict) else {}
+        idle_timeout = workers_obj.get("idleTimeout") if "idleTimeout" in workers_obj else ep.get("idleTimeout")
+        exec_timeout = ep.get("timeout") if ep.get("timeout") is not None else ep.get("executionTimeout")
+        scaler_type = scaling_obj.get("type") if "type" in scaling_obj else ep.get("scalerType")
+        scaler_value = scaling_obj.get("value") if "value" in scaling_obj else ep.get("scalerValue")
         endpoints.append({
             "id": ep.get("id", ""),
             "name": ep.get("name", ""),
             "gpus": ",".join(ep.get("gpu", {}).get("pools") or []),
-            "workers": (ep.get("workers") or {}).get("max"),
-            "workersMin": (ep.get("workers") or {}).get("min"),
+            "workers": workers_obj.get("max"),
+            "workersMin": workers_obj.get("min"),
+            "idleTimeout": idle_timeout,
+            "executionTimeout": exec_timeout,
+            "scalerType": scaler_type,
+            "scalerValue": scaler_value,
+            "flashboot": ep.get("flashboot"),
             "createdAt": ep.get("createdAt", ""),
             "kind": "serverless",
             "networkVolumeId": _extract_network_volume_id(ep),
@@ -141,7 +160,7 @@ async def _fetch_serverless(session: aiohttp.ClientSession) -> list[dict[str, An
     return endpoints
 
 
-async def _fetch_pods(session: aiohttp.ClientSession) -> list[dict[str, Any]]:
+async def _fetch_pods(session: aiohttp.ClientSession, include_stopped: bool = False) -> list[dict[str, Any]]:
     async with session.get("https://api.runpod.io/v2/pods") as pods_resp:
         body = await pods_resp.text()
         if not pods_resp.ok:
@@ -163,14 +182,21 @@ async def _fetch_pods(session: aiohttp.ClientSession) -> list[dict[str, Any]]:
             continue
         status = pod.get("status") or pod.get("desiredStatus")
         has_port_8000 = _pod_has_port_8000(pod)
-        if status != "RUNNING" and not (status is None and has_port_8000):
+        if not include_stopped and status != "RUNNING" and not (status is None and has_port_8000):
             continue
         gpu_info = pod.get("gpu") if isinstance(pod.get("gpu"), dict) else {}
+        gpu_count = pod.get("gpuCount") or gpu_info.get("count") or 1
         pods.append({
             "id": f"https://{pod_id}-8000.proxy.runpod.net",
+            "podId": str(pod_id),
             "name": pod.get("name") or pod_id,
             "gpus": _pod_gpu_label(pod),
-            "workers": pod.get("gpuCount") or gpu_info.get("count") or 1,
+            "workers": gpu_count,
+            "gpuCount": gpu_count,
+            "costPerHr": pod.get("costPerHr"),
+            "stopAt": pod.get("stopAt"),
+            "lastStartedAt": pod.get("lastStartedAt") or pod.get("startedAt"),
+            "uptimeSeconds": pod.get("uptimeSeconds"),
             "createdAt": pod.get("createdAt") or pod.get("startedAt") or pod.get("lastStartedAt") or "",
             "kind": "pod",
             "status": status or "RUNNING",
@@ -183,8 +209,10 @@ async def _fetch_pods(session: aiohttp.ClientSession) -> list[dict[str, Any]]:
 
 async def list_endpoints_with_warnings(
     api_key: str | None = None,
+    *,
+    include_stopped: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """List serverless endpoints and running Pods independently, returning (endpoints, warnings)."""
+    """List serverless endpoints and Pods independently, returning (endpoints, warnings)."""
     key = api_key or SETTINGS.runpod_api_key
     if not key:
         raise RuntimeError("RunPod API key not set")
@@ -192,9 +220,10 @@ async def list_endpoints_with_warnings(
         timeout=aiohttp.ClientTimeout(total=20),
         headers={"Authorization": f"Bearer {key}"},
     ) as session:
+        pod_coro = _fetch_pods(session, include_stopped=True) if include_stopped else _fetch_pods(session)
         sv_res, pod_res, vol_res = await asyncio.gather(
             _fetch_serverless(session),
-            _fetch_pods(session),
+            pod_coro,
             _fetch_network_volumes(session),
             return_exceptions=True,
         )
@@ -275,24 +304,128 @@ async def detect_endpoint_storage(
         "datacenter": matched.get("datacenter", ""),
         "workers": matched.get("workers"),
         "workersMin": matched.get("workersMin"),
+        "idleTimeout": matched.get("idleTimeout"),
+        "executionTimeout": matched.get("executionTimeout"),
+        "scalerType": matched.get("scalerType"),
+        "scalerValue": matched.get("scalerValue"),
+        "flashboot": matched.get("flashboot"),
+        "podId": matched.get("podId"),
+        "status": matched.get("status"),
+        "costPerHr": matched.get("costPerHr"),
+        "stopAt": matched.get("stopAt"),
         "warnings": warnings,
     }
 
 
-async def update_serverless_workers(
+async def get_serverless_platform_health(
     endpoint_id: str,
-    workers_max: int,
     api_key: str | None = None,
 ) -> dict[str, Any]:
-    """Update workers.max on a RunPod Serverless endpoint via REST API v2."""
+    """Query free RunPod platform health (GET /v2/{id}/health) without waking cold workers."""
+    target = (endpoint_id or "").strip().rstrip("/")
+    if not target:
+        raise ValueError("Endpoint ID not set")
+    if is_direct_url(target):
+        raise ValueError("Platform health is only supported for RunPod Serverless endpoints, not Pod URLs.")
+
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=10),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.get(f"https://api.runpod.ai/v2/{target}/health") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"RunPod platform health HTTP {resp.status}: {body[:240]}")
+            data = json.loads(body) if body else {}
+
+    workers_raw = data.get("workers") if isinstance(data.get("workers"), dict) else {}
+    jobs_raw = data.get("jobs") if isinstance(data.get("jobs"), dict) else {}
+    return {
+        "kind": "serverless",
+        "endpointId": target,
+        "reachable": True,
+        "workers": {
+            "idle": int(workers_raw.get("idle") or 0),
+            "initializing": int(workers_raw.get("initializing") or 0),
+            "ready": int(workers_raw.get("ready") or 0),
+            "running": int(workers_raw.get("running") or 0),
+            "throttled": int(workers_raw.get("throttled") or 0),
+        },
+        "jobs": {
+            "inQueue": int(jobs_raw.get("inQueue") or 0),
+            "inProgress": int(jobs_raw.get("inProgress") or 0),
+            "completed": int(jobs_raw.get("completed") or 0),
+            "failed": int(jobs_raw.get("failed") or 0),
+            "retried": int(jobs_raw.get("retried") or 0),
+        },
+    }
+
+
+async def update_serverless_config(
+    endpoint_id: str,
+    *,
+    workers_min: int | None = None,
+    workers_max: int | None = None,
+    idle_timeout: int | None = None,
+    execution_timeout: int | None = None,
+    scaler_type: str | None = None,
+    scaler_value: int | None = None,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Update scaling/timeout config on a RunPod Serverless endpoint via REST API v2."""
     target = (endpoint_id or "").strip().rstrip("/")
     if not target:
         raise ValueError("Endpoint ID not set")
     if is_direct_url(target):
         raise ValueError("Remote worker scaling is only supported for RunPod Serverless endpoints, not Pod URLs.")
-    workers_int = int(workers_max)
-    if workers_int < 1 or workers_int > 50:
-        raise ValueError("workers_max must be between 1 and 50")
+
+    workers_patch: dict[str, Any] = {}
+    scaling_patch: dict[str, Any] = {}
+    payload: dict[str, Any] = {}
+
+    if workers_min is not None:
+        wmin = int(workers_min)
+        if wmin < 0 or wmin > 50:
+            raise ValueError("workers_min must be between 0 and 50")
+        workers_patch["min"] = wmin
+    if workers_max is not None:
+        wmax = int(workers_max)
+        if wmax < 0 or wmax > 50:
+            raise ValueError("workers_max must be between 0 and 50")
+        workers_patch["max"] = wmax
+    if workers_min is not None and workers_max is not None and int(workers_min) > int(workers_max):
+        raise ValueError("workers_min cannot be greater than workers_max")
+    if idle_timeout is not None:
+        it_val = int(idle_timeout)
+        if it_val < 1 or it_val > 3600:
+            raise ValueError("idle_timeout must be between 1 and 3600 seconds")
+        workers_patch["idleTimeout"] = it_val
+    if execution_timeout is not None:
+        et_val = int(execution_timeout)
+        if et_val < 10000 or et_val > 86400000:
+            raise ValueError("execution_timeout must be between 10000 and 86400000 ms")
+        payload["timeout"] = et_val
+    if scaler_type is not None:
+        st_val = str(scaler_type).strip().upper()
+        if st_val not in _VALID_SCALER_TYPES:
+            raise ValueError("scaler_type must be QUEUE_DELAY or REQUEST_COUNT")
+        scaling_patch["type"] = st_val
+    if scaler_value is not None:
+        sv_val = int(scaler_value)
+        if sv_val < 1:
+            raise ValueError("scaler_value must be >= 1")
+        scaling_patch["value"] = sv_val
+
+    if workers_patch:
+        payload["workers"] = workers_patch
+    if scaling_patch:
+        payload["scaling"] = scaling_patch
+    if not payload:
+        raise ValueError("At least one configuration field must be provided")
 
     key = (api_key or SETTINGS.runpod_api_key or "").strip()
     if not key:
@@ -307,11 +440,11 @@ async def update_serverless_workers(
     ) as session:
         async with session.patch(
             f"https://api.runpod.io/v2/serverless/{target}",
-            json={"workers": {"max": workers_int}},
+            json=payload,
         ) as resp:
             body = await resp.text()
             if not resp.ok:
-                raise RuntimeError(f"RunPod workers update HTTP {resp.status}: {body[:240]}")
+                raise RuntimeError(f"RunPod serverless config update HTTP {resp.status}: {body[:240]}")
 
     parsed: dict[str, Any] = {}
     if body:
@@ -322,21 +455,361 @@ async def update_serverless_workers(
         except json.JSONDecodeError:
             parsed = {}
 
-    workers_obj = parsed.get("workers") if isinstance(parsed.get("workers"), dict) else {}
-    actual_max = workers_obj.get("max") or parsed.get("workersMax") or workers_int
-    actual_min = workers_obj.get("min") if "min" in workers_obj else parsed.get("workersMin")
+    w_res = parsed.get("workers") if isinstance(parsed.get("workers"), dict) else {}
+    s_res = parsed.get("scaling") if isinstance(parsed.get("scaling"), dict) else {}
+    actual_max = w_res.get("max") if "max" in w_res else parsed.get("workersMax", workers_max)
+    actual_min = w_res.get("min") if "min" in w_res else parsed.get("workersMin", workers_min)
+    actual_idle = w_res.get("idleTimeout") if "idleTimeout" in w_res else parsed.get("idleTimeout", idle_timeout)
+    actual_exec = parsed.get("timeout") if parsed.get("timeout") is not None else parsed.get("executionTimeout", execution_timeout)
+    actual_st = s_res.get("type") if "type" in s_res else parsed.get("scalerType", scaler_type)
+    actual_sv = s_res.get("value") if "value" in s_res else parsed.get("scalerValue", scaler_value)
+
     return {
         "endpointId": target,
-        "workersMax": int(actual_max),
-        "workersMin": actual_min,
+        "workersMax": int(actual_max) if actual_max is not None else None,
+        "workersMin": int(actual_min) if actual_min is not None else None,
+        "idleTimeout": int(actual_idle) if actual_idle is not None else None,
+        "executionTimeout": int(actual_exec) if actual_exec is not None else None,
+        "scalerType": actual_st,
+        "scalerValue": int(actual_sv) if actual_sv is not None else None,
     }
 
 
-async def list_endpoints(api_key: str | None = None) -> list[dict[str, Any]]:
-    """List the account's serverless endpoints and running Pods. Lets the UI
+async def update_serverless_workers(
+    endpoint_id: str,
+    workers_max: int,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Update workers.max on a RunPod Serverless endpoint via REST API v2."""
+    workers_int = int(workers_max)
+    if workers_int < 1 or workers_int > 50:
+        raise ValueError("workers_max must be between 1 and 50")
+    res = await update_serverless_config(endpoint_id, workers_max=workers_int, api_key=api_key)
+    return {
+        "endpointId": res["endpointId"],
+        "workersMax": int(res["workersMax"]),
+        "workersMin": res["workersMin"],
+    }
+
+
+async def purge_serverless_queue(
+    endpoint_id: str,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Purge all queued jobs on a RunPod Serverless endpoint."""
+    target = (endpoint_id or "").strip().rstrip("/")
+    if not target:
+        raise ValueError("Endpoint ID not set")
+    if is_direct_url(target):
+        raise ValueError("Queue purge is only supported for RunPod Serverless endpoints, not Pod URLs.")
+
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=15),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.post(f"https://api.runpod.ai/v2/{target}/purge-queue") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"RunPod purge-queue HTTP {resp.status}: {body[:240]}")
+            data = json.loads(body) if body else {}
+
+    return {
+        "endpointId": target,
+        "removed": int(data.get("removed") or 0) if isinstance(data, dict) else 0,
+        "status": str(data.get("status") or "completed") if isinstance(data, dict) else "completed",
+    }
+
+
+def _resolve_pod_id(pod_id_or_url: str) -> str:
+    raw = (pod_id_or_url or "").strip().rstrip("/")
+    if not raw:
+        raise ValueError("Pod ID not set")
+    extracted = _extract_pod_id(raw)
+    if extracted:
+        return extracted
+    if is_direct_url(raw):
+        raise ValueError("Could not extract Pod ID from URL")
+    return raw
+
+
+async def pod_lifecycle_action(
+    pod_id_or_url: str,
+    action: str,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Execute a lifecycle action (start, stop, restart) on a RunPod Pod."""
+    act = (action or "").strip().lower()
+    if act not in _VALID_POD_ACTIONS:
+        raise ValueError("action must be one of: start, stop, restart")
+    pod_id = _resolve_pod_id(pod_id_or_url)
+
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        },
+    ) as session:
+        async with session.post(
+            f"https://api.runpod.io/v2/pods/{pod_id}/action",
+            json={"action": act},
+        ) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"RunPod pod {act} HTTP {resp.status}: {body[:240]}")
+            data = json.loads(body) if body else {}
+
+    return {
+        "podId": pod_id,
+        "action": act,
+        "status": data.get("status") or data.get("desiredStatus") or "",
+    }
+
+
+async def update_pod_config(
+    pod_id_or_url: str,
+    *,
+    name: str | None = None,
+    stop_at: Any = _UNSET,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Update mutable Pod configuration (name, stopAt) via REST API v2."""
+    pod_id = _resolve_pod_id(pod_id_or_url)
+    payload: dict[str, Any] = {}
+    if name is not None:
+        trimmed = name.strip()
+        if not trimmed:
+            raise ValueError("name cannot be empty")
+        payload["name"] = trimmed
+    if stop_at is not _UNSET:
+        if stop_at is None or stop_at == "":
+            payload["stopAt"] = None
+        else:
+            raw_dt = str(stop_at).strip()
+            try:
+                dt.datetime.fromisoformat(raw_dt.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("stop_at must be a valid RFC 3339 timestamp") from exc
+            payload["stopAt"] = raw_dt
+    if not payload:
+        raise ValueError("At least one Pod field (name or stop_at) must be provided")
+
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        },
+    ) as session:
+        async with session.patch(
+            f"https://api.runpod.io/v2/pods/{pod_id}",
+            json=payload,
+        ) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"RunPod pod update HTTP {resp.status}: {body[:240]}")
+            data = json.loads(body) if body else {}
+
+    return {
+        "podId": pod_id,
+        "name": data.get("name") if isinstance(data, dict) else name,
+        "stopAt": data.get("stopAt") if isinstance(data, dict) and "stopAt" in data else payload.get("stopAt"),
+    }
+
+
+async def list_endpoints(
+    api_key: str | None = None,
+    *,
+    include_stopped: bool = False,
+) -> list[dict[str, Any]]:
+    """List the account's serverless endpoints and Pods. Lets the UI
     fill in endpoint ids or Pod URLs instead of asking the user to copy them."""
-    endpoints, _ = await list_endpoints_with_warnings(api_key)
+    endpoints, _ = await list_endpoints_with_warnings(api_key, include_stopped=include_stopped)
     return endpoints
+
+
+async def free_pod_vram(
+    endpoint_id: str,
+    *,
+    unload_models: bool = True,
+    free_memory: bool = True,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Send POST /free to a Pod worker to release VRAM."""
+    target = (endpoint_id or "").strip().rstrip("/")
+    if not target or not is_direct_url(target):
+        raise ValueError("free_pod_vram is only supported for Pod URLs.")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), headers=headers) as session:
+        async with session.post(
+            f"{target}/free",
+            json={"unload_models": unload_models, "free_memory": free_memory},
+        ) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Pod /free HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"freed": True}
+
+
+async def get_pod_logs(
+    endpoint_id: str,
+    *,
+    tail: int = 200,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Fetch sanitized log tail and prep status from a Pod worker."""
+    target = (endpoint_id or "").strip().rstrip("/")
+    if not target or not is_direct_url(target):
+        raise ValueError("get_pod_logs is only supported for Pod URLs.")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), headers=headers) as session:
+        async with session.get(f"{target}/logs?tail={int(tail)}") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Pod /logs HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"lines": []}
+
+
+async def trigger_pod_model_update(
+    endpoint_id: str,
+    options: dict[str, Any],
+    *,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Trigger update-models.sh on a writable Pod worker."""
+    target = (endpoint_id or "").strip().rstrip("/")
+    if not target or not is_direct_url(target):
+        raise ValueError("trigger_pod_model_update is only supported for Pod URLs.")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20), headers=headers) as session:
+        async with session.post(f"{target}/maintenance/update-models", json=options) as resp:
+            body = await resp.text()
+            if resp.status == 409:
+                raise ValueError(body[:240] or "Volume is read-only")
+            if not resp.ok:
+                raise RuntimeError(f"Pod maintenance HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"started": True}
+
+
+async def get_pod_maintenance_status(
+    endpoint_id: str,
+    *,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    target = (endpoint_id or "").strip().rstrip("/")
+    if not target or not is_direct_url(target):
+        raise ValueError("get_pod_maintenance_status is only supported for Pod URLs.")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10), headers=headers) as session:
+        async with session.get(f"{target}/maintenance/status") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Pod maintenance status HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {}
+
+
+async def list_network_volumes(api_key: str | None = None) -> list[dict[str, Any]]:
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        vols = await _fetch_network_volumes(session)
+        return list(vols.values())
+
+
+async def create_network_volume(
+    name: str,
+    size_gb: int,
+    datacenter_id: str,
+    storage_tier: str = "STANDARD",
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    payload = {
+        "name": name.strip(),
+        "size": int(size_gb),
+        "dataCenterId": datacenter_id.strip(),
+        "storageTier": storage_tier,
+    }
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    ) as session:
+        async with session.post("https://api.runpod.io/v2/network-volumes", json=payload) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Create volume HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else payload
+
+
+async def create_pod(spec: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=25),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    ) as session:
+        async with session.post("https://api.runpod.io/v2/pods", json=spec) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Create pod HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {}
+
+
+async def terminate_pod(pod_id_or_url: str, api_key: str | None = None) -> dict[str, Any]:
+    pod_id = _resolve_pod_id(pod_id_or_url)
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    ) as session:
+        async with session.post(
+            f"https://api.runpod.io/v2/pods/{pod_id}/action",
+            json={"action": "terminate"},
+        ) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Terminate pod HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"podId": pod_id, "action": "terminate"}
+
+
+async def create_serverless_endpoint(spec: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=25),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    ) as session:
+        async with session.post("https://api.runpod.io/v2/serverless", json=spec) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Create serverless HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {}
 
 
 class RunPodClient:

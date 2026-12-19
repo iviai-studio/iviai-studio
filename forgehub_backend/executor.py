@@ -29,16 +29,27 @@ from forgehub_backend.comfy_cloud_client import COMFY_CLOUD_DEFAULT_URL, ComfyCl
 from forgehub_backend.config import SETTINGS, is_direct_url, runpod_base_url_for
 from forgehub_backend.files import (
     DownloadCancelledError,
+    cleanup_job_preview,
     cleanup_stale_temps,
     read_output_meta,
     read_uploaded_b64,
     read_uploaded_bytes,
+    save_preview_bytes,
     save_output_b64,
     save_output_url,
     thumb_url,
 )
 from forgehub_backend.job_store import TERMINAL_STATUSES, JobStore, media_type_for
-from forgehub_backend.models import BatchRecord, ExecutionStatus, JobOutput, JobRecord, OutputFile, PromptTranslation
+from forgehub_backend.models import (
+    BatchRecord,
+    ExecutionStatus,
+    JobLivePreview,
+    JobOutput,
+    JobProgress,
+    JobRecord,
+    OutputFile,
+    PromptTranslation,
+)
 from forgehub_backend.runpod_client import RunPodClient
 
 
@@ -563,6 +574,9 @@ class RunPodServerlessBackend:
         self._job_endpoints: dict[str, str] = {}
         self._job_providers: dict[str, str] = {}
         self._job_gpu_rate: dict[str, float] = {}
+        self._job_progress: dict[str, JobProgress] = {}
+        self._job_preview_seq: dict[str, int] = {}
+        self._sse_tasks: dict[str, asyncio.Task] = {}
         self._endpoint_rates: dict[str, float] = {}
         self._job_meta: dict[str, dict[str, Any]] = {}
         self._job_exec_started_at: dict[str, float] = {}
@@ -645,6 +659,11 @@ class RunPodServerlessBackend:
         self._job_endpoints.clear()
         self._job_providers.clear()
         self._job_gpu_rate.clear()
+        self._job_progress.clear()
+        self._job_preview_seq.clear()
+        for t in self._sse_tasks.values():
+            t.cancel()
+        self._sse_tasks.clear()
         self._job_meta.clear()
         self._job_exec_started_at.clear()
         self._cancel_events.clear()
@@ -706,6 +725,12 @@ class RunPodServerlessBackend:
         self._job_endpoints.pop(job_id, None)
         self._job_providers.pop(job_id, None)
         self._job_gpu_rate.pop(job_id, None)
+        self._job_progress.pop(job_id, None)
+        self._job_preview_seq.pop(job_id, None)
+        sse_task = self._sse_tasks.pop(job_id, None)
+        if sse_task and not sse_task.done():
+            sse_task.cancel()
+        cleanup_job_preview(job_id)
         self._job_meta.pop(job_id, None)
         self._job_exec_started_at.pop(job_id, None)
         self._cancel_events.pop(job_id, None)
@@ -713,6 +738,88 @@ class RunPodServerlessBackend:
         batch_id = self._job_batches.pop(job_id, None)
         if batch_id:
             self._notify_batch(batch_id)
+
+    def get_progress(self, job_id: str) -> JobProgress | None:
+        return self._job_progress.get(job_id)
+
+    @staticmethod
+    def _extract_progress(result: dict[str, Any]) -> dict[str, Any] | None:
+        prog = result.get("progress")
+        if isinstance(prog, dict):
+            return prog
+        if result.get("status") == "IN_PROGRESS":
+            out = result.get("output")
+            if isinstance(out, dict) and any(
+                k in out for k in ("stage", "step", "progress_pct", "node_id", "message", "preview")
+            ):
+                return out
+            if isinstance(out, str) and out.strip():
+                try:
+                    parsed = json.loads(out)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except Exception:
+                    return {"stage": "executing", "message": out.strip()[:200]}
+        return None
+
+    async def _ingest_progress(self, job_id: str, raw: dict[str, Any] | None) -> None:
+        if not isinstance(raw, dict):
+            return
+        prev_existing = self._job_progress.get(job_id)
+        preview_model: JobLivePreview | None = prev_existing.preview if prev_existing else None
+
+        raw_prev = raw.get("preview")
+        if isinstance(raw_prev, dict):
+            seq = int(raw_prev.get("seq") or 0)
+            last_seq = self._job_preview_seq.get(job_id, 0)
+            if seq > last_seq:
+                mime_type = str(raw_prev.get("mime_type") or "image/jpeg")
+                media_type = "video" if str(raw_prev.get("media_type") or "").lower() == "video" or "mp4" in mime_type else "image"
+                data_bytes: bytes | None = None
+                b64_val = raw_prev.get("b64")
+                url_val = raw_prev.get("url")
+                if isinstance(b64_val, str) and b64_val:
+                    try:
+                        data_bytes = base64.b64decode(b64_val)
+                    except Exception:
+                        data_bytes = None
+                elif isinstance(url_val, str) and url_val:
+                    try:
+                        import aiohttp
+                        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as sess:
+                            async with sess.get(url_val) as resp:
+                                if resp.ok:
+                                    data_bytes = await resp.read()
+                    except Exception:
+                        data_bytes = None
+
+                if data_bytes:
+                    await asyncio.to_thread(save_preview_bytes, job_id, data_bytes, mime_type)
+                    self._job_preview_seq[job_id] = seq
+                    preview_model = JobLivePreview(
+                        seq=seq,
+                        media_type=media_type,
+                        mime_type=mime_type,
+                        url=f"/jobs/{job_id}/preview?seq={seq}",
+                        step=raw.get("step"),
+                        total_steps=raw.get("total_steps"),
+                        node_type=raw.get("node_type"),
+                        updated_at=raw_prev.get("updated_at") or raw.get("updated_at"),
+                    )
+
+        self._job_progress[job_id] = JobProgress(
+            stage=raw.get("stage"),
+            node_id=raw.get("node_id"),
+            node_type=raw.get("node_type"),
+            step=raw.get("step"),
+            total_steps=raw.get("total_steps"),
+            progress_pct=raw.get("progress_pct"),
+            nodes_done=raw.get("nodes_done"),
+            nodes_total=raw.get("nodes_total"),
+            message=raw.get("message"),
+            updated_at=raw.get("updated_at"),
+            preview=preview_model,
+        )
 
     def _start_monitor(self, job_id: str, initial_delay: float | None = None) -> None:
         if not self._auto_monitor:
@@ -991,6 +1098,9 @@ class RunPodServerlessBackend:
         if state in ("IN_QUEUE", "IN_PROGRESS"):
             phase = "in_progress" if state == "IN_PROGRESS" else "queued"
             cost = self._cost(job_id, elapsed_ms)
+            raw_prog = self._extract_progress(result)
+            if raw_prog is not None:
+                await self._ingest_progress(job_id, raw_prog)
             self.store.update_job(
                 job_id,
                 status=phase,
@@ -1006,6 +1116,7 @@ class RunPodServerlessBackend:
                 remote_status=state,
                 elapsed_ms=elapsed_ms,
                 cost_usd=cost,
+                progress=self.get_progress(job_id),
             )
 
         if state == "CANCELLED":

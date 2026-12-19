@@ -31,6 +31,41 @@ class WorkflowParameter(BaseModel):
     option_patches: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
+class WorkflowLivePreviewConfig(BaseModel):
+    enabled: bool = False
+    mode: Literal["auto", "ws_binary", "video_kj", "intermediate"] = "auto"
+    target_node_id: str | None = None
+    model_input: str = "model"
+    taehv_model: str | None = None
+    intermediate_nodes: list[str] = Field(default_factory=list)
+    default_on: bool = True
+
+
+class JobLivePreview(BaseModel):
+    seq: int = 0
+    media_type: Literal["image", "video"] = "image"
+    mime_type: str = "image/jpeg"
+    url: str | None = None
+    step: int | None = None
+    total_steps: int | None = None
+    node_type: str | None = None
+    updated_at: float | None = None
+
+
+class JobProgress(BaseModel):
+    stage: str | None = None
+    node_id: str | None = None
+    node_type: str | None = None
+    step: int | None = None
+    total_steps: int | None = None
+    progress_pct: int | None = None
+    nodes_done: int | None = None
+    nodes_total: int | None = None
+    message: str | None = None
+    updated_at: float | None = None
+    preview: JobLivePreview | None = None
+
+
 class WorkflowMeta(BaseModel):
     id: str
     name: str
@@ -59,6 +94,7 @@ class WorkflowMeta(BaseModel):
     schema_version: int = 1  # 2 = parameters carry explicit `role`; custom (Studio) workflows are always 2
     send_comfy_org_key: bool | None = None  # None = inherit Settings.comfy_cloud_send_partner_key
     remote_media_cleanup: Literal["off", "outputs", "all"] | None = None  # None = inherit Settings.comfy_cloud_remote_cleanup
+    live_preview: WorkflowLivePreviewConfig | None = None
 
 
 class WorkflowListResponse(BaseModel):
@@ -165,6 +201,7 @@ class ExecuteRequest(BaseModel):
     repeat_count: int = Field(default=1, ge=1, le=500)
     max_in_flight: int | None = Field(default=None, ge=1, le=50)
     ephemeral_v2: bool | None = None
+    live_preview: bool | None = None
     prompt_translation: PromptTranslation | None = None
 
 
@@ -378,6 +415,7 @@ class ExecutionStatus(BaseModel):
     bytes_total: int | None = None
     files_done: int | None = None
     files_total: int | None = None
+    progress: JobProgress | None = None
 
 
 class JobOutput(BaseModel):
@@ -426,6 +464,7 @@ class JobRecord(BaseModel):
     batch_index: int | None = None
     batch_total: int | None = None
     prompt_translation: PromptTranslation | None = None
+    progress: JobProgress | None = None
 
 
 class JobListResponse(BaseModel):
@@ -471,6 +510,73 @@ class OutputJobResponse(BaseModel):
 class UpdateEndpointWorkersRequest(BaseModel):
     endpoint_id: str = ""
     workers_max: int = Field(..., ge=1, le=50)
+    api_key: str | None = None
+
+
+class UpdateServerlessConfigRequest(BaseModel):
+    endpoint_id: str = ""
+    workers_min: int | None = Field(default=None, ge=0, le=50)
+    workers_max: int | None = Field(default=None, ge=0, le=50)
+    idle_timeout: int | None = Field(default=None, ge=1, le=3600)
+    execution_timeout: int | None = Field(default=None, ge=10000, le=86400000)
+    scaler_type: Literal["QUEUE_DELAY", "REQUEST_COUNT"] | None = None
+    scaler_value: int | None = Field(default=None, ge=1)
+    api_key: str | None = None
+
+
+class ServerlessPurgeQueueRequest(BaseModel):
+    endpoint_id: str = ""
+    api_key: str | None = None
+
+
+class PodActionRequest(BaseModel):
+    action: Literal["start", "stop", "restart"]
+    api_key: str | None = None
+
+
+class UpdatePodRequest(BaseModel):
+    name: str | None = None
+    stop_at: str | None = None
+    api_key: str | None = None
+
+
+class PodFreeVramRequest(BaseModel):
+    endpoint_id: str = ""
+    unload_models: bool = True
+    free_memory: bool = True
+    api_key: str | None = None
+
+
+class PodUpdateModelsRequest(BaseModel):
+    endpoint_id: str = ""
+    profiles: str = ""
+    missing_only: bool = True
+    dry_run: bool = False
+    prune_models: bool = False
+    clean_cache: bool = False
+    api_key: str | None = None
+
+
+class CreateVolumeRequest(BaseModel):
+    name: str
+    size_gb: int = Field(..., ge=10, le=4096)
+    datacenter_id: str
+    storage_tier: str = "STANDARD"
+    api_key: str | None = None
+
+
+class CreatePodRequest(BaseModel):
+    spec: dict[str, Any]
+    api_key: str | None = None
+
+
+class TerminatePodRequest(BaseModel):
+    confirm_name: str
+    api_key: str | None = None
+
+
+class CreateServerlessRequest(BaseModel):
+    spec: dict[str, Any]
     api_key: str | None = None
 
 

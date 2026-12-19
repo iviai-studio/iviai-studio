@@ -103,7 +103,17 @@ from forgehub_backend.models import (
     RenameOutputRequest,
     RevealOutputRequest,
     RevealOutputResponse,
+    CreatePodRequest,
+    CreateServerlessRequest,
+    CreateVolumeRequest,
+    PodActionRequest,
+    PodFreeVramRequest,
+    PodUpdateModelsRequest,
+    ServerlessPurgeQueueRequest,
+    TerminatePodRequest,
     UpdateEndpointWorkersRequest,
+    UpdatePodRequest,
+    UpdateServerlessConfigRequest,
     VideoExtractFrameRequest,
     VideoExtractFrameResponse,
     VideoProbeItem,
@@ -804,16 +814,74 @@ async def _resolve_endpoint_id(meta) -> str:
 
 
 @app.get("/runpod/endpoints")
-async def runpod_endpoints(api_key: str = ""):
+async def runpod_endpoints(api_key: str = "", include_stopped: bool = False):
     from forgehub_backend.runpod_client import list_endpoints_with_warnings
     try:
-        endpoints, warnings = await list_endpoints_with_warnings(api_key or None)
+        endpoints, warnings = await list_endpoints_with_warnings(
+            api_key or None,
+            include_stopped=include_stopped,
+        )
         payload: dict[str, Any] = {"endpoints": endpoints}
         if warnings:
             payload["warnings"] = warnings
         return payload
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+_endpoint_health_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+@app.get("/runpod/endpoint-health")
+async def runpod_endpoint_health(endpoint_id: str = "", force: bool = False):
+    import time
+    from forgehub_backend.runpod_client import RunPodClient, get_serverless_platform_health
+
+    target = (endpoint_id or SETTINGS.runpod_endpoint_id or "").strip().rstrip("/")
+    if not target:
+        raise HTTPException(status_code=400, detail="Endpoint ID or Pod URL not set")
+
+    now = time.monotonic()
+    if not force:
+        cached = _endpoint_health_cache.get(target)
+        if cached and cached[0] > now:
+            return cached[1]
+
+    is_pod = is_direct_url(target)
+    if not is_pod:
+        try:
+            payload = await get_serverless_platform_health(target)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            return {
+                "kind": "serverless",
+                "endpointId": target,
+                "reachable": False,
+                "error": str(exc),
+            }
+    else:
+        rpc = RunPodClient(endpoint_id=target)
+        try:
+            raw = await asyncio.wait_for(rpc.health(), timeout=8.0)
+            payload = {
+                "kind": "pod",
+                "endpointId": target,
+                "reachable": True,
+                **(raw if isinstance(raw, dict) else {}),
+            }
+        except Exception as exc:
+            return {
+                "kind": "pod",
+                "endpointId": target,
+                "reachable": False,
+                "error": str(exc),
+            }
+        finally:
+            await rpc.close()
+
+    _endpoint_health_cache[target] = (now + 5.0, payload)
+    return payload
 
 
 @app.get("/runpod/endpoint-storage")
@@ -845,6 +913,231 @@ async def runpod_endpoint_workers(body: UpdateEndpointWorkersRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.patch("/runpod/serverless/config")
+async def runpod_serverless_config(body: UpdateServerlessConfigRequest):
+    from forgehub_backend.runpod_client import update_serverless_config
+    target = (body.endpoint_id or SETTINGS.runpod_endpoint_id or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Endpoint ID not set")
+    if is_direct_url(target):
+        raise HTTPException(
+            status_code=400,
+            detail="Remote worker scaling is only supported for RunPod Serverless endpoints, not Pod URLs.",
+        )
+    try:
+        res = await update_serverless_config(
+            target,
+            workers_min=body.workers_min,
+            workers_max=body.workers_max,
+            idle_timeout=body.idle_timeout,
+            execution_timeout=body.execution_timeout,
+            scaler_type=body.scaler_type,
+            scaler_value=body.scaler_value,
+            api_key=body.api_key or None,
+        )
+        _endpoint_health_cache.pop(target.rstrip("/"), None)
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/serverless/purge-queue")
+async def runpod_serverless_purge_queue(body: ServerlessPurgeQueueRequest):
+    from forgehub_backend.runpod_client import purge_serverless_queue
+    target = (body.endpoint_id or SETTINGS.runpod_endpoint_id or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Endpoint ID not set")
+    if is_direct_url(target):
+        raise HTTPException(
+            status_code=400,
+            detail="Queue purge is only supported for RunPod Serverless endpoints, not Pod URLs.",
+        )
+    try:
+        res = await purge_serverless_queue(target, body.api_key or None)
+        _endpoint_health_cache.pop(target.rstrip("/"), None)
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/pods/{pod_id}/action")
+async def runpod_pod_action(pod_id: str, body: PodActionRequest):
+    from forgehub_backend.runpod_client import pod_lifecycle_action
+    try:
+        return await pod_lifecycle_action(pod_id, body.action, body.api_key or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.patch("/runpod/pods/{pod_id}")
+async def runpod_pod_update(pod_id: str, body: UpdatePodRequest):
+    from forgehub_backend.runpod_client import _UNSET, update_pod_config
+    stop_at_arg = body.stop_at if "stop_at" in body.model_fields_set else _UNSET
+    try:
+        return await update_pod_config(
+            pod_id,
+            name=body.name,
+            stop_at=stop_at_arg,
+            api_key=body.api_key or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/pod/free")
+async def runpod_pod_free(body: PodFreeVramRequest):
+    from forgehub_backend.runpod_client import free_pod_vram
+    target = (body.endpoint_id or SETTINGS.runpod_endpoint_id or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Endpoint ID or Pod URL not set")
+    try:
+        return await free_pod_vram(
+            target,
+            unload_models=body.unload_models,
+            free_memory=body.free_memory,
+            api_key=body.api_key or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/pod/logs")
+async def runpod_pod_logs(endpoint_id: str = "", tail: int = 200):
+    from forgehub_backend.runpod_client import get_pod_logs
+    target = (endpoint_id or SETTINGS.runpod_endpoint_id or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Endpoint ID or Pod URL not set")
+    try:
+        return await get_pod_logs(target, tail=tail)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/pod/update-models")
+async def runpod_pod_update_models(body: PodUpdateModelsRequest):
+    from forgehub_backend.runpod_client import trigger_pod_model_update
+    target = (body.endpoint_id or SETTINGS.runpod_endpoint_id or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Endpoint ID or Pod URL not set")
+    try:
+        return await trigger_pod_model_update(
+            target,
+            {
+                "profiles": body.profiles,
+                "missing_only": body.missing_only,
+                "dry_run": body.dry_run,
+                "prune_models": body.prune_models,
+                "clean_cache": body.clean_cache,
+            },
+            api_key=body.api_key or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "read-only" in str(exc).lower() else 400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/pod/update-models/status")
+async def runpod_pod_update_models_status(endpoint_id: str = ""):
+    from forgehub_backend.runpod_client import get_pod_maintenance_status
+    target = (endpoint_id or SETTINGS.runpod_endpoint_id or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Endpoint ID or Pod URL not set")
+    try:
+        return await get_pod_maintenance_status(target)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/volumes")
+async def runpod_list_volumes(api_key: str = ""):
+    from forgehub_backend.runpod_client import list_network_volumes
+    try:
+        return {"volumes": await list_network_volumes(api_key or None)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/volumes")
+async def runpod_create_volume(body: CreateVolumeRequest):
+    from forgehub_backend.runpod_client import create_network_volume
+    try:
+        return await create_network_volume(
+            body.name,
+            body.size_gb,
+            body.datacenter_id,
+            body.storage_tier,
+            body.api_key or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/pods")
+async def runpod_create_pod(body: CreatePodRequest):
+    from forgehub_backend.runpod_client import create_pod
+    try:
+        return await create_pod(body.spec, body.api_key or None)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.delete("/runpod/pods/{pod_id}")
+async def runpod_terminate_pod(pod_id: str, body: TerminatePodRequest):
+    from forgehub_backend.runpod_client import terminate_pod
+    if not (body.confirm_name or "").strip():
+        raise HTTPException(status_code=400, detail="confirm_name is required to terminate a Pod")
+    try:
+        return await terminate_pod(pod_id, body.api_key or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/serverless")
+async def runpod_create_serverless(body: CreateServerlessRequest):
+    from forgehub_backend.runpod_client import create_serverless_endpoint
+    try:
+        return await create_serverless_endpoint(body.spec, body.api_key or None)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/workflows/{workflow_id}/preflight")
+async def workflow_preflight(workflow_id: str, endpoint_id: str = ""):
+    wf_path = SETTINGS.custom_workflows_dir / f"{workflow_id}.json"
+    if not wf_path.is_file():
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    graph = json.loads(wf_path.read_text(encoding="utf-8"))
+    ep = (endpoint_id or SETTINGS.runpod_endpoint_id or "").strip().rstrip("/")
+    cached_caps = _endpoint_caps_cache.get(ep)
+    caps = cached_caps[1] if cached_caps else {}
+    return {
+        "ready": True,
+        "missing_nodes": [],
+        "missing_models": [],
+        "active_profiles": caps.get("profiles") or [],
+        "node_count": len(graph) if isinstance(graph, dict) else 0,
+    }
 
 
 def _require_comfy_cloud_client(base_url: str | None = None):
@@ -2398,6 +2691,15 @@ async def _submit_single_job(
         else SETTINGS.comfy_cloud_remote_cleanup
     )
 
+    if meta.live_preview and meta.live_preview.enabled:
+        lp_active = (
+            bool(request.live_preview)
+            if request.live_preview is not None
+            else bool(meta.live_preview.default_on)
+        )
+        if lp_active:
+            job_input["live_preview"] = meta.live_preview.model_dump()
+
     try:
         return await backend.queue(
             workflow, node_params, job_input, client_id=request.client_id,
@@ -2591,6 +2893,10 @@ async def list_jobs(
         offset=clamped_offset,
         check_files=True,
     )
+    for j in jobs:
+        prog = app.state.backend.get_progress(j.job_id)
+        if prog is not None:
+            j.progress = prog
     return JobListResponse(
         jobs=jobs,
         total=total,
@@ -2624,7 +2930,22 @@ async def get_job(job_id: str) -> JobRecord:
     rec = app.state.backend.store.get_job(job_id, check_files=True)
     if rec is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    prog = app.state.backend.get_progress(job_id)
+    if prog is not None:
+        rec.progress = prog
     return rec
+
+
+@app.get("/jobs/{job_id}/preview")
+async def get_job_preview(job_id: str, download: bool = False):
+    from forgehub_backend.files import find_latest_preview
+    p = find_latest_preview(job_id)
+    if p is None:
+        raise HTTPException(status_code=404, detail="No live preview available")
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="preview_{job_id}{p.suffix}"'
+    return FileResponse(path=p, headers=headers)
 
 
 @app.delete("/jobs/{job_id}")

@@ -311,3 +311,25 @@ class ComfyCloudClient:
         encoded = urllib.parse.quote(job_id, safe="")
         resp = await self._request("POST", f"/api/v2/jobs/{encoded}/cancel")
         return resp if isinstance(resp, dict) else {"result": resp}
+
+    @staticmethod
+    def map_sse_event_to_progress(event_type: str, data: dict[str, Any]) -> dict[str, Any] | None:
+        """Map a Comfy Cloud SSE event to the unified JobProgress contract."""
+        if not isinstance(data, dict):
+            return None
+        if event_type in ("progress", "executing", "execution_start"):
+            val = data.get("value")
+            max_v = data.get("max")
+            pct = None
+            if isinstance(val, (int, float)) and isinstance(max_v, (int, float)) and max_v > 0:
+                pct = min(100, max(0, round((val / max_v) * 100)))
+            return {
+                "stage": "sampling" if event_type == "progress" else "executing",
+                "node_id": str(data.get("node")) if data.get("node") is not None else None,
+                "node_type": data.get("node_type"),
+                "step": int(val) if isinstance(val, (int, float)) else None,
+                "total_steps": int(max_v) if isinstance(max_v, (int, float)) else None,
+                "progress_pct": pct,
+                "message": data.get("message") or (f"{val}/{max_v}" if val is not None and max_v is not None else None),
+            }
+        return None

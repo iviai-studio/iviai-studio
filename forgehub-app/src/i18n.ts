@@ -308,6 +308,44 @@ export interface Translations {
   batchConfirmSection: string;
   appUpdatesSection: string;
   runpodConcurrencySection: string;
+  runpodHealthReady: string;
+  runpodHealthInit: string;
+  runpodHealthThrottled: string;
+  runpodHealthOffline: string;
+  runpodHealthOnline: string;
+  runpodPodStart: string;
+  runpodPodStop: string;
+  runpodPodRestart: string;
+  runpodPodAutoStop: string;
+  runpodPodClearAutoStop: string;
+  runpodOpenComfyUi: string;
+  runpodPodStoppedHint: string;
+  runpodWorkersMinLabel: string;
+  runpodWorkersMaxLabel: string;
+  runpodIdleTimeoutLabel: string;
+  runpodExecTimeoutLabel: string;
+  runpodScalerTypeLabel: string;
+  runpodScalerValueLabel: string;
+  runpodApplyConfig: string;
+  runpodApplyingConfig: string;
+  runpodApplyConfigDone: string;
+  runpodPurgeQueue: string;
+  runpodPurgeQueueConfirm: string;
+  runpodPurgeQueueDone: string;
+  runpodPresetEconomy: string;
+  runpodPresetInteractive: string;
+  runpodPresetBatch: string;
+  runpodPodControlTitle: string;
+  livePreviewTitle: string;
+  livePreviewDownload: string;
+  livePreviewAbort: string;
+  livePreviewEmpty: string;
+  modeRunpod: string;
+  runpodCenterCompute: string;
+  runpodCenterLogs: string;
+  runpodCenterVolumes: string;
+  runpodFreeVram: string;
+  runpodTerminatePod: string;
   runpodModeServerless: string;
   runpodModePod: string;
   runpodRemoteWorkersLabel: string;
@@ -1230,6 +1268,44 @@ export const translations: Record<Language, Translations> = {
     batchConfirmSection: "Batch safety confirmation",
     appUpdatesSection: "Application",
     runpodConcurrencySection: "Job concurrency & RunPod workers",
+    runpodHealthReady: "Ready",
+    runpodHealthInit: "Cold start",
+    runpodHealthThrottled: "Throttled",
+    runpodHealthOffline: "Offline",
+    runpodHealthOnline: "Online",
+    runpodPodStart: "Start",
+    runpodPodStop: "Stop",
+    runpodPodRestart: "Restart",
+    runpodPodAutoStop: "Auto-stop",
+    runpodPodClearAutoStop: "Clear",
+    runpodOpenComfyUi: "ComfyUI",
+    runpodPodStoppedHint: "Start the Pod before selecting it.",
+    runpodWorkersMinLabel: "Min workers",
+    runpodWorkersMaxLabel: "Max workers",
+    runpodIdleTimeoutLabel: "Idle timeout (s)",
+    runpodExecTimeoutLabel: "Exec timeout (s)",
+    runpodScalerTypeLabel: "Scaler type",
+    runpodScalerValueLabel: "Scaler value",
+    runpodApplyConfig: "Apply config",
+    runpodApplyingConfig: "Applying...",
+    runpodApplyConfigDone: "Serverless config updated.",
+    runpodPurgeQueue: "Purge queue",
+    runpodPurgeQueueConfirm: "Purge {0} queued job(s)?",
+    runpodPurgeQueueDone: "Purged {0} queued job(s).",
+    runpodPresetEconomy: "Economy",
+    runpodPresetInteractive: "Interactive",
+    runpodPresetBatch: "Batch Turbo",
+    runpodPodControlTitle: "Pod control",
+    livePreviewTitle: "Live Preview",
+    livePreviewDownload: "Download preliminary",
+    livePreviewAbort: "Abort generation",
+    livePreviewEmpty: "Waiting for first preview frame...",
+    modeRunpod: "RunPod Control Center",
+    runpodCenterCompute: "Compute",
+    runpodCenterLogs: "Logs & Maintenance",
+    runpodCenterVolumes: "Volumes & Storage",
+    runpodFreeVram: "Free VRAM",
+    runpodTerminatePod: "Terminate",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (sequential queue)",
     runpodRemoteWorkersLabel: "Remote max workers",
@@ -2134,6 +2210,44 @@ export const translations: Record<Language, Translations> = {
     batchConfirmSection: "Conferma sicurezza lotti",
     appUpdatesSection: "Applicazione",
     runpodConcurrencySection: "Concorrenza job e worker RunPod",
+    runpodHealthReady: "Pronto",
+    runpodHealthInit: "Cold start",
+    runpodHealthThrottled: "Limitato",
+    runpodHealthOffline: "Offline",
+    runpodHealthOnline: "Online",
+    runpodPodStart: "Avvia",
+    runpodPodStop: "Ferma",
+    runpodPodRestart: "Riavvia",
+    runpodPodAutoStop: "Auto-stop",
+    runpodPodClearAutoStop: "Rimuovi",
+    runpodOpenComfyUi: "ComfyUI",
+    runpodPodStoppedHint: "Avvia il Pod prima di selezionarlo.",
+    runpodWorkersMinLabel: "Worker min",
+    runpodWorkersMaxLabel: "Worker max",
+    runpodIdleTimeoutLabel: "Idle timeout (s)",
+    runpodExecTimeoutLabel: "Timeout esec. (s)",
+    runpodScalerTypeLabel: "Tipo scaler",
+    runpodScalerValueLabel: "Valore scaler",
+    runpodApplyConfig: "Applica config",
+    runpodApplyingConfig: "Applicazione...",
+    runpodApplyConfigDone: "Configurazione Serverless aggiornata.",
+    runpodPurgeQueue: "Svuota coda",
+    runpodPurgeQueueConfirm: "Svuotare {0} job in coda?",
+    runpodPurgeQueueDone: "Rimossi {0} job dalla coda.",
+    runpodPresetEconomy: "Economico",
+    runpodPresetInteractive: "Interattivo",
+    runpodPresetBatch: "Batch Turbo",
+    runpodPodControlTitle: "Controllo Pod",
+    livePreviewTitle: "Anteprima Live",
+    livePreviewDownload: "Scarica preliminare",
+    livePreviewAbort: "Interrompi generazione",
+    livePreviewEmpty: "In attesa del primo fotogramma...",
+    modeRunpod: "RunPod Control Center",
+    runpodCenterCompute: "Compute",
+    runpodCenterLogs: "Log e Manutenzione",
+    runpodCenterVolumes: "Volumi e Storage",
+    runpodFreeVram: "Libera VRAM",
+    runpodTerminatePod: "Termina",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (coda sequenziale)",
     runpodRemoteWorkersLabel: "Max worker remoti",
@@ -3038,6 +3152,44 @@ export const translations: Record<Language, Translations> = {
     batchConfirmSection: "Confirmación de seguridad de lotes",
     appUpdatesSection: "Aplicación",
     runpodConcurrencySection: "Concurrencia de trabajos y workers RunPod",
+    runpodHealthReady: "Listo",
+    runpodHealthInit: "Cold start",
+    runpodHealthThrottled: "Limitado",
+    runpodHealthOffline: "Offline",
+    runpodHealthOnline: "Online",
+    runpodPodStart: "Iniciar",
+    runpodPodStop: "Detener",
+    runpodPodRestart: "Reiniciar",
+    runpodPodAutoStop: "Auto-stop",
+    runpodPodClearAutoStop: "Quitar",
+    runpodOpenComfyUi: "ComfyUI",
+    runpodPodStoppedHint: "Inicia el Pod antes de seleccionarlo.",
+    runpodWorkersMinLabel: "Workers mín",
+    runpodWorkersMaxLabel: "Workers máx",
+    runpodIdleTimeoutLabel: "Idle timeout (s)",
+    runpodExecTimeoutLabel: "Timeout ejec. (s)",
+    runpodScalerTypeLabel: "Tipo scaler",
+    runpodScalerValueLabel: "Valor scaler",
+    runpodApplyConfig: "Aplicar config",
+    runpodApplyingConfig: "Aplicando...",
+    runpodApplyConfigDone: "Configuración Serverless actualizada.",
+    runpodPurgeQueue: "Vaciar cola",
+    runpodPurgeQueueConfirm: "¿Vaciar {0} trabajo(s) en cola?",
+    runpodPurgeQueueDone: "Se vaciaron {0} trabajo(s) de la cola.",
+    runpodPresetEconomy: "Económico",
+    runpodPresetInteractive: "Interactivo",
+    runpodPresetBatch: "Batch Turbo",
+    runpodPodControlTitle: "Control del Pod",
+    livePreviewTitle: "Vista previa en vivo",
+    livePreviewDownload: "Descargar preliminar",
+    livePreviewAbort: "Abortar generación",
+    livePreviewEmpty: "Esperando el primer fotograma...",
+    modeRunpod: "RunPod Control Center",
+    runpodCenterCompute: "Compute",
+    runpodCenterLogs: "Logs y Mantenimiento",
+    runpodCenterVolumes: "Volúmenes y Almacenamiento",
+    runpodFreeVram: "Liberar VRAM",
+    runpodTerminatePod: "Terminar",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (cola secuencial)",
     runpodRemoteWorkersLabel: "Máx. workers remotos",
@@ -3942,6 +4094,44 @@ export const translations: Record<Language, Translations> = {
     batchConfirmSection: "Confirmação de segurança de lote",
     appUpdatesSection: "Aplicativo",
     runpodConcurrencySection: "Concorrência de jobs e workers RunPod",
+    runpodHealthReady: "Pronto",
+    runpodHealthInit: "Cold start",
+    runpodHealthThrottled: "Limitado",
+    runpodHealthOffline: "Offline",
+    runpodHealthOnline: "Online",
+    runpodPodStart: "Iniciar",
+    runpodPodStop: "Parar",
+    runpodPodRestart: "Reiniciar",
+    runpodPodAutoStop: "Auto-stop",
+    runpodPodClearAutoStop: "Remover",
+    runpodOpenComfyUi: "ComfyUI",
+    runpodPodStoppedHint: "Inicie o Pod antes de selecioná-lo.",
+    runpodWorkersMinLabel: "Workers mín",
+    runpodWorkersMaxLabel: "Workers máx",
+    runpodIdleTimeoutLabel: "Idle timeout (s)",
+    runpodExecTimeoutLabel: "Timeout exec. (s)",
+    runpodScalerTypeLabel: "Tipo de scaler",
+    runpodScalerValueLabel: "Valor do scaler",
+    runpodApplyConfig: "Aplicar config",
+    runpodApplyingConfig: "Aplicando...",
+    runpodApplyConfigDone: "Configuração Serverless atualizada.",
+    runpodPurgeQueue: "Limpar fila",
+    runpodPurgeQueueConfirm: "Limpar {0} job(s) na fila?",
+    runpodPurgeQueueDone: "{0} job(s) removidos da fila.",
+    runpodPresetEconomy: "Econômico",
+    runpodPresetInteractive: "Sessão Interativa",
+    runpodPresetBatch: "Batch Turbo",
+    runpodPodControlTitle: "Controle do Pod",
+    livePreviewTitle: "Live Preview",
+    livePreviewDownload: "Baixar preliminar",
+    livePreviewAbort: "Abortar geração",
+    livePreviewEmpty: "Aguardando primeiro frame...",
+    modeRunpod: "RunPod Control Center",
+    runpodCenterCompute: "Compute",
+    runpodCenterLogs: "Logs e Manutenção",
+    runpodCenterVolumes: "Volumes e Storage",
+    runpodFreeVram: "Limpar VRAM",
+    runpodTerminatePod: "Terminar",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (fila sequencial)",
     runpodRemoteWorkersLabel: "Máx. de workers remotos",

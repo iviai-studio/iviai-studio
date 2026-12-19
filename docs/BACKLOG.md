@@ -45,8 +45,9 @@ Self-contained pending items, technical debt, and next steps so any future promp
     3. `forgehub_backend/`: `models.py` (`JobLivePreview`, `WorkflowMeta.supports_live_preview`), `executor.py` (ingest `output._type == "live_preview"` on `IN_PROGRESS` when `seq > last_seq`, atomic write to `storage/previews/{job_id}/latest.{ext}`, ~2s adaptive polling, cleanup), `main.py` & `files.py` (`GET /jobs/{job_id}/preview?download=1` with `Cache-Control: no-store`, include `storage/previews` in storage cleanup).
     4. `forgehub-app/`: `api.ts`, `ActiveJobsBar.tsx`, `LivePreviewModal.tsx` (double-buffered `<video>`/`<img>`, early `job.texts`, Download & Cancel actions), `App.tsx`, `i18n.ts` (4 locales).
 - **Acceptance Criteria:**
-  - [ ] **Phase A (`runpod-minimax-h3`):** Unit tests pass for WS (`kj_preview_override`, `executing`, `executed`, binary fallback), missing `taeh3` fallback, `live_preview=false` bypass, `_patch_media_only` + preview, and `pod_server.py` `/status/{id}`.
-  - [ ] **Phase B (`ForgeHub/workflows/`):** `validate_workflow_meta` passes with 0 errors/warnings; Pod/Serverless execution validated (including v2 Studio clones).
+  - [x] **Phase A (`runpod-forgehub`):** Unit tests pass for WS progress, `ModelPreviewOverrideKJ` non-destructive injection + fallback, 512 KB hybrid cutoff, and Pod SSE `/events/{id}`.
+  - [x] **Phase C (`ForgeHub` Backend):** In-memory `JobProgress`, `GET /jobs/{id}/preview?download=1`, `data/storage/previews/` cleanup & Storage Cleanup accounting, and `detect_live_preview_candidates`.
+  - [ ] **Phase D (`forgehub-app/` & Live E2E):** Wire `LivePreviewModal` trigger into `ActiveJobsBar.tsx`, add Live Preview config UI in `WorkflowStudioView.tsx`, add `CreatePodModal`/`CreateServerlessModal` wizards in `RunpodControlCenterView.tsx`, hook background Comfy Cloud SSE stream consumer in `executor.py`, and run live E2E RunPod verification.
   - [ ] **Phase C (`forgehub_backend/`):** `pytest` covers `live_preview` ingestion, `GET /jobs/{id}/preview?download=1`, job completion/cancellation cleanup, and storage cleanup.
   - [ ] **Phase D (`forgehub-app/`):** `npm.cmd run build` (`tsc --noEmit`) clean + live E2E RunPod test (T2I & I2VA) with mid-flight preview, download, and early cancellation.
 

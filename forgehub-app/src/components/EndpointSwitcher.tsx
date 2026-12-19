@@ -1,7 +1,7 @@
 import clsx from "clsx";
-import { AlertTriangle, Check, ChevronsUpDown, RefreshCw, Settings } from "lucide-react";
+import { AlertTriangle, Check, ChevronsUpDown, ExternalLink, Play, RefreshCw, RotateCw, Settings, Square } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ForgeHubClient, ForgeHubSettings, RunpodEndpoint } from "../api";
+import type { ForgeHubClient, ForgeHubSettings, PodActionType, RunpodEndpoint, RunpodPlatformHealth } from "../api";
 import { useT } from "../i18n";
 
 const ENDPOINT_META_STORAGE_KEY = "forgehub.endpointNames";
@@ -89,7 +89,9 @@ export default function EndpointSwitcher({
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [actingPodId, setActingPodId] = useState<string>("");
   const [error, setError] = useState("");
+  const [health, setHealth] = useState<RunpodPlatformHealth | null>(null);
   const [metaMap, setMetaMap] = useState<Record<string, CachedEndpointMeta>>(loadCachedEndpointMeta);
 
   const normalizedCurrent = useMemo(() => normalizeEndpointId(endpointId), [endpointId]);
@@ -124,7 +126,7 @@ export default function EndpointSwitcher({
         setError("");
       }
       try {
-        const { endpoints: eps, warnings: warns } = await client.getRunpodEndpoints();
+        const { endpoints: eps, warnings: warns } = await client.getRunpodEndpoints({ includeStopped: true });
         if (reqId !== reqIdRef.current) return;
         setEndpoints(eps);
         setWarnings(warns ?? []);
@@ -144,6 +146,35 @@ export default function EndpointSwitcher({
     },
     [client, mergeEndpointsIntoCache],
   );
+
+  // Poll endpoint health every 15s while tab is visible.
+  useEffect(() => {
+    if (!normalizedCurrent) {
+      setHealth(null);
+      return;
+    }
+    let cancelled = false;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await client.getRunpodEndpointHealth(normalizedCurrent);
+        if (!cancelled) setHealth(res);
+      } catch {
+        /* ignore transient poll errors */
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 15000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") void poll();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [client, normalizedCurrent]);
 
   // Resolve friendly name silently in background when an unknown endpointId is active.
   useEffect(() => {
@@ -186,6 +217,9 @@ export default function EndpointSwitcher({
 
   const handleSelect = async (ep: RunpodEndpoint) => {
     if (saving) return;
+    const isPod = ep.kind === "pod";
+    const isStopped = isPod && ep.status && ep.status !== "RUNNING";
+    if (isStopped) return;
     const targetNorm = normalizeEndpointId(ep.id);
     if (targetNorm === normalizedCurrent) {
       setOpen(false);
@@ -214,6 +248,38 @@ export default function EndpointSwitcher({
     }
   };
 
+  const handlePodAction = async (podId: string, action: PodActionType) => {
+    if (!podId || actingPodId) return;
+    setActingPodId(podId);
+    setError("");
+    try {
+      await client.podAction(podId, action);
+      await refreshEndpoints({ silent: true });
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setActingPodId("");
+    }
+  };
+
+  const handlePodAutoStop = async (podId: string, hoursFromNow: number | null) => {
+    if (!podId || actingPodId) return;
+    setActingPodId(podId);
+    setError("");
+    try {
+      const stopAt =
+        hoursFromNow === null
+          ? null
+          : new Date(Date.now() + hoursFromNow * 3600 * 1000).toISOString();
+      await client.updatePod(podId, { stop_at: stopAt });
+      await refreshEndpoints({ silent: true });
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setActingPodId("");
+    }
+  };
+
   const currentMeta = normalizedCurrent ? metaMap[normalizedCurrent] : undefined;
   const currentKind = currentMeta?.kind || inferKind(normalizedCurrent);
   const displayName = currentMeta?.name || endpointId || t.endpointNotSet;
@@ -229,50 +295,142 @@ export default function EndpointSwitcher({
   const renderEndpointItem = (ep: RunpodEndpoint) => {
     const isSelected = normalizeEndpointId(ep.id) === normalizedCurrent;
     const isPod = ep.kind === "pod";
+    const isStopped = isPod && Boolean(ep.status && ep.status !== "RUNNING");
+    const podId = ep.podId || "";
     const label = ep.name || ep.id;
     const details: string[] = [];
     if (ep.gpus) details.push(ep.gpus);
-    if (!isPod && ep.workers != null) details.push(`max ${ep.workers}w`);
+    if (isPod) {
+      if (ep.costPerHr != null) details.push(`$${ep.costPerHr.toFixed(2)}/h`);
+      if (ep.status) details.push(ep.status);
+    } else {
+      if (ep.workers != null) {
+        details.push(ep.workersMin != null ? `${ep.workersMin}-${ep.workers}w` : `max ${ep.workers}w`);
+      }
+      if (ep.idleTimeout != null) details.push(`${ep.idleTimeout}s`);
+    }
 
     return (
-      <button
+      <div
         key={ep.id}
-        type="button"
-        disabled={saving}
-        onClick={() => void handleSelect(ep)}
-        title={ep.id}
         className={clsx(
-          "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors disabled:opacity-50",
+          "rounded-lg px-2.5 py-2 transition-colors",
           isSelected
             ? "bg-accent/15 text-text ring-1 ring-accent/50"
-            : "text-muted hover:bg-panel-hover hover:text-text",
+            : isStopped
+              ? "bg-panel/30 text-faint"
+              : "text-muted hover:bg-panel-hover hover:text-text",
         )}
       >
-        <span
-          className={clsx(
-            "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
-            isSelected ? "bg-success shadow-[0_0_6px_rgb(52_211_153/0.7)]" : "bg-faint/60",
-          )}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate text-[12px] font-medium leading-tight text-text">
-              {label}
-            </span>
-            {isPod && ep.port8000 === false && (
-              <span className="shrink-0 rounded border border-amber-400/35 bg-amber-400/10 px-1 py-0.2 text-[9px] font-semibold text-amber-300">
-                no :8000
+        <button
+          type="button"
+          disabled={saving || isStopped}
+          onClick={() => void handleSelect(ep)}
+          title={isStopped ? t.runpodPodStoppedHint : ep.id}
+          className="flex w-full items-start gap-2 text-left disabled:cursor-not-allowed disabled:opacity-65"
+        >
+          <span
+            className={clsx(
+              "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
+              isSelected
+                ? "bg-success shadow-[0_0_6px_rgb(52_211_153/0.7)]"
+                : isStopped
+                  ? "bg-danger/70"
+                  : "bg-faint/60",
+            )}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="min-w-0 flex-1 truncate text-[12px] font-medium leading-tight text-text">
+                {label}
               </span>
+              {isPod && ep.port8000 === false && !isStopped && (
+                <span className="shrink-0 rounded border border-amber-400/35 bg-amber-400/10 px-1 py-0.2 text-[9px] font-semibold text-amber-300">
+                  no :8000
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-faint">
+              {details.length > 0 && <span className="truncate">{details.join(" · ")}</span>}
+              {details.length > 0 && <span className="shrink-0 opacity-50">•</span>}
+              <span className="truncate font-mono opacity-80">{ep.id}</span>
+            </div>
+          </div>
+          {isSelected && <Check size={13} className="mt-0.5 shrink-0 text-accent" />}
+        </button>
+
+        {isPod && podId && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1 pl-3.5">
+            {isStopped ? (
+              <button
+                type="button"
+                disabled={actingPodId === podId}
+                onClick={() => void handlePodAction(podId, "start")}
+                className="inline-flex items-center gap-1 rounded border border-success/40 bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success hover:bg-success/20 disabled:opacity-50"
+              >
+                <Play size={9} />
+                {t.runpodPodStart}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={actingPodId === podId}
+                  onClick={() => void handlePodAction(podId, "stop")}
+                  className="inline-flex items-center gap-1 rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 text-[9px] font-semibold text-danger hover:bg-danger/20 disabled:opacity-50"
+                >
+                  <Square size={9} />
+                  {t.runpodPodStop}
+                </button>
+                <button
+                  type="button"
+                  disabled={actingPodId === podId}
+                  onClick={() => void handlePodAction(podId, "restart")}
+                  className="inline-flex items-center gap-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[9px] font-semibold text-muted hover:text-text disabled:opacity-50"
+                >
+                  <RotateCw size={9} />
+                  {t.runpodPodRestart}
+                </button>
+                <button
+                  type="button"
+                  disabled={actingPodId === podId}
+                  onClick={() => void handlePodAutoStop(podId, 1)}
+                  className="rounded border border-border bg-panel px-1.5 py-0.5 text-[9px] text-muted hover:text-text disabled:opacity-50"
+                >
+                  +1h
+                </button>
+                <button
+                  type="button"
+                  disabled={actingPodId === podId}
+                  onClick={() => void handlePodAutoStop(podId, 2)}
+                  className="rounded border border-border bg-panel px-1.5 py-0.5 text-[9px] text-muted hover:text-text disabled:opacity-50"
+                >
+                  +2h
+                </button>
+                {ep.stopAt && (
+                  <button
+                    type="button"
+                    disabled={actingPodId === podId}
+                    onClick={() => void handlePodAutoStop(podId, null)}
+                    className="rounded border border-amber-400/40 bg-amber-400/10 px-1.5 py-0.5 text-[9px] text-amber-300 hover:bg-amber-400/20 disabled:opacity-50"
+                  >
+                    {t.runpodPodClearAutoStop}
+                  </button>
+                )}
+                <a
+                  href={`https://${podId}-8188.proxy.runpod.net`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-auto inline-flex items-center gap-0.5 text-[9px] text-accent hover:underline"
+                >
+                  <span>{t.runpodOpenComfyUi}</span>
+                  <ExternalLink size={8} />
+                </a>
+              </>
             )}
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-faint">
-            {details.length > 0 && <span className="truncate">{details.join(" · ")}</span>}
-            {details.length > 0 && <span className="shrink-0 opacity-50">•</span>}
-            <span className="truncate font-mono opacity-80">{ep.id}</span>
-          </div>
-        </div>
-        {isSelected && <Check size={13} className="mt-0.5 shrink-0 text-accent" />}
-      </button>
+        )}
+      </div>
     );
   };
 
@@ -415,9 +573,15 @@ export default function EndpointSwitcher({
         <span
           className={clsx(
             "h-1.5 w-1.5 shrink-0 rounded-full",
-            endpointId
-              ? "bg-success shadow-[0_0_8px_rgb(52_211_153/0.6)]"
-              : "bg-danger shadow-[0_0_8px_rgb(255_92_108/0.6)]",
+            !endpointId
+              ? "bg-danger shadow-[0_0_8px_rgb(255_92_108/0.6)]"
+              : health?.reachable === false
+                ? "bg-danger shadow-[0_0_8px_rgb(255_92_108/0.6)]"
+                : (health?.workers?.throttled ?? 0) > 0
+                  ? "bg-danger shadow-[0_0_8px_rgb(255_92_108/0.6)]"
+                  : (health?.workers?.initializing ?? 0) > 0
+                    ? "bg-amber-400 shadow-[0_0_8px_rgb(251_191_36/0.6)]"
+                    : "bg-success shadow-[0_0_8px_rgb(52_211_153/0.6)]",
           )}
         />
         <span className="shrink-0 text-faint">
@@ -431,6 +595,27 @@ export default function EndpointSwitcher({
         >
           {displayName}
         </span>
+        {health && health.kind === "serverless" && health.reachable && (
+          <span className="hidden shrink-0 font-mono text-[10px] text-faint sm:inline">
+            {(health.workers?.ready ?? 0) + (health.workers?.idle ?? 0)}/{health.workers?.running ?? 0}/Q{health.jobs?.inQueue ?? 0}
+          </span>
+        )}
+        {health && health.kind === "pod" && health.reachable && health.system?.vram_total_mb && health.system?.vram_free_mb != null && (() => {
+          const totalGb = health.system.vram_total_mb / 1024;
+          const usedGb = (health.system.vram_total_mb - health.system.vram_free_mb) / 1024;
+          const pct = (usedGb / totalGb) * 100;
+          return (
+            <span
+              title={health.system.gpu_name || "Pod VRAM"}
+              className={clsx(
+                "hidden shrink-0 font-mono text-[10px] sm:inline",
+                pct > 95 ? "text-danger" : pct > 85 ? "text-amber-300" : "text-faint",
+              )}
+            >
+              VRAM {usedGb.toFixed(1)}/{totalGb.toFixed(0)}G
+            </span>
+          );
+        })()}
         {loading || saving ? (
           <RefreshCw size={11} className="shrink-0 animate-spin text-accent" />
         ) : (

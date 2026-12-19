@@ -974,11 +974,48 @@ def _scan_dir_stats(directory: Path) -> tuple[int, int]:
     return files, total_bytes
 
 
+def preview_dir_for(job_id: str) -> Path:
+    safe_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", job_id or "job")
+    return SETTINGS.storage_dir / "previews" / safe_id
+
+
+def save_preview_bytes(job_id: str, data: bytes, mime_type: str = "image/jpeg") -> Path:
+    ext = "mp4" if "mp4" in mime_type else ("webp" if "webp" in mime_type else "jpg")
+    pdir = preview_dir_for(job_id)
+    pdir.mkdir(parents=True, exist_ok=True)
+    target = pdir / f"latest.{ext}"
+    tmp = pdir / f".latest.{ext}.tmp"
+    tmp.write_bytes(data)
+    tmp.replace(target)
+    return target
+
+
+def find_latest_preview(job_id: str) -> Path | None:
+    pdir = preview_dir_for(job_id)
+    if not pdir.is_dir():
+        return None
+    for ext in ("mp4", "webp", "jpg", "png"):
+        p = pdir / f"latest.{ext}"
+        if p.is_file():
+            return p
+    return None
+
+
+def cleanup_job_preview(job_id: str) -> None:
+    try:
+        pdir = preview_dir_for(job_id)
+        if pdir.is_dir():
+            shutil.rmtree(pdir, ignore_errors=True)
+    except Exception:
+        pass
+
+
 def get_storage_cleanup_summary(store, settings_file: Path) -> dict:
     """Return per-category file counts and byte sizes for the active storage_dir."""
     out_files, out_bytes = _scan_dir_stats(SETTINGS.storage_dir / "outputs")
     up_files, up_bytes = _scan_dir_stats(SETTINGS.storage_dir / "uploads")
     th_files, th_bytes = _scan_dir_stats(SETTINGS.storage_dir / "thumbs")
+    pv_files, pv_bytes = _scan_dir_stats(SETTINGS.storage_dir / "previews")
 
     db_path = store.db_path
     db_files = 0
@@ -1001,20 +1038,21 @@ def get_storage_cleanup_summary(store, settings_file: Path) -> dict:
         except OSError:
             cfg_bytes = 0
 
-    keep_files = out_files + up_files + th_files + db_files
-    keep_bytes = out_bytes + up_bytes + th_bytes + db_bytes
+    keep_files = out_files + up_files + th_files + pv_files + db_files
+    keep_bytes = out_bytes + up_bytes + th_bytes + pv_bytes + db_bytes
 
     fav_stats = store.get_favorite_storage_stats()
     non_fav_out_files = max(0, out_files - fav_stats["files"])
     non_fav_out_bytes = max(0, out_bytes - fav_stats["bytes"])
-    pf_keep_files = non_fav_out_files + up_files + th_files
-    pf_keep_bytes = non_fav_out_bytes + up_bytes + th_bytes
+    pf_keep_files = non_fav_out_files + up_files + th_files + pv_files
+    pf_keep_bytes = non_fav_out_bytes + up_bytes + th_bytes + pv_bytes
 
     return {
         "categories": {
             "outputs": {"files": out_files, "bytes": out_bytes},
             "uploads": {"files": up_files, "bytes": up_bytes},
             "thumbs": {"files": th_files, "bytes": th_bytes},
+            "previews": {"files": pv_files, "bytes": pv_bytes},
             "database": {
                 "files": db_files,
                 "bytes": db_bytes,
@@ -1055,7 +1093,7 @@ def cleanup_storage_files(preserve_keys: set[tuple[str, str]] | None = None) -> 
             except (FileNotFoundError, ValueError):
                 continue
 
-    for sub in ("outputs", "uploads", "thumbs"):
+    for sub in ("outputs", "uploads", "thumbs", "previews"):
         base = SETTINGS.storage_dir / sub
         if not base.is_dir() or base.is_symlink():
             continue

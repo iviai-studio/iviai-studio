@@ -1,12 +1,12 @@
 import clsx from "clsx";
-import { Braces, Eye, EyeOff, History, Images, Languages, Layers, MessageSquare, Settings } from "lucide-react";
+import { Braces, Eye, EyeOff, History, Images, Languages, Layers, MessageSquare, Server, Settings } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useT } from "../i18n";
 import { VideoEditorIcon, WorkflowStudioIcon } from "./ModeIcons";
 
-export type AppMode = "workflows" | "translate" | "outputs" | "history" | "editor" | "studio";
+export type AppMode = "workflows" | "translate" | "outputs" | "history" | "editor" | "studio" | "runpod";
 
-const MODE_ORDER: AppMode[] = ["workflows", "translate", "outputs", "history", "editor", "studio"];
+const MODE_ORDER: AppMode[] = ["workflows", "translate", "outputs", "history", "editor", "studio", "runpod"];
 
 interface Props {
   mode: AppMode;
@@ -157,6 +157,15 @@ export default function ModeSwitcher({
       onClick: onOpenWildcards,
     });
   }
+
+  bottomItems.push({
+    id: "runpod",
+    label: `${t.modeRunpod} (Alt+R)`,
+    icon: <Server size={19} />,
+    active: mode === "runpod",
+    isWorkspaceMode: true,
+    onClick: () => onChange("runpod"),
+  });
 
   bottomItems.push({
     id: "studio",

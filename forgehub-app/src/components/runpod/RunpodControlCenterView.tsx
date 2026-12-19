@@ -1,0 +1,253 @@
+import { useCallback, useEffect, useState } from "react";
+import { Cpu, HardDrive, Play, RefreshCw, RotateCw, Server, Square, Terminal, Trash2 } from "lucide-react";
+import type { ForgeHubClient, RunpodEndpoint } from "../../api";
+import { useT } from "../../i18n";
+import { Badge, Button, TextInput } from "../ui";
+
+interface Props {
+  client: ForgeHubClient;
+  activeEndpointId: string;
+}
+
+type SubTab = "compute" | "logs" | "volumes";
+
+export default function RunpodControlCenterView({ client, activeEndpointId }: Props) {
+  const t = useT();
+  const [tab, setTab] = useState<SubTab>("compute");
+  const [endpoints, setEndpoints] = useState<RunpodEndpoint[]>([]);
+  const [volumes, setVolumes] = useState<Array<{ id: string; name: string; datacenter?: string; dataCenterId?: string; size?: number; storageTier?: string }>>([]);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [volName, setVolName] = useState("");
+  const [volSize, setVolSize] = useState("100");
+  const [volDc, setVolDc] = useState("EU-RO-1");
+
+  const refreshAll = useCallback(async () => {
+    setLoading(true);
+    setErr("");
+    try {
+      const [epRes, volRes] = await Promise.all([
+        client.getRunpodEndpoints({ includeStopped: true }),
+        client.listRunpodVolumes().catch(() => ({ volumes: [] })),
+      ]);
+      setEndpoints(epRes.endpoints);
+      setVolumes(volRes.volumes);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll]);
+
+  const loadLogs = async () => {
+    if (!/^https?:\/\//i.test(activeEndpointId)) return;
+    setErr("");
+    try {
+      const res = await client.getPodLogs(activeEndpointId, 200);
+      setLogs(res.lines || []);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handlePodAction = async (podId: string, action: "start" | "stop" | "restart") => {
+    setErr("");
+    setMsg("");
+    try {
+      await client.podAction(podId, action);
+      setMsg(`Pod ${action} OK`);
+      await refreshAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleTerminatePod = async (ep: RunpodEndpoint) => {
+    if (!ep.podId) return;
+    const typed = window.prompt(`Type "${ep.name || ep.podId}" to confirm termination:`);
+    if (typed !== (ep.name || ep.podId)) return;
+    try {
+      await client.terminateRunpodPod(ep.podId, typed);
+      setMsg("Pod terminated");
+      await refreshAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleFreeVram = async (epId: string) => {
+    setErr("");
+    setMsg("");
+    try {
+      await client.freePodVram(epId);
+      setMsg("VRAM freed");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleCreateVolume = async () => {
+    if (!volName.trim()) return;
+    setErr("");
+    try {
+      await client.createRunpodVolume({
+        name: volName.trim(),
+        size_gb: parseInt(volSize, 10) || 100,
+        datacenter_id: volDc.trim() || "EU-RO-1",
+      });
+      setVolName("");
+      setMsg("Volume created");
+      await refreshAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-1 flex-col overflow-hidden bg-bg">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
+        <div className="flex items-center gap-2">
+          <Server size={16} className="text-accent" />
+          <h1 className="text-[14px] font-semibold text-text">{t.modeRunpod}</h1>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {(["compute", "logs", "volumes"] as SubTab[]).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => {
+                setTab(st);
+                if (st === "logs") void loadLogs();
+              }}
+              className={`rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                tab === st
+                  ? "bg-accent/15 text-accent-hover ring-1 ring-accent/40"
+                  : "text-muted hover:bg-panel-hover hover:text-text"
+              }`}
+            >
+              {st === "compute"
+                ? t.runpodCenterCompute
+                : st === "logs"
+                  ? t.runpodCenterLogs
+                  : t.runpodCenterVolumes}
+            </button>
+          ))}
+          <Button type="button" variant="ghost" onClick={() => void refreshAll()} disabled={loading}>
+            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+          </Button>
+        </div>
+      </div>
+
+      {(msg || err) && (
+        <div className={`mx-5 mt-3 rounded-lg px-3 py-2 text-[11px] ${err ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>
+          {err || msg}
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto p-5">
+        {tab === "compute" && (
+          <div className="grid gap-3 md:grid-cols-2">
+            {endpoints.map((ep) => {
+              const isPod = ep.kind === "pod";
+              const isStopped = isPod && ep.status && ep.status !== "RUNNING";
+              return (
+                <div key={ep.id} className="space-y-2 rounded-xl border border-border bg-panel p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      {isPod ? <Server size={14} className="text-accent" /> : <Cpu size={14} className="text-accent" />}
+                      <span className="truncate text-[13px] font-semibold text-text">{ep.name || ep.id}</span>
+                    </div>
+                    <Badge tone={isStopped ? "muted" : "accent"}>{ep.status || ep.kind || "serverless"}</Badge>
+                  </div>
+                  <div className="text-[11px] text-muted">
+                    {ep.gpus || "—"} {ep.costPerHr != null ? `· $${ep.costPerHr.toFixed(2)}/h` : ""}
+                  </div>
+                  <div className="truncate font-mono text-[10px] text-faint">{ep.id}</div>
+                  {isPod && ep.podId && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {isStopped ? (
+                        <Button type="button" variant="ghost" onClick={() => void handlePodAction(ep.podId!, "start")}>
+                          <Play size={11} /> {t.runpodPodStart}
+                        </Button>
+                      ) : (
+                        <>
+                          <Button type="button" variant="ghost" onClick={() => void handlePodAction(ep.podId!, "stop")}>
+                            <Square size={11} /> {t.runpodPodStop}
+                          </Button>
+                          <Button type="button" variant="ghost" onClick={() => void handlePodAction(ep.podId!, "restart")}>
+                            <RotateCw size={11} /> {t.runpodPodRestart}
+                          </Button>
+                          <Button type="button" variant="ghost" onClick={() => void handleFreeVram(ep.id)}>
+                            {t.runpodFreeVram}
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => void handleTerminatePod(ep)}
+                        className="ml-auto text-danger hover:bg-danger/10"
+                      >
+                        <Trash2 size={11} /> {t.runpodTerminatePod}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === "logs" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-[12px] text-muted">
+                <Terminal size={14} />
+                <span>{activeEndpointId || "No active Pod"}</span>
+              </div>
+              <Button type="button" variant="ghost" onClick={() => void loadLogs()}>
+                <RefreshCw size={12} /> Refresh
+              </Button>
+            </div>
+            <pre className="max-h-[65vh] overflow-auto rounded-xl border border-border bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
+              {logs.length > 0 ? logs.join("\n") : "No logs loaded."}
+            </pre>
+          </div>
+        )}
+
+        {tab === "volumes" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-panel p-3">
+              <TextInput value={volName} onChange={(e) => setVolName(e.target.value)} placeholder="Volume name" className="w-44" />
+              <TextInput type="number" value={volSize} onChange={(e) => setVolSize(e.target.value)} placeholder="GB" className="w-24" />
+              <TextInput value={volDc} onChange={(e) => setVolDc(e.target.value)} placeholder="EU-RO-1" className="w-28" />
+              <Button type="button" variant="primary" onClick={() => void handleCreateVolume()}>
+                + Create Volume
+              </Button>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              {volumes.map((v) => (
+                <div key={v.id} className="rounded-xl border border-border bg-panel p-3">
+                  <div className="flex items-center gap-2 text-[12px] font-semibold text-text">
+                    <HardDrive size={13} className="text-accent" />
+                    <span>{v.name || v.id}</span>
+                  </div>
+                  <div className="mt-1 text-[11px] text-muted">
+                    {v.size != null ? `${v.size} GB` : "—"} · {v.dataCenterId || v.datacenter || "—"}
+                  </div>
+                  <div className="mt-1 font-mono text-[10px] text-faint">{v.id}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

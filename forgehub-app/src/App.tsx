@@ -43,6 +43,7 @@ import Sidebar from "./components/Sidebar";
 import WildcardManagerModal from "./components/wildcards/WildcardManagerModal";
 import RestoreProjectConfirmModal from "./components/editor/RestoreProjectConfirmModal";
 import VideoEditorView from "./components/editor/VideoEditorView";
+import RunpodControlCenterView from "./components/runpod/RunpodControlCenterView";
 import WorkflowStudioView from "./components/studio/WorkflowStudioView";
 import {
   buildEditorProjectPayload,
@@ -2378,7 +2379,12 @@ export default function App() {
         />
       ) : null}
 
-      {appMode === "studio" ? (
+      {appMode === "runpod" ? (
+        <RunpodControlCenterView
+          client={client}
+          activeEndpointId={endpointId}
+        />
+      ) : appMode === "studio" ? (
         <WorkflowStudioView
           onModeChange={forceSetAppMode}
           registerModeGuard={(fn) => {

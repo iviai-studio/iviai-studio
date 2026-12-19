@@ -967,6 +967,44 @@ def _detect_partner_nodes(
     return found
 
 
+def detect_live_preview_candidates(
+    prompt: dict[str, Any],
+    object_info: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Identify samplers and intermediate preview nodes in an API-format ComfyUI graph."""
+    samplers: list[dict[str, Any]] = []
+    intermediate_nodes: list[dict[str, Any]] = []
+    for nid, node in prompt.items():
+        if not isinstance(node, dict):
+            continue
+        ct = str(node.get("class_type") or "")
+        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        if "Sampler" in ct or ct.startswith("KSampler"):
+            model_input = "model" if isinstance(inputs.get("model"), list) else None
+            if model_input is None:
+                for k, v in inputs.items():
+                    if "model" in k.lower() and isinstance(v, list):
+                        model_input = k
+                        break
+            ct_lower = ct.lower()
+            suggested_taehv = "taeltx2_3.safetensors" if "ltx" in ct_lower else "taeh3.safetensors"
+            samplers.append({
+                "node_id": str(nid),
+                "class_type": ct,
+                "model_input": model_input or "model",
+                "suggested_taehv": suggested_taehv,
+            })
+        elif ct in ("PreviewImage", "SaveImage", "VHS_VideoCombine"):
+            intermediate_nodes.append({
+                "node_id": str(nid),
+                "class_type": ct,
+            })
+    return {
+        "samplers": samplers,
+        "intermediate_nodes": intermediate_nodes,
+    }
+
+
 def inspect_workflow(
     graph: dict[str, Any],
     object_info: dict[str, Any] | None = None,
@@ -1193,6 +1231,7 @@ def inspect_workflow(
         "warnings": warnings,
         "api_graph": api_graph,
         "nodes": nodes_out,
+        "live_preview_candidates": detect_live_preview_candidates(api_graph, object_info),
         "draft_meta": draft_meta.model_dump(),
     }
 
@@ -1392,6 +1431,19 @@ def validate_workflow_meta(
     has_enhance = has_role(params, ROLE_ENHANCER_TOGGLE, group_names)
     schema_version = int(meta_dict.get("schema_version") or 1)
     role_owners: dict[str, list[int]] = {}
+
+    lp_cfg = meta_dict.get("live_preview")
+    if isinstance(lp_cfg, dict) and lp_cfg.get("enabled"):
+        target_nid = str(lp_cfg.get("target_node_id") or "").strip()
+        if target_nid and target_nid not in api_graph:
+            issues.append({
+                "severity": "warning",
+                "code": "live_preview_orphan_target",
+                "message": f"Live preview target_node_id '{target_nid}' is not present in the workflow graph.",
+                "param_index": None,
+                "param_key": None,
+                "fixable": False,
+            })
 
     if schema_version < SCHEMA_VERSION:
         issues.append({

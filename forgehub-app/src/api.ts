@@ -502,16 +502,146 @@ export interface OutputJobLookup {
 
 export interface RunpodEndpoint {
   id: string;
+  podId?: string;
   name: string;
   gpus: string;
   workers?: number;
   workersMin?: number | null;
+  idleTimeout?: number | null;
+  executionTimeout?: number | null;
+  scalerType?: string | null;
+  scalerValue?: number | null;
+  flashboot?: boolean;
+  costPerHr?: number | null;
+  stopAt?: string | null;
+  lastStartedAt?: string | null;
+  uptimeSeconds?: number | null;
   kind?: "serverless" | "pod";
   status?: string;
   port8000?: boolean;
   networkVolumeId?: string;
   networkVolumeName?: string;
   datacenter?: string;
+}
+
+export interface SystemTelemetry {
+  gpu_name?: string | null;
+  vram_total_mb?: number | null;
+  vram_free_mb?: number | null;
+  torch_vram_total_mb?: number | null;
+  torch_vram_free_mb?: number | null;
+  ram_total_mb?: number | null;
+  ram_free_mb?: number | null;
+  comfyui_version?: string | null;
+  pytorch_version?: string | null;
+  disk_vol_free_gb?: number | null;
+  disk_vol_total_gb?: number | null;
+  disk_tmp_free_gb?: number | null;
+}
+
+export interface JobLivePreview {
+  seq: number;
+  media_type: "image" | "video";
+  mime_type: string;
+  url?: string | null;
+  step?: number | null;
+  total_steps?: number | null;
+  node_type?: string | null;
+  updated_at?: number | null;
+}
+
+export interface JobProgress {
+  stage?: string | null;
+  node_id?: string | null;
+  node_type?: string | null;
+  step?: number | null;
+  total_steps?: number | null;
+  progress_pct?: number | null;
+  nodes_done?: number | null;
+  nodes_total?: number | null;
+  message?: string | null;
+  updated_at?: number | null;
+  preview?: JobLivePreview | null;
+}
+
+export interface WorkflowLivePreviewConfig {
+  enabled: boolean;
+  mode: "auto" | "ws_binary" | "video_kj" | "intermediate";
+  target_node_id?: string | null;
+  model_input?: string;
+  taehv_model?: string | null;
+  intermediate_nodes?: string[];
+  default_on?: boolean;
+}
+
+export interface RunpodPlatformHealth {
+  kind: "serverless" | "pod";
+  endpointId: string;
+  reachable: boolean;
+  error?: string;
+  workers?: {
+    idle?: number;
+    initializing?: number;
+    ready?: number;
+    running?: number;
+    throttled?: number;
+  };
+  jobs?: {
+    inQueue?: number;
+    inProgress?: number;
+    completed?: number;
+    failed?: number;
+    retried?: number;
+  };
+  mode?: string;
+  system?: SystemTelemetry | null;
+}
+
+export interface UpdateServerlessConfigRequest {
+  endpoint_id?: string;
+  workers_min?: number;
+  workers_max?: number;
+  idle_timeout?: number;
+  execution_timeout?: number;
+  scaler_type?: "QUEUE_DELAY" | "REQUEST_COUNT";
+  scaler_value?: number;
+  api_key?: string;
+}
+
+export interface UpdateServerlessConfigResponse {
+  endpointId: string;
+  workersMax?: number | null;
+  workersMin?: number | null;
+  idleTimeout?: number | null;
+  executionTimeout?: number | null;
+  scalerType?: string | null;
+  scalerValue?: number | null;
+}
+
+export interface ServerlessPurgeQueueResponse {
+  endpointId: string;
+  removed: number;
+  status: string;
+}
+
+export type PodActionType = "start" | "stop" | "restart";
+
+export interface PodActionResponse {
+  podId: string;
+  action: PodActionType;
+  status?: string;
+}
+
+export interface UpdatePodRequest {
+  name?: string;
+  stop_at?: string | null;
+  api_key?: string;
+}
+
+export interface UpdatePodResponse {
+  podId: string;
+  name?: string | null;
+  stopAt?: string | null;
 }
 
 export interface RunpodEndpointsResponse {
@@ -1396,10 +1526,111 @@ export class ForgeHubClient {
     return res;
   }
 
-  async getRunpodEndpoints(apiKey?: string): Promise<RunpodEndpointsResponse> {
-    const qs = apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : "";
+  previewUrl(jobId: string, seq?: number, download = false): string {
+    const params = new URLSearchParams();
+    if (seq != null) params.set("seq", String(seq));
+    if (download) params.set("download", "1");
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return `${this.baseUrl}/jobs/${encodeURIComponent(jobId)}/preview${qs}`;
+  }
+
+  async getRunpodEndpoints(
+    opts?: string | { apiKey?: string; includeStopped?: boolean },
+  ): Promise<RunpodEndpointsResponse> {
+    const params = new URLSearchParams();
+    if (typeof opts === "string") {
+      if (opts) params.set("api_key", opts);
+    } else if (opts) {
+      if (opts.apiKey) params.set("api_key", opts.apiKey);
+      if (opts.includeStopped) params.set("include_stopped", "true");
+    }
+    const qs = params.toString() ? `?${params.toString()}` : "";
     const data = await this.request<RunpodEndpointsResponse>(`/runpod/endpoints${qs}`);
     return { endpoints: data.endpoints ?? [], warnings: data.warnings };
+  }
+
+  async getRunpodEndpointHealth(endpointId?: string, force = false): Promise<RunpodPlatformHealth> {
+    const params = new URLSearchParams();
+    if (endpointId) params.set("endpoint_id", endpointId);
+    if (force) params.set("force", "true");
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return this.request<RunpodPlatformHealth>(`/runpod/endpoint-health${qs}`);
+  }
+
+  async updateServerlessConfig(
+    body: UpdateServerlessConfigRequest,
+  ): Promise<UpdateServerlessConfigResponse> {
+    return this.request<UpdateServerlessConfigResponse>("/runpod/serverless/config", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async purgeServerlessQueue(
+    endpointId?: string,
+    apiKey?: string,
+  ): Promise<ServerlessPurgeQueueResponse> {
+    return this.request<ServerlessPurgeQueueResponse>("/runpod/serverless/purge-queue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        endpoint_id: endpointId || "",
+        api_key: apiKey || undefined,
+      }),
+    });
+  }
+
+  async podAction(podId: string, action: PodActionType, apiKey?: string): Promise<PodActionResponse> {
+    return this.request<PodActionResponse>(`/runpod/pods/${encodeURIComponent(podId)}/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, api_key: apiKey || undefined }),
+    });
+  }
+
+  async updatePod(podId: string, body: UpdatePodRequest): Promise<UpdatePodResponse> {
+    return this.request<UpdatePodResponse>(`/runpod/pods/${encodeURIComponent(podId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async freePodVram(endpointId?: string): Promise<{ freed: boolean; system?: SystemTelemetry }> {
+    return this.request("/runpod/pod/free", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint_id: endpointId || "" }),
+    });
+  }
+
+  async getPodLogs(endpointId?: string, tail = 200): Promise<{ lines: string[]; prep?: unknown }> {
+    const params = new URLSearchParams();
+    if (endpointId) params.set("endpoint_id", endpointId);
+    params.set("tail", String(tail));
+    return this.request(`/runpod/pod/logs?${params.toString()}`);
+  }
+
+  async listRunpodVolumes(apiKey?: string): Promise<{ volumes: Array<{ id: string; name: string; datacenter?: string; dataCenterId?: string; size?: number; storageTier?: string }> }> {
+    const qs = apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : "";
+    return this.request(`/runpod/volumes${qs}`);
+  }
+
+  async createRunpodVolume(body: { name: string; size_gb: number; datacenter_id: string; storage_tier?: string }): Promise<unknown> {
+    return this.request("/runpod/volumes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async terminateRunpodPod(podId: string, confirmName: string): Promise<unknown> {
+    return this.request(`/runpod/pods/${encodeURIComponent(podId)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm_name: confirmName }),
+    });
   }
 
   async detectRunpodStorage(endpointId?: string, apiKey?: string): Promise<RunpodStorageDetection> {
