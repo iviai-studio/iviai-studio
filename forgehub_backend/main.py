@@ -1027,6 +1027,55 @@ async def runpod_pod_logs(endpoint_id: str = "", tail: int = 200):
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@app.get("/runpod/pod/logs/stream")
+async def runpod_pod_logs_stream(endpoint_id: str = ""):
+    import aiohttp
+    from fastapi.responses import StreamingResponse
+    target = (endpoint_id or SETTINGS.runpod_endpoint_id or "").strip().rstrip("/")
+    if not target or not is_direct_url(target):
+        raise HTTPException(status_code=400, detail="Pod URL is required for log streaming")
+    key = (SETTINGS.runpod_api_key or "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+
+    async def _gen():
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=None, sock_read=60),
+            headers=headers,
+        ) as sess:
+            async with sess.get(f"{target}/logs/stream") as resp:
+                if not resp.ok:
+                    yield f"event: error\ndata: {json.dumps({'error': f'HTTP {resp.status}'})}\n\n"
+                    return
+                async for chunk in resp.content.iter_any():
+                    yield chunk
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
+@app.get("/runpod/manifests")
+async def runpod_manifests():
+    manifests_dir = Path(__file__).resolve().parent.parent.parent / "runpod-forgehub" / "manifests"
+    profiles: list[dict[str, Any]] = []
+    if manifests_dir.is_dir():
+        for p in sorted(manifests_dir.glob("*.txt")):
+            est = ""
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:5]:
+                if line.startswith("# Estimated storage:"):
+                    est = line.removeprefix("# Estimated storage:").strip()
+                    break
+            profiles.append({"name": p.stem, "estimate": est})
+    if not profiles:
+        profiles = [
+            {"name": "core", "estimate": "16.79 GiB (18.03 GB)"},
+            {"name": "mmh3", "estimate": "84.73 GiB (90.97 GB)"},
+            {"name": "ltx25", "estimate": "43.36 GiB (46.56 GB)"},
+            {"name": "qwen21", "estimate": "17.69 GiB (18.99 GB)"},
+            {"name": "krea2", "estimate": "20.71 GiB (22.24 GB)"},
+            {"name": "pimpmypony", "estimate": "13.14 GiB (14.11 GB)"},
+        ]
+    return {"profiles": profiles}
+
+
 @app.post("/runpod/pod/update-models")
 async def runpod_pod_update_models(body: PodUpdateModelsRequest):
     from forgehub_backend.runpod_client import trigger_pod_model_update
@@ -1126,14 +1175,28 @@ async def runpod_create_serverless(body: CreateServerlessRequest):
 async def workflow_preflight(workflow_id: str, endpoint_id: str = ""):
     wf_path = SETTINGS.custom_workflows_dir / f"{workflow_id}.json"
     if not wf_path.is_file():
+        official_dir = Path(__file__).resolve().parent.parent / "workflows"
+        wf_path = official_dir / f"{workflow_id}.json"
+    if not wf_path.is_file():
         raise HTTPException(status_code=404, detail="Workflow not found")
     graph = json.loads(wf_path.read_text(encoding="utf-8"))
     ep = (endpoint_id or SETTINGS.runpod_endpoint_id or "").strip().rstrip("/")
     cached_caps = _endpoint_caps_cache.get(ep)
     caps = cached_caps[1] if cached_caps else {}
+    obj_info = caps.get("object_info") if isinstance(caps.get("object_info"), dict) else None
+    missing_nodes: list[str] = []
+    if isinstance(graph, dict) and obj_info:
+        for nid, node in graph.items():
+            if not isinstance(node, dict):
+                continue
+            ct = node.get("class_type")
+            if ct and ct not in obj_info:
+                label = f"{ct} (#{nid})"
+                if label not in missing_nodes:
+                    missing_nodes.append(label)
     return {
-        "ready": True,
-        "missing_nodes": [],
+        "ready": len(missing_nodes) == 0,
+        "missing_nodes": missing_nodes,
         "missing_models": [],
         "active_profiles": caps.get("profiles") or [],
         "node_count": len(graph) if isinstance(graph, dict) else 0,
@@ -1656,6 +1719,23 @@ async def get_workflow_raw(workflow_id: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     return result[0]
+
+
+@app.get("/workflows/{workflow_id}/doc")
+async def get_workflow_doc(workflow_id: str, lang: str | None = None):
+    from forgehub_backend.models import WorkflowDocResponse
+
+    catalog = _get_catalog()
+    found = catalog.get_workflow_doc(workflow_id, lang=lang)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Workflow documentation not found")
+    doc_path, content = found
+    return WorkflowDocResponse(
+        workflow_id=workflow_id,
+        content=content,
+        filename=doc_path.name,
+        updated_at=doc_path.stat().st_mtime,
+    )
 
 
 def _chat_unavailable() -> bool:

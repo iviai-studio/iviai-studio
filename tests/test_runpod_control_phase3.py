@@ -74,3 +74,7 @@ def test_phase3_routes_free_logs_volumes_pods_serverless_preflight(tmp_path, mon
         assert r_pre.status_code == 200
         assert r_pre.json()["ready"] is True
         assert r_pre.json()["node_count"] == 1
+
+        r_man = client.get("/runpod/manifests")
+        assert r_man.status_code == 200
+        assert len(r_man.json()["profiles"]) >= 1

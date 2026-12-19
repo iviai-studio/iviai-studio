@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, HardDrive, Play, RefreshCw, RotateCw, Server, Square, Terminal, Trash2 } from "lucide-react";
 import type { ForgeHubClient, RunpodEndpoint } from "../../api";
 import { useT } from "../../i18n";
 import { Badge, Button, TextInput } from "../ui";
+import CreatePodModal from "./CreatePodModal";
+import CreateServerlessModal from "./CreateServerlessModal";
 
 interface Props {
   client: ForgeHubClient;
@@ -23,6 +25,67 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
   const [volName, setVolName] = useState("");
   const [volSize, setVolSize] = useState("100");
   const [volDc, setVolDc] = useState("EU-RO-1");
+  const [createPodOpen, setCreatePodOpen] = useState(false);
+  const [createPodCpu, setCreatePodCpu] = useState(false);
+  const [createServerlessOpen, setCreateServerlessOpen] = useState(false);
+  const [logFilter, setLogFilter] = useState("");
+  const [streamingLogs, setStreamingLogs] = useState(false);
+  const logEsRef = useRef<EventSource | null>(null);
+  const [updProfiles, setUpdProfiles] = useState("core,mmh3");
+  const [updMissingOnly, setUpdMissingOnly] = useState(true);
+  const [updDryRun, setUpdDryRun] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      logEsRef.current?.close();
+      logEsRef.current = null;
+    };
+  }, []);
+
+  const toggleLogStream = () => {
+    if (streamingLogs) {
+      logEsRef.current?.close();
+      logEsRef.current = null;
+      setStreamingLogs(false);
+      return;
+    }
+    if (!/^https?:\/\//i.test(activeEndpointId)) return;
+    const es = new EventSource(client.podLogsStreamUrl(activeEndpointId));
+    es.addEventListener("log", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as { line?: string };
+        if (parsed.line) {
+          setLogs((prev) => [...prev.slice(-499), parsed.line!]);
+        }
+      } catch {
+        /* ignore */
+      }
+    });
+    es.onerror = () => {
+      es.close();
+      logEsRef.current = null;
+      setStreamingLogs(false);
+    };
+    logEsRef.current = es;
+    setStreamingLogs(true);
+  };
+
+  const handleUpdateModels = async () => {
+    if (!/^https?:\/\//i.test(activeEndpointId)) return;
+    setErr("");
+    setMsg("");
+    try {
+      await client.triggerPodModelUpdate({
+        endpoint_id: activeEndpointId,
+        profiles: updProfiles,
+        missing_only: updMissingOnly,
+        dry_run: updDryRun,
+      });
+      setMsg("Model update started");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const refreshAll = useCallback(async () => {
     setLoading(true);
@@ -138,6 +201,19 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                   : t.runpodCenterVolumes}
             </button>
           ))}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setCreatePodCpu(false);
+              setCreatePodOpen(true);
+            }}
+          >
+            {t.runpodNewPod}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setCreateServerlessOpen(true)}>
+            {t.runpodNewServerless}
+          </Button>
           <Button type="button" variant="ghost" onClick={() => void refreshAll()} disabled={loading}>
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
           </Button>
@@ -206,18 +282,69 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
 
         {tab === "logs" && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[12px] text-muted">
                 <Terminal size={14} />
                 <span>{activeEndpointId || "No active Pod"}</span>
               </div>
-              <Button type="button" variant="ghost" onClick={() => void loadLogs()}>
-                <RefreshCw size={12} /> Refresh
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <TextInput
+                  value={logFilter}
+                  onChange={(e) => setLogFilter(e.target.value)}
+                  placeholder="Filter logs..."
+                  className="w-40 py-1 text-[11px]"
+                />
+                <Button type="button" variant="ghost" onClick={toggleLogStream}>
+                  {streamingLogs ? "Stop stream" : t.runpodLiveStream}
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => void loadLogs()}>
+                  <RefreshCw size={12} /> Refresh
+                </Button>
+              </div>
             </div>
-            <pre className="max-h-[65vh] overflow-auto rounded-xl border border-border bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
-              {logs.length > 0 ? logs.join("\n") : "No logs loaded."}
+            <pre className="max-h-[45vh] overflow-auto rounded-xl border border-border bg-black/60 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
+              {(() => {
+                const filtered = logFilter.trim()
+                  ? logs.filter((l) => l.toLowerCase().includes(logFilter.trim().toLowerCase()))
+                  : logs;
+                return filtered.length > 0 ? filtered.join("\n") : "No logs loaded.";
+              })()}
             </pre>
+
+            <div className="space-y-2 rounded-xl border border-border bg-panel p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] font-semibold text-text">{t.runpodUpdateModels}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setCreatePodCpu(true);
+                    setCreatePodOpen(true);
+                  }}
+                >
+                  {t.runpodCpuMaintPod}
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
+                <TextInput
+                  value={updProfiles}
+                  onChange={(e) => setUpdProfiles(e.target.value)}
+                  placeholder="core,mmh3"
+                  className="w-40 py-1 font-mono text-[11px]"
+                />
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={updMissingOnly} onChange={(e) => setUpdMissingOnly(e.target.checked)} />
+                  <span>--missing-only</span>
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={updDryRun} onChange={(e) => setUpdDryRun(e.target.checked)} />
+                  <span>--dry-run</span>
+                </label>
+                <Button type="button" variant="primary" onClick={() => void handleUpdateModels()}>
+                  {t.runpodUpdateModels}
+                </Button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -248,6 +375,20 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
           </div>
         )}
       </div>
+
+      <CreatePodModal
+        open={createPodOpen}
+        client={client}
+        defaultCpuMaintenance={createPodCpu}
+        onClose={() => setCreatePodOpen(false)}
+        onCreated={() => void refreshAll()}
+      />
+      <CreateServerlessModal
+        open={createServerlessOpen}
+        client={client}
+        onClose={() => setCreateServerlessOpen(false)}
+        onCreated={() => void refreshAll()}
+      />
     </div>
   );
 }

@@ -36,6 +36,20 @@ export interface Translations {
   filter_video: string;
   filter_audio: string;
   promptAssist: string;
+  workflowDoc: string;
+  workflowDocTitle: string;
+  workflowDocPin: string;
+  workflowDocUnpin: string;
+  workflowDocToc: string;
+  workflowDocCopy: string;
+  workflowDocCopied: string;
+  workflowDocInsertPrompt: string;
+  workflowDocApplyPreset: string;
+  workflowDocPresetApplied: string;
+  workflowDocLoading: string;
+  workflowDocEmpty: string;
+  collapseSidebar: string;
+  expandSidebar: string;
   settings: string;
   library: string;
   jobsGenerating: string;
@@ -356,6 +370,11 @@ export interface Translations {
   stageMedia: string;
   stageExecuting: string;
   stageDownload: string;
+  runpodNewPod: string;
+  runpodNewServerless: string;
+  runpodCpuMaintPod: string;
+  runpodLiveStream: string;
+  runpodUpdateModels: string;
   runpodModeServerless: string;
   runpodModePod: string;
   runpodRemoteWorkersLabel: string;
@@ -1012,6 +1031,20 @@ export const translations: Record<Language, Translations> = {
     filter_video: "Videos",
     filter_audio: "Audio",
     promptAssist: "Prompt assist",
+    workflowDoc: "Guide",
+    workflowDocTitle: "Workflow Guide",
+    workflowDocPin: "Pin side panel",
+    workflowDocUnpin: "Unpin panel",
+    workflowDocToc: "Contents",
+    workflowDocCopy: "Copy",
+    workflowDocCopied: "Copied",
+    workflowDocInsertPrompt: "Use in Prompt",
+    workflowDocApplyPreset: "Apply Recipe",
+    workflowDocPresetApplied: "Applied!",
+    workflowDocLoading: "Loading guide...",
+    workflowDocEmpty: "No documentation available for this workflow.",
+    collapseSidebar: "Hide workflows panel",
+    expandSidebar: "Show workflows panel",
     settings: "Settings",
     library: "Library",
     jobsGenerating: "generating",
@@ -1326,6 +1359,11 @@ export const translations: Record<Language, Translations> = {
     stageMedia: "Media",
     stageExecuting: "Executing",
     stageDownload: "Download",
+    runpodNewPod: "+ New Pod",
+    runpodNewServerless: "+ New Serverless",
+    runpodCpuMaintPod: "Create CPU Maintenance Pod",
+    runpodLiveStream: "Live stream",
+    runpodUpdateModels: "Update models",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (sequential queue)",
     runpodRemoteWorkersLabel: "Remote max workers",
@@ -1964,6 +2002,20 @@ export const translations: Record<Language, Translations> = {
     filter_video: "Video",
     filter_audio: "Audio",
     promptAssist: "Assist prompt",
+    workflowDoc: "Guida",
+    workflowDocTitle: "Guida Workflow",
+    workflowDocPin: "Fissa pannello",
+    workflowDocUnpin: "Sgancia pannello",
+    workflowDocToc: "Indice",
+    workflowDocCopy: "Copia",
+    workflowDocCopied: "Copiato",
+    workflowDocInsertPrompt: "Usa nel Prompt",
+    workflowDocApplyPreset: "Applica Ricetta",
+    workflowDocPresetApplied: "Applicata!",
+    workflowDocLoading: "Caricamento guida...",
+    workflowDocEmpty: "Nessuna documentazione disponibile per questo workflow.",
+    collapseSidebar: "Nascondi pannello workflow",
+    expandSidebar: "Mostra pannello workflow",
     settings: "Impostazioni",
     library: "Libreria",
     jobsGenerating: "in generazione",
@@ -2278,6 +2330,11 @@ export const translations: Record<Language, Translations> = {
     stageMedia: "Media",
     stageExecuting: "Esecuzione",
     stageDownload: "Download",
+    runpodNewPod: "+ Nuovo Pod",
+    runpodNewServerless: "+ Nuovo Serverless",
+    runpodCpuMaintPod: "Crea Pod manutenzione CPU",
+    runpodLiveStream: "Stream live",
+    runpodUpdateModels: "Aggiorna modelli",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (coda sequenziale)",
     runpodRemoteWorkersLabel: "Max worker remoti",
@@ -2916,6 +2973,20 @@ export const translations: Record<Language, Translations> = {
     filter_video: "Vídeos",
     filter_audio: "Audio",
     promptAssist: "Asistente de prompt",
+    workflowDoc: "Guía",
+    workflowDocTitle: "Guía del Workflow",
+    workflowDocPin: "Fijar panel",
+    workflowDocUnpin: "Desfijar panel",
+    workflowDocToc: "Contenido",
+    workflowDocCopy: "Copiar",
+    workflowDocCopied: "Copiado",
+    workflowDocInsertPrompt: "Usar en Prompt",
+    workflowDocApplyPreset: "Aplicar Receta",
+    workflowDocPresetApplied: "¡Aplicada!",
+    workflowDocLoading: "Cargando guía...",
+    workflowDocEmpty: "No hay documentación disponible para este workflow.",
+    collapseSidebar: "Ocultar panel de workflows",
+    expandSidebar: "Mostrar panel de workflows",
     settings: "Ajustes",
     library: "Biblioteca",
     jobsGenerating: "generando",
@@ -3230,6 +3301,11 @@ export const translations: Record<Language, Translations> = {
     stageMedia: "Medios",
     stageExecuting: "Ejecución",
     stageDownload: "Descarga",
+    runpodNewPod: "+ Nuevo Pod",
+    runpodNewServerless: "+ Nuevo Serverless",
+    runpodCpuMaintPod: "Crear Pod mantenimiento CPU",
+    runpodLiveStream: "Stream en vivo",
+    runpodUpdateModels: "Actualizar modelos",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (cola secuencial)",
     runpodRemoteWorkersLabel: "Máx. workers remotos",
@@ -3868,6 +3944,20 @@ export const translations: Record<Language, Translations> = {
     filter_video: "Vídeos",
     filter_audio: "Áudio",
     promptAssist: "Assistente de prompt",
+    workflowDoc: "Guia",
+    workflowDocTitle: "Guia do Workflow",
+    workflowDocPin: "Fixar painel lateral",
+    workflowDocUnpin: "Desafixar painel",
+    workflowDocToc: "Sumário",
+    workflowDocCopy: "Copiar",
+    workflowDocCopied: "Copiado",
+    workflowDocInsertPrompt: "Inserir no Prompt",
+    workflowDocApplyPreset: "Aplicar Receita",
+    workflowDocPresetApplied: "Aplicada!",
+    workflowDocLoading: "Carregando guia...",
+    workflowDocEmpty: "Nenhuma documentação disponível para este workflow.",
+    collapseSidebar: "Ocultar painel de workflows",
+    expandSidebar: "Mostrar painel de workflows",
     settings: "Configurações",
     library: "Biblioteca",
     jobsGenerating: "gerando",
@@ -4182,6 +4272,11 @@ export const translations: Record<Language, Translations> = {
     stageMedia: "Mídia",
     stageExecuting: "Execução",
     stageDownload: "Download",
+    runpodNewPod: "+ Novo Pod",
+    runpodNewServerless: "+ Novo Serverless",
+    runpodCpuMaintPod: "Criar CPU Maintenance Pod",
+    runpodLiveStream: "Stream ao vivo",
+    runpodUpdateModels: "Atualizar modelos",
     runpodModeServerless: "Serverless",
     runpodModePod: "Pod (fila sequencial)",
     runpodRemoteWorkersLabel: "Máx. de workers remotos",

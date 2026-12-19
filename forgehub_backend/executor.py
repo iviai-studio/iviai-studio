@@ -867,6 +867,23 @@ class RunPodServerlessBackend:
         except Exception:
             return
 
+    def _start_comfy_cloud_sse(self, job_id: str, endpoint_id: str) -> None:
+        if job_id in self._sse_tasks:
+            return
+        self._sse_tasks[job_id] = asyncio.create_task(self._listen_comfy_cloud_sse(job_id, endpoint_id))
+
+    async def _listen_comfy_cloud_sse(self, job_id: str, endpoint_id: str) -> None:
+        cc_client = self._comfy_client_for(endpoint_id)
+        try:
+            async for ev_type, data in cc_client.stream_job_events(job_id):
+                mapped = ComfyCloudClient.map_sse_event_to_progress(ev_type, data)
+                if mapped is not None:
+                    await self._ingest_progress(job_id, mapped)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return
+
     def _start_monitor(self, job_id: str, initial_delay: float | None = None) -> None:
         if not self._auto_monitor:
             return
@@ -878,8 +895,11 @@ class RunPodServerlessBackend:
         except RuntimeError:
             return
         ep = self._endpoint_for_job(job_id)
-        if self._provider_for_job(job_id) == "runpod" and is_direct_url(ep):
+        provider = self._provider_for_job(job_id)
+        if provider == "runpod" and is_direct_url(ep):
             self._start_pod_sse(job_id, ep)
+        elif provider == "comfy_cloud":
+            self._start_comfy_cloud_sse(job_id, ep)
         delay = initial_delay if initial_delay is not None else min(max(SETTINGS.runpod_poll_interval, 0.5), 2.5)
         self._tasks[job_id] = asyncio.create_task(self._monitor_job(job_id, initial_delay=delay))
 

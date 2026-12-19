@@ -312,6 +312,33 @@ class ComfyCloudClient:
         resp = await self._request("POST", f"/api/v2/jobs/{encoded}/cancel")
         return resp if isinstance(resp, dict) else {"result": resp}
 
+    async def stream_job_events(self, job_id: str):
+        """Yield (event_type, data_dict) from GET /api/v2/jobs/{id}/events (SSE)."""
+        encoded = urllib.parse.quote(job_id, safe="")
+        headers = {**self.auth_headers(), "Accept": "text/event-stream"}
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=None, sock_read=60),
+            headers=headers,
+        ) as sess:
+            async with sess.get(f"{self.base_url}/api/v2/jobs/{encoded}/events") as resp:
+                if not resp.ok:
+                    return
+                ev_type = ""
+                while not resp.content.at_eof():
+                    raw_line = await resp.content.readline()
+                    if not raw_line:
+                        break
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line.startswith("event:"):
+                        ev_type = line[6:].strip()
+                    elif line.startswith("data:"):
+                        try:
+                            data = json.loads(line[5:].strip())
+                            if isinstance(data, dict):
+                                yield (ev_type or str(data.get("type") or ""), data)
+                        except Exception:
+                            pass
+
     @staticmethod
     def map_sse_event_to_progress(event_type: str, data: dict[str, Any]) -> dict[str, Any] | None:
         """Map a Comfy Cloud SSE event to the unified JobProgress contract."""

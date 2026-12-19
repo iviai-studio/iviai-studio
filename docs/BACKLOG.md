@@ -169,3 +169,13 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Context:** Upstream `v0.4.0` (`cb0d855`) introduced a ~3,350-line layered Image Editor (`imageEditor/`). Deferred to avoid `rembg`/`onnxruntime` PyInstaller bloat, `qwen21-turbo` hardcoding, and `BUSL-1.1` surface while focusing on RunPod Control.
 - **Acceptance Criteria:**
   - [ ] If adopted later, make `rembg` optional (or route background removal to a RunPod workflow), wire `onGenerate` to Workflow Studio V2 workflows, and index `/outputs/save` into the Media Library FTS5 database.
+
+### [P2] Workflow Markdown Docs Phase 3: ChatDrawer Context Injection & Studio Markdown Editor
+- **Type:** Feature
+- **Status:** Open
+- **Context:** Phases 1 and 2 of Workflow Markdown Docs (`WorkflowDocDrawer.tsx`, `GET /workflows/{id}/doc`, `prompt` and `forgehub-preset` interactive blocks) are implemented. Two follow-up capabilities remain:
+  1. Injecting the active workflow's `.md` guide into `ChatDrawer` system context so Prompt Assist automatically respects workflow-specific rules (e.g., FL2VA transition prompting vs R2VA `<Picture 1..3>`).
+  2. Adding `PUT /workflows/{workflow_id}/doc` and a Markdown editor/live-preview tab in `WorkflowStudioView.tsx` for custom workflows.
+- **Acceptance Criteria:**
+  - [ ] Pass resolved workflow Markdown doc into `ChatDrawer` / `/chat` prompt context when available.
+  - [ ] Add `PUT /workflows/{workflow_id}/doc` (restricted to custom workflows) and an editor/preview tab in `WorkflowStudioView.tsx`.

@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Download, EyeOff, History, Images, Maximize2, Music, Play, RotateCcw, Scissors, Wrench, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, Copy, Download, EyeOff, History, Images, Maximize2, Music, PanelLeftOpen, Play, RotateCcw, Scissors, Wrench, X } from "lucide-react";
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountBalancesResponse,
@@ -41,6 +41,7 @@ import PromptTranslatorView from "./components/PromptTranslatorView";
 import RecipeForm from "./components/RecipeForm";
 import SettingsDialog, { SettingsSection } from "./components/SettingsDialog";
 import Sidebar from "./components/Sidebar";
+import WorkflowDocDrawer from "./components/WorkflowDocDrawer";
 import WildcardManagerModal from "./components/wildcards/WildcardManagerModal";
 import RestoreProjectConfirmModal from "./components/editor/RestoreProjectConfirmModal";
 import VideoEditorView from "./components/editor/VideoEditorView";
@@ -594,6 +595,16 @@ export default function App() {
   const [osLocale, setOsLocale] = useState("");
   const [onboarding, setOnboarding] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [docOpen, setDocOpen] = useState(false);
+  const [docPinned, setDocPinned] = useState<boolean>(() => localStorage.getItem("forgehub.docPinned") === "1");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => localStorage.getItem("forgehub.sidebarCollapsed") === "1");
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("forgehub.sidebarCollapsed", next ? "1" : "0");
+      return next;
+    });
+  }, []);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [appMode, setAppModeState] = useState<AppMode>("workflows");
@@ -1650,6 +1661,16 @@ export default function App() {
         } else if (code === "KeyC" || key === "c") {
           e.preventDefault();
           toggleChatDrawer();
+        } else if (code === "KeyD" || key === "d") {
+          if (workflow?.has_doc) {
+            e.preventDefault();
+            setDocOpen((v) => !v);
+          }
+        } else if (code === "KeyB" || key === "b") {
+          if (appMode === "workflows") {
+            e.preventDefault();
+            toggleSidebarCollapsed();
+          }
         } else if (code === "KeyV" || key === "v") {
           e.preventDefault();
           setAppMode("editor");
@@ -1659,6 +1680,9 @@ export default function App() {
         } else if (code === "KeyS" || key === "s") {
           e.preventDefault();
           setAppMode("studio");
+        } else if (code === "KeyR" || key === "r") {
+          e.preventDefault();
+          setAppMode("runpod");
         } else if (code === "KeyH" || key === "h") {
           e.preventDefault();
           toggleOutputsHiddenRef.current();
@@ -2344,21 +2368,24 @@ export default function App() {
         }}
       />
       {appMode === "workflows" ? (
-        <Sidebar
-          workflows={workflows}
-          selectedId={selectedId}
-          onSelect={selectWorkflow}
-          favoriteIds={favoriteIds}
-          onToggleFavorite={toggleFavorite}
-          favoritesOnly={favoritesOnly}
-          onFavoritesOnlyChange={setFavoritesOnly}
-          schemaFilter={schemaFilter}
-          onSchemaFilterChange={setSchemaFilter}
-          hideMigratedV1={hideMigratedV1}
-          onHideMigratedV1Change={setHideMigratedV1}
-          collapsedGroups={collapsedGroups}
-          onToggleGroup={toggleCollapsedGroup}
-        />
+        !sidebarCollapsed && (
+          <Sidebar
+            workflows={workflows}
+            selectedId={selectedId}
+            onSelect={selectWorkflow}
+            favoriteIds={favoriteIds}
+            onToggleFavorite={toggleFavorite}
+            favoritesOnly={favoritesOnly}
+            onFavoritesOnlyChange={setFavoritesOnly}
+            schemaFilter={schemaFilter}
+            onSchemaFilterChange={setSchemaFilter}
+            hideMigratedV1={hideMigratedV1}
+            onHideMigratedV1Change={setHideMigratedV1}
+            collapsedGroups={collapsedGroups}
+            onToggleGroup={toggleCollapsedGroup}
+            onCollapse={toggleSidebarCollapsed}
+          />
+        )
       ) : appMode === "outputs" ? (
         <LibrarySidebar
           facets={libraryFacets}
@@ -2596,6 +2623,17 @@ export default function App() {
         <header className="grid h-[52px] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-border bg-panel/70 px-6 backdrop-blur-md">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
+              {sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={toggleSidebarCollapsed}
+                  title={`${t.expandSidebar} (Ctrl+B)`}
+                  aria-label={t.expandSidebar}
+                  className="inline-flex shrink-0 items-center justify-center rounded-md border border-border bg-panel p-1.5 text-muted transition-colors hover:border-border-strong hover:bg-panel-hover hover:text-text"
+                >
+                  <PanelLeftOpen size={14} />
+                </button>
+              )}
               <div className="truncate text-[15px] font-bold tracking-tight">
                 {workflow ? workflow.name : "Select a workflow"}
               </div>
@@ -2632,6 +2670,21 @@ export default function App() {
               )}
           </div>
           <div className="flex items-center justify-center gap-2">
+            {workflow?.has_doc && (
+              <button
+                type="button"
+                onClick={() => setDocOpen((v) => !v)}
+                title={`${t.workflowDocTitle} (Ctrl+Shift+D)`}
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[12px] font-medium transition-all duration-150 ${
+                  docOpen
+                    ? "border-accent/60 bg-accent/15 text-accent"
+                    : "border-border bg-panel text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
+                }`}
+              >
+                <BookOpen size={13} />
+                {t.workflowDoc}
+              </button>
+            )}
             <button
               type="button"
               onClick={resetCurrentWorkflow}
@@ -2789,8 +2842,9 @@ export default function App() {
         {activeJobsBarNode}
 
         {/* Main */}
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto flex max-w-[1440px] items-start gap-6">
+        <div className="flex min-h-0 flex-1">
+        <main className={docOpen && docPinned ? "min-w-0 flex-1 overflow-y-auto px-4 py-5" : "min-w-0 flex-1 overflow-y-auto p-6"}>
+          <div className={docOpen && docPinned ? "mx-auto flex max-w-none items-start gap-4" : "mx-auto flex max-w-[1440px] items-start gap-6"}>
             {/* Latest output hero + recent filmstrip — fills the left gutter */}
             {!outputsHidden && (
             <aside className="sticky top-0 hidden w-[460px] shrink-0 xl:block 2xl:w-[540px]">
@@ -3015,6 +3069,33 @@ export default function App() {
             </div>
           </div>
         </main>
+        {docOpen && docPinned && workflow?.has_doc && (
+          <WorkflowDocDrawer
+            client={client}
+            workflowId={workflow.id}
+            workflowName={workflow.name}
+            open={true}
+            pinned={true}
+            lang={lang}
+            onClose={() => setDocOpen(false)}
+            onTogglePin={() => {
+              setDocPinned(false);
+              localStorage.setItem("forgehub.docPinned", "0");
+            }}
+            onInsertPrompt={
+              hasRole(workflow.parameters, "primary_prompt")
+                ? (text) => setValue(primaryPromptKey(workflow.parameters) ?? "prompt", text)
+                : undefined
+            }
+            onApplyPreset={(params) => {
+              const validKeys = new Set((workflow.parameters || []).map((p) => p.key));
+              for (const [k, v] of Object.entries(params)) {
+                if (validKeys.has(k)) setValue(k, v);
+              }
+            }}
+          />
+        )}
+        </div>
         </div>
       )}
 
@@ -3177,6 +3258,33 @@ export default function App() {
             : undefined
         }
       />
+
+      {docOpen && !docPinned && workflow?.has_doc && (
+        <WorkflowDocDrawer
+          client={client}
+          workflowId={workflow.id}
+          workflowName={workflow.name}
+          open={true}
+          pinned={false}
+          lang={lang}
+          onClose={() => setDocOpen(false)}
+          onTogglePin={() => {
+            setDocPinned(true);
+            localStorage.setItem("forgehub.docPinned", "1");
+          }}
+          onInsertPrompt={
+            hasRole(workflow.parameters, "primary_prompt")
+              ? (text) => setValue(primaryPromptKey(workflow.parameters) ?? "prompt", text)
+              : undefined
+          }
+          onApplyPreset={(params) => {
+            const validKeys = new Set((workflow.parameters || []).map((p) => p.key));
+            for (const [k, v] of Object.entries(params)) {
+              if (validKeys.has(k)) setValue(k, v);
+            }
+          }}
+        />
+      )}
 
       {onboarding && <OnboardingWizard client={client} onDone={() => setOnboarding(false)} />}
 

@@ -96,6 +96,15 @@ class WorkflowMeta(BaseModel):
     send_comfy_org_key: bool | None = None  # None = inherit Settings.comfy_cloud_send_partner_key
     remote_media_cleanup: Literal["off", "outputs", "all"] | None = None  # None = inherit Settings.comfy_cloud_remote_cleanup
     live_preview: WorkflowLivePreviewConfig | None = None
+    doc_file: str = ""  # optional explicit path to a .md doc file
+    has_doc: bool = False  # derived flag populated by catalog
+
+
+class WorkflowDocResponse(BaseModel):
+    workflow_id: str
+    content: str
+    filename: str
+    updated_at: float
 
 
 class WorkflowListResponse(BaseModel):

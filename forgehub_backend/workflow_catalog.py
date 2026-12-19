@@ -166,6 +166,7 @@ def load_meta(
             meta.requires_endpoint = (meta.provider != "comfy_cloud") and ("endpoint_id" in raw or "endpoint_name" in raw)
         if workflow is not None and not _is_api_format(workflow) and not raw.get("public_endpoint") and not meta.requires_endpoint:
             meta.format = "ui"
+        meta.has_doc = resolve_workflow_doc_path(path, meta) is not None
         return meta
 
     wf_id = _workflow_id(path, base_dir) if base_dir else _slugify(path.stem)
@@ -196,6 +197,63 @@ def load_meta(
         format="api" if is_api else "ui",
         is_custom=is_custom,
     )
+
+
+def _safe_existing_md(candidate: Path, allowed_roots: list[Path]) -> Path | None:
+    try:
+        resolved = candidate.resolve()
+    except OSError:
+        return None
+    if resolved.suffix.lower() != ".md" or not resolved.is_file():
+        return None
+    for root in allowed_roots:
+        try:
+            resolved.relative_to(root.resolve())
+            return resolved
+        except (ValueError, OSError):
+            continue
+    return None
+
+
+def resolve_workflow_doc_path(
+    wf_path: Path,
+    meta: WorkflowMeta,
+    lang: str | None = None,
+) -> Path | None:
+    """Resolve a workflow's Markdown documentation file safely."""
+    repo_docs = Path(__file__).resolve().parents[1] / "docs"
+    wf_docs = SETTINGS.workflow_dir.parent / "docs"
+    allowed_roots = [
+        wf_path.parent,
+        SETTINGS.workflow_dir,
+        SETTINGS.custom_workflows_dir,
+        repo_docs,
+        wf_docs,
+    ]
+    if meta.doc_file:
+        doc_rel = Path(meta.doc_file)
+        if not doc_rel.is_absolute():
+            for base in (wf_path.parent, SETTINGS.workflow_dir, SETTINGS.workflow_dir.parent, Path(__file__).resolve().parents[1]):
+                found = _safe_existing_md(base / doc_rel, allowed_roots)
+                if found is not None:
+                    return found
+
+    candidates: list[Path] = []
+    if lang:
+        norm_lang = lang.strip().lower()
+        if norm_lang:
+            candidates.append(wf_path.with_name(f"{wf_path.stem}.{norm_lang}.md"))
+            if norm_lang == "pt":
+                candidates.append(wf_path.with_name(f"{wf_path.stem}.pt-br.md"))
+    candidates.append(wf_path.with_suffix(".md"))
+    if meta.id:
+        candidates.append(wf_path.with_name(f"{meta.id}.md"))
+
+    for cand in candidates:
+        found = _safe_existing_md(cand, allowed_roots)
+        if found is not None:
+            return found
+    return None
 
 
 class WorkflowCatalog:
@@ -297,6 +355,16 @@ class WorkflowCatalog:
         if found is None:
             return None
         return found[1], found[2]
+
+    def get_workflow_doc(self, workflow_id: str, lang: str | None = None) -> tuple[Path, str] | None:
+        found = self.find_workflow_path(workflow_id)
+        if found is None:
+            return None
+        wf_path, _, meta, _ = found
+        doc_path = resolve_workflow_doc_path(wf_path, meta, lang=lang)
+        if doc_path is None:
+            return None
+        return doc_path, doc_path.read_text(encoding="utf-8")
 
     def save_custom_workflow(
         self,

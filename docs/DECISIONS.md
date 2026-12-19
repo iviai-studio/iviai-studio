@@ -354,3 +354,25 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Context:** Between `970a4fa` (2026-12-02) and `af005aa` (`v0.4.1`), upstream `huchukato/ForgeHub` accumulated 87 commits while this personal fork accumulated 71 commits across Workflow Studio V2, Comfy Cloud, Media Library FTS5, Video Editor, and Job History. A direct `git merge` would cause extensive conflicts across `App.tsx`, `RecipeForm.tsx`, `main.py`, `executor.py`, and `.meta.json` schemas.
 - **Decision:** Adopt a **selective, surgical port** strategy instead of merging upstream history. Port only high-value, low-risk fixes and UX improvements (Tier 1: dedicated-endpoint 422 fix, `OutputLightbox` cost chip, `zip:build` multi-select ZIP download, `RecipeForm` toggle/spinner fixes, RunPod credential links). **Defer** the upstream `v0.4.0` Layered Image Editor (~3,350 lines) because it introduces heavy Python dependencies (`rembg`/`onnxruntime`), hardcodes `qwen21-turbo` for generative fill, lacks Media Library FTS5 indexing on `/outputs/save`, and expands `BUSL-1.1` code surface while current priorities focus on RunPod Control and Global Volumes.
 - **Consequences:** Core fork architecture (Workflow Studio V2, Media Library, Companion workspace) remains clean and conflict-free; Tier 2 upstream features (`LoraPanel` + Civitai API key, Layered Image Editor) can be evaluated independently later.
+
+---
+
+## ADR-030: Unified MiniMax H3 Two-Pass V2 (R2VA + FL2VA) via Chained `MiniMaxH3AddGuide`
+
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** `MiniMaxH3-TwoPass-R2VA.json` only supported Start Frame (`frame_idx: 0`), while `MiniMaxH3-Turbo-FL2VA.json` used `MiniMaxH3ImageToVideo` (which binds `positive` and `latent` to a single resolution, forcing two Qwen3-VL 32B encodes in a Two-Pass pipeline).
+- **Decision:** Create `MiniMaxH3-TwoPass-V2.json` / `.meta.json` (`id: mmh3-twopass-v2`) by chaining a second `MiniMaxH3AddGuide` (`frame_idx: -1` for Last Frame) after the Start Frame guide in both Pass 1 (`30 -> 32 -> 40 -> 33`) and Pass 2 (`30 -> 42 -> 47 -> 43`), keeping `"positive"` as the first link input so `_bypass_nodes` rewires all 4 `(start_frame, end_frame)` combinations transitively. Keep R2VA reference slots optional without a separate toggle via `patch_mode: "media_only"` + `_prune_unfed_loaders`.
+- **Alternatives Considered:** Replacing node `30` with two `MiniMaxH3ImageToVideo` instances (doubles 32B text encoding cost) or adding a separate `enable_r2va` toggle.
+- **Consequences:** One unified Two-Pass workflow supports T2VA, R2VA, I2VA, FL2VA, Last Frame only, and Hybrid (R2VA + FL2VA) with single-pass Qwen3-VL encoding.
+
+---
+
+## ADR-031: Interactive Workflow Markdown Guides via Sidecar `.md` and Safe GFM Rendering
+
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Complex workflows (such as `MiniMax H3 Two-Pass R2VA` and `V2`) have non-obvious prompting rules (`<Picture 1>`, avoiding static descriptions in FL2VA) and parameter combinations.
+- **Decision:** Support sidecar `<stem>.md` (with language fallback `.<lang>.md` / `.pt-br.md`) plus optional `doc_file` in `WorkflowMeta` (bundling `../docs` in Electron `extraResources`). Expose a lightweight `has_doc` flag on `WorkflowMeta` and serve content on demand via `GET /workflows/{workflow_id}/doc` with path-traversal protection. Render safely in `WorkflowDocDrawer.tsx` using `react-markdown` + `remark-gfm` (no `dangerouslySetInnerHTML`), adding interactive `prompt` (Copy / Use in Prompt) and `forgehub-preset` (1-click Apply Recipe) blocks, a resizable pinned/overlay drawer (`forgehub.docWidth`, `forgehub.docPinned`), and a retractable `WORKFLOWS` sidebar (`Ctrl+B`).
+- **Alternatives Considered:** Embedding long HTML/Markdown strings directly in `.meta.json` or opening external browser links.
+- **Consequences:** Keeps `GET /workflows` payloads small, works offline in packaged Electron builds, and turns workflow documentation into an active form-filling assistant.

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ChevronDown, ChevronRight, Clapperboard, Image as ImageIcon, Package, Search, Star, Video } from "lucide-react";
+import { ChevronDown, ChevronRight, Clapperboard, Image as ImageIcon, Package, PanelLeftClose, Search, Star, Video } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Workflow } from "../api";
 import { useT } from "../i18n";
@@ -36,6 +36,7 @@ interface Props {
   onHideMigratedV1Change: (value: boolean) => void;
   collapsedGroups: Set<string>;
   onToggleGroup: (cat: string) => void;
+  onCollapse?: () => void;
 }
 
 export default function Sidebar({
@@ -52,6 +53,7 @@ export default function Sidebar({
   onHideMigratedV1Change,
   collapsedGroups,
   onToggleGroup,
+  onCollapse,
 }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
@@ -108,9 +110,22 @@ export default function Sidebar({
         <h1 className="text-[13px] font-bold uppercase tracking-[0.08em] text-text">
           {t.modeWorkflows}
         </h1>
-        <span className="rounded-md border border-border bg-panel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted">
-          {allCount}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-md border border-border bg-panel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted">
+            {allCount}
+          </span>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              title={`${t.collapseSidebar} (Ctrl+B)`}
+              aria-label={t.collapseSidebar}
+              className="rounded-md p-1 text-muted transition-colors hover:bg-panel-hover hover:text-text"
+            >
+              <PanelLeftClose size={14} />
+            </button>
+          )}
+        </div>
       </div>
       <div className="border-b border-border px-4 py-3">
         <div className="flex items-center gap-1.5">

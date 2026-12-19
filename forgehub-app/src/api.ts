@@ -102,6 +102,15 @@ export interface Workflow {
   schema_version?: number; // 2 = explicit roles (custom/Studio workflows are always 2)
   send_comfy_org_key?: boolean | null; // null/undefined = inherit Settings.comfy_cloud_send_partner_key
   remote_media_cleanup?: RemoteMediaCleanup | null; // null/undefined = inherit Settings.comfy_cloud_remote_cleanup
+  doc_file?: string;
+  has_doc?: boolean;
+}
+
+export interface WorkflowDoc {
+  workflow_id: string;
+  content: string;
+  filename: string;
+  updated_at: number;
 }
 
 export interface DirectorConfig {
@@ -1622,6 +1631,67 @@ export class ForgeHubClient {
     return this.request(`/runpod/pod/logs?${params.toString()}`);
   }
 
+  podLogsStreamUrl(endpointId?: string): string {
+    const params = new URLSearchParams();
+    if (endpointId) params.set("endpoint_id", endpointId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return `${this.baseUrl}/runpod/pod/logs/stream${qs}`;
+  }
+
+  async triggerPodModelUpdate(body: {
+    endpoint_id?: string;
+    profiles?: string;
+    missing_only?: boolean;
+    dry_run?: boolean;
+    prune_models?: boolean;
+    clean_cache?: boolean;
+  }): Promise<{ started: boolean; state?: Record<string, unknown> }> {
+    return this.request("/runpod/pod/update-models", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async getPodMaintenanceStatus(endpointId?: string): Promise<Record<string, unknown>> {
+    const params = new URLSearchParams();
+    if (endpointId) params.set("endpoint_id", endpointId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return this.request(`/runpod/pod/update-models/status${qs}`);
+  }
+
+  async createRunpodPod(spec: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.request("/runpod/pods", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ spec }),
+    });
+  }
+
+  async createRunpodServerless(spec: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.request("/runpod/serverless", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ spec }),
+    });
+  }
+
+  async getRunpodManifests(): Promise<{ profiles: Array<{ name: string; estimate: string }> }> {
+    return this.request("/runpod/manifests");
+  }
+
+  async preflightWorkflow(
+    workflowId: string,
+    endpointId?: string,
+  ): Promise<{ ready: boolean; missing_nodes: string[]; missing_models: string[]; active_profiles: string[]; node_count: number }> {
+    const params = new URLSearchParams();
+    if (endpointId) params.set("endpoint_id", endpointId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return this.request(`/workflows/${encodeURIComponent(workflowId)}/preflight${qs}`, {
+      method: "POST",
+    });
+  }
+
   async listRunpodVolumes(apiKey?: string): Promise<{ volumes: Array<{ id: string; name: string; datacenter?: string; dataCenterId?: string; size?: number; storageTier?: string }> }> {
     const qs = apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : "";
     return this.request(`/runpod/volumes${qs}`);
@@ -2124,6 +2194,11 @@ export class ForgeHubClient {
 
   async getWorkflowRaw(id: string): Promise<Record<string, unknown>> {
     return this.request<Record<string, unknown>>(`/workflows/${id}/raw`);
+  }
+
+  async getWorkflowDoc(id: string, lang?: string): Promise<WorkflowDoc> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    return this.request<WorkflowDoc>(`/workflows/${encodeURIComponent(id)}/doc${qs}`);
   }
 
   async enhancePrompt(params: EnhancePromptParams): Promise<EnhancePromptResult> {
