@@ -43,7 +43,8 @@ def test_detect_live_preview_candidates_and_orphan_warning():
 @pytest.mark.asyncio
 async def test_preview_ingestion_serving_cleanup_and_storage_summary(tmp_path, monkeypatch):
     monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
-    b64_img = base64.b64encode(b"FAKEJPEG").decode()
+    fake_jpeg = b"\xff\xd8\xff\xe0FAKEJPEG"
+    b64_img = base64.b64encode(fake_jpeg).decode()
 
     class PreviewClient:
         async def run(self, payload):
@@ -78,12 +79,12 @@ async def test_preview_ingestion_serving_cleanup_and_storage_summary(tmp_path, m
     # Storage cleanup summary accounts for previews
     summary = get_storage_cleanup_summary(backend.store, tmp_path / "settings.json")
     assert summary["categories"]["previews"]["files"] == 1
-    assert summary["categories"]["previews"]["bytes"] == len(b"FAKEJPEG")
+    assert summary["categories"]["previews"]["bytes"] == len(fake_jpeg)
 
     with TestClient(app) as client:
         r = client.get("/jobs/job-pv/preview?download=1")
         assert r.status_code == 200
-        assert r.content == b"FAKEJPEG"
+        assert r.content == fake_jpeg
         assert "attachment" in r.headers.get("content-disposition", "")
 
     # Cleanup removes preview directory

@@ -16,8 +16,11 @@ import base64
 import copy
 import datetime as dt
 import json
+import logging
 import mimetypes
 import re
+
+logger = logging.getLogger(__name__)
 import threading
 import time
 import urllib.parse
@@ -822,16 +825,17 @@ class RunPodServerlessBackend:
             for k, v in raw["early_texts"].items():
                 merged_texts[str(k)] = str(v)
 
+        preserve = bool(raw.get("_preserve_progress")) and prev_existing is not None
         self._job_progress[job_id] = JobProgress(
-            stage=raw.get("stage"),
-            node_id=raw.get("node_id"),
-            node_type=raw.get("node_type"),
-            step=raw.get("step"),
-            total_steps=raw.get("total_steps"),
-            progress_pct=raw.get("progress_pct"),
-            nodes_done=raw.get("nodes_done"),
-            nodes_total=raw.get("nodes_total"),
-            message=raw.get("message"),
+            stage=raw.get("stage") if (not preserve or raw.get("stage") is not None) else prev_existing.stage,
+            node_id=raw.get("node_id") if raw.get("node_id") is not None else (prev_existing.node_id if preserve else None),
+            node_type=raw.get("node_type") if raw.get("node_type") is not None else (prev_existing.node_type if preserve else None),
+            step=raw.get("step") if raw.get("step") is not None else (prev_existing.step if preserve else None),
+            total_steps=raw.get("total_steps") if raw.get("total_steps") is not None else (prev_existing.total_steps if preserve else None),
+            progress_pct=raw.get("progress_pct") if raw.get("progress_pct") is not None else (prev_existing.progress_pct if preserve else None),
+            nodes_done=raw.get("nodes_done") if raw.get("nodes_done") is not None else (prev_existing.nodes_done if preserve else None),
+            nodes_total=raw.get("nodes_total") if raw.get("nodes_total") is not None else (prev_existing.nodes_total if preserve else None),
+            message=raw.get("message") if raw.get("message") is not None else (prev_existing.message if preserve else None),
             updated_at=raw.get("updated_at"),
             preview=preview_model,
             early_texts=merged_texts or None,
@@ -884,9 +888,23 @@ class RunPodServerlessBackend:
 
     async def _listen_comfy_cloud_sse(self, job_id: str, endpoint_id: str) -> None:
         cc_client = self._comfy_client_for(endpoint_id)
+        preview_seq = self._job_preview_seq.get(job_id, 0)
         try:
             async for ev_type, data in cc_client.stream_job_events(job_id):
-                mapped = ComfyCloudClient.map_sse_event_to_progress(ev_type, data)
+                if ev_type == "status" and str(data.get("status") or "").lower() in (
+                    "completed",
+                    "failed",
+                    "cancelled",
+                    "error",
+                ):
+                    return
+                if ev_type == "preview":
+                    preview_seq += 1
+                    mapped = ComfyCloudClient.map_sse_event_to_progress(
+                        ev_type, data, preview_seq=preview_seq
+                    )
+                else:
+                    mapped = ComfyCloudClient.map_sse_event_to_progress(ev_type, data)
                 if mapped is not None:
                     await self._ingest_progress(job_id, mapped)
         except asyncio.CancelledError:

@@ -329,7 +329,9 @@ class ComfyCloudClient:
                     if not raw_line:
                         break
                     line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
-                    if line.startswith("event:"):
+                    if not line:
+                        ev_type = ""
+                    elif line.startswith("event:"):
                         ev_type = line[6:].strip()
                     elif line.startswith("data:"):
                         try:
@@ -340,23 +342,97 @@ class ComfyCloudClient:
                             pass
 
     @staticmethod
-    def map_sse_event_to_progress(event_type: str, data: dict[str, Any]) -> dict[str, Any] | None:
-        """Map a Comfy Cloud SSE event to the unified JobProgress contract."""
+    def map_sse_event_to_progress(
+        event_type: str,
+        data: dict[str, Any],
+        *,
+        preview_seq: int | None = None,
+    ) -> dict[str, Any] | None:
+        """Map a Comfy Cloud API v2 SSE event to the unified JobProgress contract."""
         if not isinstance(data, dict):
             return None
+        if event_type == "preview":
+            raw_b64 = (
+                data.get("data_base64")
+                or data.get("b64")
+                or data.get("image")
+                or data.get("data")
+            )
+            if isinstance(raw_b64, str) and "," in raw_b64 and raw_b64.lstrip().startswith("data:"):
+                raw_b64 = raw_b64.split(",", 1)[1]
+            url_val = data.get("url")
+            if not (isinstance(raw_b64, str) and raw_b64) and not (isinstance(url_val, str) and url_val):
+                return None
+            mime_type = str(data.get("content_type") or data.get("mime_type") or "image/jpeg")
+            mt_low = mime_type.lower()
+            media_type = "video" if ("video/" in mt_low or "mp4" in mt_low or "webm" in mt_low) else "image"
+            node_raw = data.get("node_id") if data.get("node_id") not in (None, "") else data.get("node")
+            return {
+                "_preserve_progress": True,
+                "stage": "sampling",
+                "node_id": str(node_raw) if node_raw not in (None, "") else None,
+                "node_type": data.get("node_type"),
+                "updated_at": time.time(),
+                "preview": {
+                    "seq": int(data.get("seq") or preview_seq or 1),
+                    "media_type": media_type,
+                    "mime_type": mime_type,
+                    "b64": raw_b64 if isinstance(raw_b64, str) and raw_b64 else None,
+                    "url": url_val if isinstance(url_val, str) and url_val else None,
+                    "updated_at": time.time(),
+                },
+            }
         if event_type in ("progress", "executing", "execution_start"):
-            val = data.get("value")
-            max_v = data.get("max")
-            pct = None
-            if isinstance(val, (int, float)) and isinstance(max_v, (int, float)) and max_v > 0:
-                pct = min(100, max(0, round((val / max_v) * 100)))
+            # Comfy Cloud API v2 uses {value: 0..1, step, steps, current_node, nodes_done, nodes_total};
+            # legacy WS-style events use {value, max, node}. Support both seamlessly.
+            raw_step = data.get("step")
+            raw_steps = data.get("steps") if data.get("steps") is not None else data.get("total_steps")
+            raw_val = data.get("value")
+            raw_max = data.get("max")
+
+            step: int | None = None
+            total_steps: int | None = None
+            pct: int | None = None
+
+            if isinstance(raw_step, (int, float)) and isinstance(raw_steps, (int, float)) and raw_steps > 0:
+                step = int(raw_step)
+                total_steps = int(raw_steps)
+                pct = min(100, max(0, round((step / total_steps) * 100)))
+            elif isinstance(raw_val, (int, float)) and isinstance(raw_max, (int, float)) and raw_max > 0:
+                step = int(raw_val)
+                total_steps = int(raw_max)
+                pct = min(100, max(0, round((step / total_steps) * 100)))
+            elif isinstance(raw_val, (int, float)) and 0.0 <= float(raw_val) <= 1.0:
+                pct = min(100, max(0, round(float(raw_val) * 100)))
+
+            node_raw = (
+                data.get("current_node")
+                if data.get("current_node") not in (None, "")
+                else (data.get("node") if data.get("node") not in (None, "") else data.get("node_id"))
+            )
+            node_id = str(node_raw) if node_raw not in (None, "") else None
+            node_type = data.get("node_type")
+            nodes_done = int(data["nodes_done"]) if isinstance(data.get("nodes_done"), (int, float)) else None
+            nodes_total = int(data["nodes_total"]) if isinstance(data.get("nodes_total"), (int, float)) else None
+
+            default_msg: str | None = None
+            if step is not None and total_steps is not None:
+                default_msg = f"{node_type} · {step}/{total_steps}" if node_type else f"{step}/{total_steps}"
+            elif node_type:
+                default_msg = str(node_type)
+            elif node_id:
+                default_msg = f"Node {node_id}"
+
             return {
                 "stage": "sampling" if event_type == "progress" else "executing",
-                "node_id": str(data.get("node")) if data.get("node") is not None else None,
-                "node_type": data.get("node_type"),
-                "step": int(val) if isinstance(val, (int, float)) else None,
-                "total_steps": int(max_v) if isinstance(max_v, (int, float)) else None,
+                "node_id": node_id,
+                "node_type": node_type,
+                "step": step,
+                "total_steps": total_steps,
                 "progress_pct": pct,
-                "message": data.get("message") or (f"{val}/{max_v}" if val is not None and max_v is not None else None),
+                "nodes_done": nodes_done,
+                "nodes_total": nodes_total,
+                "message": data.get("message") or default_msg,
+                "updated_at": time.time(),
             }
         return None
