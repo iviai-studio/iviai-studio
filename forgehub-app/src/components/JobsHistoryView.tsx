@@ -108,6 +108,9 @@ export default function JobsHistoryView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const reqIdRef = useRef(0);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const previewVideoTimeRef = useRef(0);
+  const previewVideoMutedRef = useRef(true);
+  const previewVideoJobIdRef = useRef<string | null>(null);
 
   const copyText = (key: string, text: string) => {
     if (!text) return;
@@ -822,6 +825,26 @@ export default function JobsHistoryView({
                     loop
                     muted
                     playsInline
+                    onTimeUpdate={(e) => {
+                      previewVideoJobIdRef.current = selectedJob.job_id;
+                      previewVideoTimeRef.current = e.currentTarget.currentTime;
+                    }}
+                    onVolumeChange={(e) => {
+                      previewVideoMutedRef.current = e.currentTarget.muted;
+                    }}
+                    onLoadedMetadata={(e) => {
+                      const el = e.currentTarget;
+                      el.muted = previewVideoMutedRef.current;
+                      if (previewVideoJobIdRef.current !== selectedJob.job_id) {
+                        previewVideoJobIdRef.current = selectedJob.job_id;
+                        previewVideoTimeRef.current = 0;
+                        return;
+                      }
+                      const saved = previewVideoTimeRef.current;
+                      if (saved > 0 && Number.isFinite(el.duration) && saved < el.duration - 0.3) {
+                        el.currentTime = saved;
+                      }
+                    }}
                     className="h-full w-full rounded-lg object-contain"
                   />
                 ) : (

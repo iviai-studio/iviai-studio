@@ -34,6 +34,17 @@ import type {
 import { useT } from "../i18n";
 import { TRANSLATOR_LANGUAGES, getTranslatorLanguageLabel } from "../utils/translatorLanguages";
 
+export interface TranslatorDraft {
+  nativeText: string;
+  englishText: string;
+  nativeLang?: string;
+  provider?: TranslatorProvider;
+  geminiModel?: string;
+  useVisualContext?: boolean;
+}
+
+const PLAYGROUND_STORAGE_KEY = "forgehub_translator_playground";
+
 export interface TranslatorMediaItem {
   id: string;
   kind: "image" | "video";
@@ -70,6 +81,9 @@ interface Props {
   onToggleMediaHidden?: () => void;
   onApply: (englishPrompt: string, translation: PromptTranslation) => void;
   onBackToWorkflow?: () => void;
+  isActive?: boolean;
+  initialDraft?: TranslatorDraft | null;
+  onDraftChange?: (draft: TranslatorDraft | null) => void;
 }
 
 export default function PromptTranslatorView({
@@ -94,6 +108,9 @@ export default function PromptTranslatorView({
   onToggleMediaHidden,
   onApply,
   onBackToWorkflow,
+  isActive = true,
+  initialDraft = null,
+  onDraftChange,
 }: Props) {
   const t = useT();
   const [nativeLang, setNativeLang] = useState(defaultNativeLang);
@@ -126,8 +143,26 @@ export default function PromptTranslatorView({
       return false;
     }
   });
-  const [pgNativeText, setPgNativeText] = useState("");
-  const [pgEnglishText, setPgEnglishText] = useState("");
+  const [pgNativeText, setPgNativeText] = useState(() => {
+    try {
+      const raw = localStorage.getItem(PLAYGROUND_STORAGE_KEY);
+      if (!raw) return "";
+      const parsed = JSON.parse(raw) as { nativeText?: string };
+      return typeof parsed?.nativeText === "string" ? parsed.nativeText : "";
+    } catch {
+      return "";
+    }
+  });
+  const [pgEnglishText, setPgEnglishText] = useState(() => {
+    try {
+      const raw = localStorage.getItem(PLAYGROUND_STORAGE_KEY);
+      if (!raw) return "";
+      const parsed = JSON.parse(raw) as { englishText?: string };
+      return typeof parsed?.englishText === "string" ? parsed.englishText : "";
+    } catch {
+      return "";
+    }
+  });
   const [pgStatus, setPgStatus] = useState<"idle" | "translating" | "synced" | "error">("idle");
   const [pgTranslatingDir, setPgTranslatingDir] = useState<"native" | "english" | null>(null);
   const [pgErrorMsg, setPgErrorMsg] = useState("");
@@ -142,6 +177,10 @@ export default function PromptTranslatorView({
   const describeAbortRef = useRef<AbortController | null>(null);
   const reqIdRef = useRef(0);
   const pgReqIdRef = useRef(0);
+  const hydratedWfRef = useRef<string | undefined | null>(null);
+  const prevExternalEnglishRef = useRef<string>(currentEnglishPrompt);
+  const prevDraftTranslationRef = useRef<PromptTranslation | null>(draftTranslation);
+  const skipNextPersistRef = useRef<boolean>(true);
 
   const hasImageParams = useMemo(() => parameters.some((p) => p.type === "images"), [parameters]);
   const hasVideoParams = useMemo(() => parameters.some((p) => p.type === "video"), [parameters]);
@@ -199,16 +238,53 @@ export default function PromptTranslatorView({
     [mediaItems, selectedMediaId]
   );
 
-  // Sync with workflow prompt / draft on mount or workflow change
+  // Persist playground textboxes in localStorage
   useEffect(() => {
-    setNativeLang(draftTranslation?.native_lang || defaultNativeLang);
-    setProvider(defaultProvider);
-    setGeminiModel(defaultGeminiModel || "gemini-2.5-flash");
+    try {
+      if (!pgNativeText && !pgEnglishText) {
+        localStorage.removeItem(PLAYGROUND_STORAGE_KEY);
+      } else {
+        localStorage.setItem(
+          PLAYGROUND_STORAGE_KEY,
+          JSON.stringify({ nativeText: pgNativeText, englishText: pgEnglishText })
+        );
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [pgNativeText, pgEnglishText]);
+
+  // Effect A: Hydrate on mount or when workflowId changes
+  useEffect(() => {
+    if (hydratedWfRef.current !== null && hydratedWfRef.current !== workflowId) {
+      abortRef.current?.abort();
+      describeAbortRef.current?.abort();
+    }
+    hydratedWfRef.current = workflowId;
+    skipNextPersistRef.current = true;
+    prevExternalEnglishRef.current = currentEnglishPrompt;
+    prevDraftTranslationRef.current = draftTranslation;
+
     setErrorMsg("");
     setWarningMsg("");
     setStatus("idle");
     setTranslatingDir(null);
     setImageZoom(false);
+
+    if (initialDraft) {
+      setNativeLang(initialDraft.nativeLang || draftTranslation?.native_lang || defaultNativeLang);
+      setProvider(initialDraft.provider || defaultProvider);
+      setGeminiModel(initialDraft.geminiModel || defaultGeminiModel || "gemini-2.5-flash");
+      setUseVisualContext(Boolean(initialDraft.useVisualContext));
+      setNativeText(initialDraft.nativeText);
+      setEnglishText(initialDraft.englishText);
+      setDivergenceOpen(false);
+      return;
+    }
+
+    setNativeLang(draftTranslation?.native_lang || defaultNativeLang);
+    setProvider(defaultProvider);
+    setGeminiModel(defaultGeminiModel || "gemini-2.5-flash");
 
     const trimmedCurrent = currentEnglishPrompt.trim();
     const trimmedDraftEn = (draftTranslation?.english_prompt || "").trim();
@@ -227,7 +303,65 @@ export default function PromptTranslatorView({
       setEnglishText(currentEnglishPrompt);
       setDivergenceOpen(false);
     }
-  }, [currentEnglishPrompt, draftTranslation, defaultNativeLang, defaultProvider, defaultGeminiModel]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workflowId]);
+
+  // Effect B: React to external edits on the same workflow
+  useEffect(() => {
+    if (
+      currentEnglishPrompt === prevExternalEnglishRef.current &&
+      draftTranslation === prevDraftTranslationRef.current
+    ) {
+      return;
+    }
+    const draftTranslationChanged = draftTranslation !== prevDraftTranslationRef.current;
+    prevExternalEnglishRef.current = currentEnglishPrompt;
+    prevDraftTranslationRef.current = draftTranslation;
+
+    if (
+      currentEnglishPrompt === englishText &&
+      (!draftTranslation || draftTranslation.native_prompt === nativeText)
+    ) {
+      setDivergenceOpen(false);
+      return;
+    }
+
+    skipNextPersistRef.current = true;
+    if (draftTranslationChanged) {
+      setNativeLang(draftTranslation?.native_lang || defaultNativeLang);
+      setNativeText(draftTranslation?.native_prompt || "");
+      setEnglishText(currentEnglishPrompt || draftTranslation?.english_prompt || "");
+      setDivergenceOpen(false);
+      setStatus("idle");
+    } else if (
+      nativeText.trim() &&
+      currentEnglishPrompt.trim() &&
+      currentEnglishPrompt.trim() !== englishText.trim()
+    ) {
+      setEnglishText(currentEnglishPrompt);
+      setDivergenceOpen(true);
+    } else {
+      setEnglishText(currentEnglishPrompt);
+      setDivergenceOpen(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentEnglishPrompt, draftTranslation]);
+
+  // Effect C: Persist working draft up to App.tsx
+  useEffect(() => {
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
+    onDraftChange?.({
+      nativeText,
+      englishText,
+      nativeLang,
+      provider,
+      geminiModel,
+      useVisualContext,
+    });
+  }, [nativeText, englishText, nativeLang, provider, geminiModel, useVisualContext, onDraftChange]);
 
   const fetchGeminiModels = useCallback(async () => {
     setGeminiModelsLoading(true);
@@ -418,6 +552,7 @@ export default function PromptTranslatorView({
   }, []);
 
   useEffect(() => {
+    if (!isActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && !e.shiftKey && e.key === "Enter") {
         e.preventDefault();
@@ -431,7 +566,7 @@ export default function PromptTranslatorView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [nativeText, englishText, nativeLang, provider, onApply]);
+  }, [isActive, nativeText, englishText, nativeLang, provider, onApply]);
 
   const attachOutputFile = async (o: OutputFile) => {
     try {

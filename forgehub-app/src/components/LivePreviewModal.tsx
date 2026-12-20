@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Download, Square, X } from "lucide-react";
 import type { ForgeHubClient, JobProgress } from "../api";
 import { useT } from "../i18n";
@@ -23,6 +24,9 @@ export default function LivePreviewModal({
   onCancelJob,
 }: Props) {
   const t = useT();
+  const previewVideoTimeRef = useRef(0);
+  const previewVideoMutedRef = useRef(true);
+  const previewVideoJobIdRef = useRef<string | null>(null);
   if (!open) return null;
 
   const preview = progress?.preview;
@@ -70,6 +74,27 @@ export default function LivePreviewModal({
               autoPlay
               loop
               muted
+              playsInline
+              onTimeUpdate={(e) => {
+                previewVideoJobIdRef.current = jobId;
+                previewVideoTimeRef.current = e.currentTarget.currentTime;
+              }}
+              onVolumeChange={(e) => {
+                previewVideoMutedRef.current = e.currentTarget.muted;
+              }}
+              onLoadedMetadata={(e) => {
+                const el = e.currentTarget;
+                el.muted = previewVideoMutedRef.current;
+                if (previewVideoJobIdRef.current !== jobId) {
+                  previewVideoJobIdRef.current = jobId;
+                  previewVideoTimeRef.current = 0;
+                  return;
+                }
+                const saved = previewVideoTimeRef.current;
+                if (saved > 0 && Number.isFinite(el.duration) && saved < el.duration - 0.3) {
+                  el.currentTime = saved;
+                }
+              }}
               className="h-full w-full rounded-lg object-contain"
             />
           ) : (

@@ -42,7 +42,7 @@ import OutputsGallery, { GALLERY_PAGE_SIZES, GalleryPaginationMode } from "./com
 import OutputLightbox from "./components/OutputLightbox";
 import OutputsLibraryView from "./components/OutputsLibraryView";
 import OutputThumb, { isAudioFile, isVideoFile } from "./components/OutputThumb";
-import PromptTranslatorView from "./components/PromptTranslatorView";
+import PromptTranslatorView, { type TranslatorDraft } from "./components/PromptTranslatorView";
 import RecipeForm from "./components/RecipeForm";
 import SettingsDialog, { SettingsSection } from "./components/SettingsDialog";
 import Sidebar from "./components/Sidebar";
@@ -80,6 +80,7 @@ interface WorkflowDraft {
   imageSlots: Record<string, string[]>;
   jobTexts: Record<string, string>;
   promptTranslation?: PromptTranslation | null;
+  translatorDraft?: TranslatorDraft | null;
 }
 
 const DRAFTS_STORAGE_KEY = "forgehub.workflowDrafts";
@@ -107,6 +108,10 @@ function loadStoredDrafts(): Record<string, WorkflowDraft> {
         values: e.values && typeof e.values === "object" ? { ...e.values } : {},
         imageSlots: e.imageSlots && typeof e.imageSlots === "object" ? { ...e.imageSlots } : {},
         jobTexts: e.jobTexts && typeof e.jobTexts === "object" ? { ...e.jobTexts } : {},
+        promptTranslation:
+          e.promptTranslation && typeof e.promptTranslation === "object" ? e.promptTranslation : null,
+        translatorDraft:
+          e.translatorDraft && typeof e.translatorDraft === "object" ? e.translatorDraft : null,
       };
     }
     return out;
@@ -135,6 +140,8 @@ function sanitizeDraftForStorage(draft: WorkflowDraft): WorkflowDraft {
     values: cleanValues,
     imageSlots: cleanSlots,
     jobTexts: draft.jobTexts || {},
+    promptTranslation: draft.promptTranslation ?? null,
+    translatorDraft: draft.translatorDraft ?? null,
   };
 }
 
@@ -153,7 +160,7 @@ function saveStoredDrafts(drafts: Record<string, WorkflowDraft>): void {
 function restoreWorkflowDraft(wf: Workflow, draft: WorkflowDraft | undefined): WorkflowDraft {
   const defaults = buildWorkflowDefaults(wf);
   if (!draft) {
-    return { values: defaults, imageSlots: {}, jobTexts: {} };
+    return { values: defaults, imageSlots: {}, jobTexts: {}, promptTranslation: null, translatorDraft: null };
   }
   const merged: Record<string, unknown> = { ...defaults, ...(draft.values || {}) };
   for (const p of wf.parameters || []) {
@@ -184,6 +191,8 @@ function restoreWorkflowDraft(wf: Workflow, draft: WorkflowDraft | undefined): W
     values: merged,
     imageSlots: restoredSlots,
     jobTexts: { ...(draft.jobTexts || {}) },
+    promptTranslation: draft.promptTranslation ?? null,
+    translatorDraft: draft.translatorDraft ?? null,
   };
 }
 
@@ -593,6 +602,8 @@ export default function App() {
   const [chatEnabled, setChatEnabled] = useState(false);
   const [defaultEnhancerEngine, setDefaultEnhancerEngine] = useState<EnhancerEngine>("qwenvl");
   const [promptTranslation, setPromptTranslation] = useState<PromptTranslation | null>(null);
+  const [translatorDraft, setTranslatorDraft] = useState<TranslatorDraft | null>(null);
+  const [translatorMounted, setTranslatorMounted] = useState(false);
   const [translatorNativeLang, setTranslatorNativeLang] = useState("auto");
   const [translatorProvider, setTranslatorProvider] = useState<TranslatorProvider>("google_free");
   const [translatorGeminiModel, setTranslatorGeminiModel] = useState("gemini-2.5-flash");
@@ -613,6 +624,10 @@ export default function App() {
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [appMode, setAppModeState] = useState<AppMode>("workflows");
+
+  useEffect(() => {
+    if (appMode === "translate") setTranslatorMounted(true);
+  }, [appMode]);
   const appModeRef = useRef<AppMode>("workflows");
   appModeRef.current = appMode;
   const lastNonOutputsModeRef = useRef<AppMode>("workflows");
@@ -1324,6 +1339,10 @@ export default function App() {
       values: patch.values ?? prev.values,
       imageSlots: patch.imageSlots ?? prev.imageSlots,
       jobTexts: patch.jobTexts ?? prev.jobTexts,
+      promptTranslation:
+        patch.promptTranslation !== undefined ? patch.promptTranslation : (prev.promptTranslation ?? null),
+      translatorDraft:
+        patch.translatorDraft !== undefined ? patch.translatorDraft : (prev.translatorDraft ?? null),
     };
     saveStoredDrafts(draftsRef.current);
   }, []);
@@ -1342,11 +1361,13 @@ export default function App() {
         imageSlots: pending.imageSlots,
         jobTexts: pending.texts,
         promptTranslation: (pending as { promptTranslation?: PromptTranslation | null }).promptTranslation ?? null,
+        translatorDraft: null,
       });
       setValues(pending.values);
       setImageSlots(pending.imageSlots);
       setJobTexts(pending.texts);
       setPromptTranslation((pending as { promptTranslation?: PromptTranslation | null }).promptTranslation ?? null);
+      setTranslatorDraft(null);
       setError(pending.notice);
       return;
     }
@@ -1374,7 +1395,8 @@ export default function App() {
     setValues(restored.values);
     setImageSlots(restored.imageSlots);
     setJobTexts(restored.jobTexts);
-    setPromptTranslation(draftsRef.current[selectedId]?.promptTranslation ?? null);
+    setPromptTranslation(restored.promptTranslation ?? null);
+    setTranslatorDraft(restored.translatorDraft ?? null);
     setError("");
 
     // Quietly prune any local uploaded media from a previous session that no longer exists on disk.
@@ -2395,11 +2417,13 @@ export default function App() {
         imageSlots: restoredSlots,
         jobTexts: restoredTexts,
         promptTranslation: job.prompt_translation ?? null,
+        translatorDraft: null,
       });
       setValues(merged);
       setImageSlots(restoredSlots);
       setJobTexts(restoredTexts);
       setPromptTranslation(job.prompt_translation ?? null);
+      setTranslatorDraft(null);
       setError(notice);
     } else {
       pendingImportRef.current = {
@@ -2651,6 +2675,62 @@ export default function App() {
         />
       ) : null}
 
+      {(translatorMounted || appMode === "translate") && (
+        <div className={appMode === "translate" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
+          <PromptTranslatorView
+            isActive={appMode === "translate"}
+            initialDraft={translatorDraft}
+            onDraftChange={(draft) => {
+              setTranslatorDraft(draft);
+              if (workflow) {
+                writeDraft(workflow.id, { translatorDraft: draft });
+              }
+            }}
+            client={client}
+            workflowId={workflow?.id}
+            workflowName={workflow?.name || workflow?.id || ""}
+            defaultNativeLang={resolveNativeLanguage(translatorNativeLang, osLocale, lang)}
+            defaultProvider={translatorProvider}
+            defaultGeminiModel={translatorGeminiModel}
+            geminiKeySet={translatorGeminiKeySet}
+            onSaveTranslatorDefaults={async (updates) => {
+              const s = await client.saveSettings(updates);
+              setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
+              setTranslatorGeminiModel(s.translator_gemini_model || "gemini-2.5-flash");
+              setTranslatorGeminiKeySet(Boolean(s.translator_gemini_api_key_set));
+            }}
+            currentEnglishPrompt={String(values[primaryPromptKey(workflow?.parameters)] ?? "")}
+            draftTranslation={promptTranslation}
+            parameters={workflow?.parameters || []}
+            values={values}
+            imageSlots={imageSlots}
+            setValue={setValue}
+            setImageSlots={setImageSlots}
+            onUseOutputAsInput={useAsInput}
+            onOpenOutputsDrawer={() => setGalleryOpen(true)}
+            mediaHidden={outputsHidden}
+            onToggleMediaHidden={toggleOutputsHidden}
+            onApply={(englishPrompt, translation) => {
+              const pk = primaryPromptKey(workflow?.parameters);
+              setValue(pk, englishPrompt);
+              setPromptTranslation(translation);
+              setTranslatorDraft(null);
+              if (workflow) {
+                writeDraft(workflow.id, {
+                  values: { ...values, [pk]: englishPrompt },
+                  imageSlots,
+                  jobTexts,
+                  promptTranslation: translation,
+                  translatorDraft: null,
+                });
+              }
+              setAppMode("workflows");
+            }}
+            onBackToWorkflow={() => setAppMode("workflows")}
+          />
+        </div>
+      )}
+
       {appMode === "runpod" ? (
         <RunpodControlCenterView
           client={client}
@@ -2724,49 +2804,7 @@ export default function App() {
           onUseFileAsInput={(file) => useAsInput(file)}
           onNotify={(msg) => showUiToast(msg, false)}
         />
-      ) : appMode === "translate" ? (
-        <PromptTranslatorView
-          client={client}
-          workflowId={workflow?.id}
-          workflowName={workflow?.name || workflow?.id || ""}
-          defaultNativeLang={resolveNativeLanguage(translatorNativeLang, osLocale, lang)}
-          defaultProvider={translatorProvider}
-          defaultGeminiModel={translatorGeminiModel}
-          geminiKeySet={translatorGeminiKeySet}
-          onSaveTranslatorDefaults={async (updates) => {
-            const s = await client.saveSettings(updates);
-            setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
-            setTranslatorGeminiModel(s.translator_gemini_model || "gemini-2.5-flash");
-            setTranslatorGeminiKeySet(Boolean(s.translator_gemini_api_key_set));
-          }}
-          currentEnglishPrompt={String(values[primaryPromptKey(workflow?.parameters)] ?? "")}
-          draftTranslation={promptTranslation}
-          parameters={workflow?.parameters || []}
-          values={values}
-          imageSlots={imageSlots}
-          setValue={setValue}
-          setImageSlots={setImageSlots}
-          onUseOutputAsInput={useAsInput}
-          onOpenOutputsDrawer={() => setGalleryOpen(true)}
-          mediaHidden={outputsHidden}
-          onToggleMediaHidden={toggleOutputsHidden}
-          onApply={(englishPrompt, translation) => {
-            const pk = primaryPromptKey(workflow?.parameters);
-            setValue(pk, englishPrompt);
-            setPromptTranslation(translation);
-            if (workflow) {
-              writeDraft(workflow.id, {
-                values: { ...values, [pk]: englishPrompt },
-                imageSlots,
-                jobTexts,
-                promptTranslation: translation,
-              });
-            }
-            setAppMode("workflows");
-          }}
-          onBackToWorkflow={() => setAppMode("workflows")}
-        />
-      ) : appMode === "history" ? (
+      ) : appMode === "translate" ? null : appMode === "history" ? (
         <JobsHistoryView
           client={client}
           workflows={workflows}
@@ -3298,8 +3336,9 @@ export default function App() {
                   promptTranslation={promptTranslation}
                   onPromptTranslationChange={(pt) => {
                     setPromptTranslation(pt);
+                    setTranslatorDraft(null);
                     if (workflow) {
-                      writeDraft(workflow.id, { values, imageSlots, jobTexts, promptTranslation: pt });
+                      writeDraft(workflow.id, { values, imageSlots, jobTexts, promptTranslation: pt, translatorDraft: null });
                     }
                   }}
                   onOpenTranslator={() => setAppMode("translate")}
