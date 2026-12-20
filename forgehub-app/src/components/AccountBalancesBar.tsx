@@ -88,6 +88,11 @@ export default function AccountBalancesBar({ balances, refreshingProvider = null
               ? `$${runpod.balance_usd.toFixed(2)}`
               : "—"}
           </span>
+          {runpod.available && runpod.balance_usd !== null && activePodCostPerHr && activePodCostPerHr > 0 && (
+            <span className="text-[10px] opacity-75">
+              (~{(runpod.balance_usd / activePodCostPerHr).toFixed(1)}h)
+            </span>
+          )}
           {isRefreshing("runpod") && <RefreshCw size={10} className="animate-spin opacity-70" />}
         </button>
       )}

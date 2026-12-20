@@ -1,5 +1,5 @@
 - Importar arquivos de midia para a pasta de output 
-- Nova ferramenta para criação e manutenção de pods, serverless pods, network storage no runpod visando cria-los, inicializar os repositórios de modelos, custom nodes, etc.
+- [x] Nova ferramenta para criação e manutenção de pods, serverless pods, network storage no runpod visando cria-los, inicializar os repositórios de modelos, custom nodes, etc. (concluído via `RUNPOD_CONTROL_PHASE1_PLAN.md`, `RUNPOD_CONTROL_PHASE2_PLAN.md` e `RUNPOD_CONTROL_PHASE3_PLAN.md`)
 	- Melhorar script de inicialização e update do runpd-forgehub para baixar e atualizar modelos (do network storage) e atualizar custom nodes na engine de geração
 	- Mudar inicialização do forgehub para alinhar as minhas modificações relativas ao runpod-forgehub, e possibilidade de uso do comfy.org (Chave)
 	- Mudar README.md para alinhar aos minha padronização.

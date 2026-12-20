@@ -35,21 +35,12 @@ Self-contained pending items, technical debt, and next steps so any future promp
 
 ### [P1] RunPod Live Preview & Mid-Flight Download (`MiniMaxH3 I2VA` / `T2I` + Provider-Agnostic Base)
 - **Type:** Feature
-- **Status:** Open
-- **Context:** Allow users to view and download intermediate video/image previews for `MiniMaxH3-Turbo-I2VA.json` and `MiniMaxH3-Image-Txt2Img.json` **while the RunPod job is still running** (Serverless or Pod), enabling early cancellation of unwanted generations.
-  - **Architecture:** Do **not** spawn a 2nd concurrent job (RunPod Serverless `/run` will not route to the busy worker and would cause GPU contention/OOM). Instead, the running job captures intermediate previews via `ModelPreviewOverrideKJ` (`ComfyUI-KJNodes`, already in `runpod-minimax-h3/Dockerfile`) + `taeh3.safetensors` (`models/vae_approx/`, ~22.7 MB from `madebyollin/taehv`) over local ComfyUI WebSocket (`kj_preview_override`), encoding MP4/WebP or JPEG asynchronously (~0.1s/step) and publishing via `runpod.serverless.progress_update` / `_pod_progress_fn`.
-  - **Provider-Agnostic Base:** `JobLivePreview`, `data/storage/previews/{job_id}/`, `GET /jobs/{job_id}/preview`, `ActiveJobsBar.tsx`, and `LivePreviewModal.tsx` must be provider-agnostic so Comfy Cloud SSE (`/api/v2/jobs/{id}/events`) can reuse them.
-  - **Multi-Repo Scope:**
-    1. `runpod-minimax-h3`: `models-manifest.txt` (`vae_approx/taeh3.safetensors`), `handler.py` (`--preview-method taesd` fallback, `_configure_live_preview(prompt, inputs)` for both `_patch` and `_patch_media_only`, `aiohttp` WS in `_queue_and_wait()`, `_ProgressReporter` with keep-latest queue of size 1, monotonic `seq`, ~1s throttle, mandatory drain before final return, hybrid transport `<= 512 KB` inline `preview.b64` / `> 512 KB` S3 or Pod `/files/{job_id}/...`), `pod_server.py` (`_pod_progress_fn` + `POD_FILES_DIR` cleanup), Docker rebuild.
-    2. `ForgeHub/workflows/`: insert `ModelPreviewOverrideKJ` in `MiniMaxH3-Turbo-I2VA.json` (between `105:193` and `105:16`, keeping `105:9` wired to `105:193`) and `MiniMaxH3-Image-Txt2Img.json` (between `23:30` and `23:7`); add `supports_live_preview: true`, `live_preview`, and `preview_audio` to their `.meta.json`.
-    3. `forgehub_backend/`: `models.py` (`JobLivePreview`, `WorkflowMeta.supports_live_preview`), `executor.py` (ingest `output._type == "live_preview"` on `IN_PROGRESS` when `seq > last_seq`, atomic write to `storage/previews/{job_id}/latest.{ext}`, ~2s adaptive polling, cleanup), `main.py` & `files.py` (`GET /jobs/{job_id}/preview?download=1` with `Cache-Control: no-store`, include `storage/previews` in storage cleanup).
-    4. `forgehub-app/`: `api.ts`, `ActiveJobsBar.tsx`, `LivePreviewModal.tsx` (double-buffered `<video>`/`<img>`, early `job.texts`, Download & Cancel actions), `App.tsx`, `i18n.ts` (4 locales).
+- **Status:** Completed (generalized & delivered via `RUNPOD_CONTROL_PHASE2_PLAN.md` + `RUNPOD_CONTROL_PHASE3_PLAN.md`)
+- **Context:** Generalized to all V2 workflows via non-destructive in-memory `ModelPreviewOverrideKJ` injection (all samplers, `preview_frames=240`, auto-wired `audio_vae` & LTX `taeltx2_3`, real-time `preview_fps`), `--preview-method taesd` fallback, 512 KB hybrid inline/offload cutoff, provider-agnostic `JobLivePreview`, inline preview in `JobsHistoryView` + `LivePreviewModal` with timestamp persistence, mid-flight download, early abort (`/interrupt`), per-generation toggle in `RecipeForm`, and declarative Studio config.
 - **Acceptance Criteria:**
-  - [x] **Phase A (`runpod-forgehub`):** Unit tests pass for WS progress, `ModelPreviewOverrideKJ` non-destructive injection + fallback, 512 KB hybrid cutoff, and Pod SSE `/events/{id}`.
-  - [x] **Phase C (`ForgeHub` Backend):** In-memory `JobProgress`, `GET /jobs/{id}/preview?download=1`, `data/storage/previews/` cleanup & Storage Cleanup accounting, and `detect_live_preview_candidates`.
-  - [ ] **Phase D (`forgehub-app/` & Live E2E):** Wire `LivePreviewModal` trigger into `ActiveJobsBar.tsx`, add Live Preview config UI in `WorkflowStudioView.tsx`, add `CreatePodModal`/`CreateServerlessModal` wizards in `RunpodControlCenterView.tsx`, hook background Comfy Cloud SSE stream consumer in `executor.py`, and run live E2E RunPod verification.
-  - [ ] **Phase C (`forgehub_backend/`):** `pytest` covers `live_preview` ingestion, `GET /jobs/{id}/preview?download=1`, job completion/cancellation cleanup, and storage cleanup.
-  - [ ] **Phase D (`forgehub-app/`):** `npm.cmd run build` (`tsc --noEmit`) clean + live E2E RunPod test (T2I & I2VA) with mid-flight preview, download, and early cancellation.
+  - [x] **Phase A (`runpod-forgehub`):** Unit tests pass for WS progress, `ModelPreviewOverrideKJ` non-destructive multi-sampler injection + fallback, 512 KB hybrid cutoff, magic-byte validation, and Pod SSE `/events/{id}`.
+  - [x] **Phase C (`ForgeHub` Backend):** In-memory `JobProgress`, `GET /jobs/{id}/preview?download=1`, `data/storage/previews/` atomic write + stale-extension cleanup & Storage Cleanup accounting, and `detect_live_preview_candidates`.
+  - [x] **Phase D (`forgehub-app/` & Live E2E):** Inline & modal live preview (`JobsHistoryView.tsx`, `LivePreviewModal.tsx`, `ActiveJobsBar.tsx`), Live Preview config UI in `WorkflowStudioView.tsx`, per-generation toggle in `RecipeForm.tsx`, and verified live E2E on RunPod with full-duration video preview and early cancellation.
 
 ### [P2] AI-Powered Image Cataloging & Image-to-Prompt Reverse Engineering (`Qwen3.8-27B` / Multimodal LLM)
 - **Type:** Feature
@@ -69,10 +60,10 @@ Self-contained pending items, technical debt, and next steps so any future promp
 
 ### [P2] Real-Time Progress via Comfy Cloud SSE (`/api/v2/jobs/{id}/events`)
 - **Type:** Feature
-- **Status:** Open
-- **Context:** Comfy Cloud monitoring currently polls `GET /api/v2/jobs/{id}` without consuming the SSE stream `GET /api/v2/jobs/{id}/events` for per-node/step progress.
+- **Status:** Completed (delivered via `RUNPOD_CONTROL_PHASE3_PLAN.md` Phase 3C)
+- **Context:** Comfy Cloud monitoring consumes `GET /api/v2/jobs/{id}/events` SSE via `ComfyCloudClient.stream_job_events` and `JobExecutor._listen_comfy_cloud_sse`, feeding the shared provider-agnostic `JobProgress` / `JobLivePreview` HUD.
 - **Acceptance Criteria:**
-  - [ ] Consume `/api/v2/jobs/{id}/events` and surface step/node progress using the provider-agnostic `JobLivePreview` contract and UI.
+  - [x] Consume `/api/v2/jobs/{id}/events` and surface step/node progress using the provider-agnostic `JobLivePreview` contract and UI (`tests/test_comfy_cloud_sse.py`).
 
 ### [P2] Multi-Output Extraction & Studio Output Mapping
 - **Type:** Feature
@@ -141,6 +132,8 @@ Self-contained pending items, technical debt, and next steps so any future promp
 ---
 
 ## Completed (Recent)
+
+- **RunPod Control Center, Live Telemetry & Generic Live Preview (Phases 1, 2A/2B & 3A/3B/3C):** Completed all three plans ([`RUNPOD_CONTROL_PHASE1_PLAN.md`](RUNPOD_CONTROL_PHASE1_PLAN.md), [`RUNPOD_CONTROL_PHASE2_PLAN.md`](RUNPOD_CONTROL_PHASE2_PLAN.md), [`RUNPOD_CONTROL_PHASE3_PLAN.md`](RUNPOD_CONTROL_PHASE3_PLAN.md)): free Serverless Platform Health, Pod lifecycle (`start`/`stop`/`restart`, `stopAt`, `terminate` with double confirmation) and real GPU `/interrupt`; ComfyUI `/ws` live node/step telemetry + `/system_stats` VRAM pill + autonomy hours estimate; generic multi-frame real-time Live Preview (`ModelPreviewOverrideKJ` + `audio_vae` + `taeltx2_3`, 512 KB hybrid cutoff, inline `JobsHistoryView` player with timestamp persistence, per-generation toggle in `RecipeForm`, Studio config); `POST /free`, redacted `/logs` & `/logs/stream` SSE, proactive preflight, `RunpodControlCenterView` (`Alt+R`) with Pod/Serverless/Volume provisioning and `update-models.sh` (`VOLUME_READ_ONLY` guard); and provider-agnostic Comfy Cloud SSE.
 
 - **Paginated Job History, Date Timeline & Text Copy UX:** Extended `GET /jobs` (`limit`, `offset`, `has_more`, `date_from`, `date_to`, `provider`, `sort`) and added `GET /jobs/timeline`; wired `paginationMode` (`continuous` / `paged`) and `pageSize` into `JobsHistoryView` and `JobsHistoryDrawer`, added `DateTimelineBar` period jumping in `JobsHistoryView`, and added top-right `Copy`/`Copied` buttons on all job history text boxes.
 

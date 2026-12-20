@@ -1,6 +1,6 @@
 # Plano de Implementação — Fase 2: Telemetria Viva, Progresso em Tempo Real (2A) e Live Preview Genérico (2B)
 
-- **Status:** Planejado (Depende da Fase 1 concluída)
+- **Status:** Concluído (2026-12-19)
 - **Data:** 2026-12-19
 - **Escopo:** Multi-repositório (`runpod-forgehub` + `ForgeHub`)
 - **Objetivo:** Eliminar o ponto cego durante `IN_PROGRESS` conectando o worker ao WebSocket `/ws` do ComfyUI para emitir progresso estruturado por nó e *step* (**Fase 2A**), adicionar telemetria de hardware (`/system_stats` e uso de disco), e generalizar o **Live Preview de vídeos e imagens** durante a execução com adaptação declarativa via Workflow Studio e botão de aborto antecipado (**Fase 2B**).

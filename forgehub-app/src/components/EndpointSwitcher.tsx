@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { AlertTriangle, Check, ChevronsUpDown, ExternalLink, Play, RefreshCw, RotateCw, Settings, Square } from "lucide-react";
+import { AlertTriangle, Check, ChevronsUpDown, ExternalLink, Play, RefreshCw, RotateCw, Settings, Square, Terminal, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ForgeHubClient, ForgeHubSettings, PodActionType, RunpodEndpoint, RunpodPlatformHealth } from "../api";
 import { useT } from "../i18n";
@@ -69,6 +69,8 @@ interface Props {
   endpointId: string;
   onEndpointChanged: (endpointId: string, settings?: ForgeHubSettings) => void;
   onOpenRunpodSettings: () => void;
+  onOpenRunpodCenter?: () => void;
+  onActivePodCostChange?: (costPerHr: number | null) => void;
   compact?: boolean;
 }
 
@@ -77,6 +79,8 @@ export default function EndpointSwitcher({
   endpointId,
   onEndpointChanged,
   onOpenRunpodSettings,
+  onOpenRunpodCenter,
+  onActivePodCostChange,
   compact = false,
 }: Props) {
   const t = useT();
@@ -95,6 +99,34 @@ export default function EndpointSwitcher({
   const [metaMap, setMetaMap] = useState<Record<string, CachedEndpointMeta>>(loadCachedEndpointMeta);
 
   const normalizedCurrent = useMemo(() => normalizeEndpointId(endpointId), [endpointId]);
+
+  useEffect(() => {
+    if (!onActivePodCostChange) return;
+    const active = endpoints.find((ep) => normalizeEndpointId(ep.id) === normalizedCurrent);
+    const cost = active && active.kind === "pod" && typeof active.costPerHr === "number" && active.costPerHr > 0
+      ? active.costPerHr
+      : null;
+    onActivePodCostChange(cost);
+  }, [endpoints, normalizedCurrent, onActivePodCostChange]);
+
+  const handleFreeVram = useCallback(
+    async (podUrl: string, podId: string) => {
+      setActingPodId(podId);
+      setError("");
+      try {
+        await client.freePodVram(podUrl);
+        if (normalizeEndpointId(podUrl) === normalizedCurrent) {
+          const nextHealth = await client.getRunpodEndpointHealth(podUrl, true).catch(() => null);
+          if (nextHealth) setHealth(nextHealth);
+        }
+      } catch (e) {
+        setError(extractApiError(e));
+      } finally {
+        setActingPodId("");
+      }
+    },
+    [client, normalizedCurrent],
+  );
 
   const mergeEndpointsIntoCache = useCallback((eps: RunpodEndpoint[]) => {
     if (eps.length === 0) return;
@@ -420,6 +452,15 @@ export default function EndpointSwitcher({
                     {t.runpodPodClearAutoStop}
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={actingPodId === podId}
+                  onClick={() => void handleFreeVram(ep.id, podId)}
+                  className="inline-flex items-center gap-0.5 rounded border border-border bg-panel px-1.5 py-0.5 text-[9px] text-muted hover:text-text disabled:opacity-50"
+                >
+                  <Trash2 size={8} />
+                  {t.runpodFreeVram}
+                </button>
                 <a
                   href={`https://${podId}-8188.proxy.runpod.net`}
                   target="_blank"
@@ -461,6 +502,20 @@ export default function EndpointSwitcher({
                 <RefreshCw size={11} className={loading ? "animate-spin" : ""} />
                 <span>{t.refreshEndpoints}</span>
               </button>
+              {onOpenRunpodCenter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenRunpodCenter();
+                  }}
+                  title={t.modeRunpod}
+                  aria-label={t.modeRunpod}
+                  className="rounded-md p-1 text-muted transition-colors hover:bg-panel-hover hover:text-text"
+                >
+                  <Terminal size={12} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

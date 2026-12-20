@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, Copy, Download, EyeOff, History, Images, Maximize2, Music, PanelLeftOpen, Play, RotateCcw, Scissors, Wrench, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, Copy, Download, Eye, EyeOff, History, Images, Maximize2, Music, PanelLeftOpen, Play, RotateCcw, Scissors, Wrench, X } from "lucide-react";
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountBalancesResponse,
@@ -242,6 +242,8 @@ export default function App() {
 
   const [endpointId, setEndpointId] = useState("");
   const [endpointV2Only, setEndpointV2Only] = useState(false);
+  const [activePodCostPerHr, setActivePodCostPerHr] = useState<number | null>(null);
+  const [livePreviewEnabled, setLivePreviewEnabled] = useState(true);
   const [error, setError] = useState("");
 
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -1089,6 +1091,9 @@ export default function App() {
   };
 
   const workflow = workflows.find((w) => w.id === selectedId) || null;
+  useEffect(() => {
+    setLivePreviewEnabled(workflow?.live_preview?.default_on ?? true);
+  }, [workflow?.id, workflow?.live_preview?.default_on]);
 
   // Hero preview dimensions — reset when the shown output changes so a stale
   // size never flashes on the next image/video.
@@ -2545,6 +2550,7 @@ export default function App() {
         audio,
         mediaSlots,
         promptTranslation: promptTranslation?.native_prompt?.trim() ? promptTranslation : null,
+        livePreview: livePreviewEnabled,
       });
       await syncActiveJobs();
       setHistoryRefreshToken((n) => n + 1);
@@ -3068,6 +3074,23 @@ export default function App() {
               <Play size={14} />
               {t.execute}
             </button>
+            {workflow && workflow.live_preview?.enabled !== false && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={livePreviewEnabled}
+                onClick={() => setLivePreviewEnabled((v) => !v)}
+                title={t.livePreviewToggleLabel}
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-all duration-150 ${
+                  livePreviewEnabled
+                    ? "border-accent/60 bg-accent/15 text-accent"
+                    : "border-border bg-panel text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
+                }`}
+              >
+                {livePreviewEnabled ? <Eye size={13} /> : <EyeOff size={13} />}
+                <span>{t.livePreviewToggleLabel}</span>
+              </button>
+            )}
           </div>
           <div className="flex items-center justify-end gap-2">
             {workflow?.price_hint && (
@@ -3714,6 +3737,8 @@ export default function App() {
             client={client}
             endpointId={endpointId}
             onEndpointChanged={(epId) => setEndpointId(epId)}
+            onActivePodCostChange={setActivePodCostPerHr}
+            onOpenRunpodCenter={() => setAppMode("runpod")}
             onOpenRunpodSettings={() => {
               setSettingsInitialSection("runpod");
               setSettingsOpen(true);
@@ -3723,6 +3748,7 @@ export default function App() {
             compact
             balances={accountBalances}
             refreshingProvider={refreshingBalanceProvider}
+            activePodCostPerHr={activePodCostPerHr}
             onRefresh={(provider) => void refreshBalances(true, provider)}
           />
         </div>

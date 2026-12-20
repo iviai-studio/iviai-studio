@@ -2282,7 +2282,7 @@ export class ForgeHubClient {
     images: string[] = [],
     video?: string,
     repeatCount = 1,
-    opts?: { audio?: string; mediaSlots?: Record<string, string[]>; promptTranslation?: PromptTranslation | null }
+    opts?: { audio?: string; mediaSlots?: Record<string, string[]>; promptTranslation?: PromptTranslation | null; livePreview?: boolean | null }
   ): Promise<ExecuteResult> {
     return this.request<ExecuteResult>("/execute", {
       method: "POST",
@@ -2295,6 +2295,7 @@ export class ForgeHubClient {
         media_slots: opts?.mediaSlots ?? {},
         repeat_count: Math.max(1, Math.min(500, Math.floor(repeatCount || 1))),
         prompt_translation: opts?.promptTranslation ?? null,
+        live_preview: opts?.livePreview ?? null,
       }),
     });
   }

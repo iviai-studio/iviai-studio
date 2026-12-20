@@ -390,3 +390,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   3. **DnD Reorder:** Multi-image thumbnails in `RecipeForm` use a `before`/`after` vertical insertion bar and `application/x-forgehub-slot-reorder` MIME isolation.
 - **Alternatives Considered:** Push-only dropdowns, Pull-only picker, or a standalone duplicate picker modal.
 - **Consequences:** Reuses existing gallery search/filters and `OutputLightbox` video frame capture with zero duplication, avoids card clipping, and keeps slot reordering isolated from OS file drops.
+
+---
+
+## ADR-033: Full-Duration Real-Time Live Preview via Multi-Sampler KJNodes Injection, Audio Auto-Wiring & Magic-Byte Guards
+
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** In Two-Pass video workflows (`MiniMaxH3-TwoPass-R2VA` / `V2`), wiring `ModelPreviewOverrideKJ` only to the first sampler with `preview_frames=24, preview_fps=12` capped animated previews at 2 seconds and broke Pass 2 when un-overridden binary/non-media WS frames overwrote `latest.mp4` or left stale `latest.mp4` files shadowing subsequent `latest.webp` previews. In addition, `<video key={seq}>` remounted from `0:00` on every step update, cutting off 15-second clips mid-playback.
+- **Decision:**
+  1. **Worker (`runpod-forgehub/handler.py`):** Wire all sampler model holders in `auto` mode (sharing one `ModelPreviewOverrideKJ` node per distinct model link), default `preview_frames=240`, auto-wire `audio_vae` (`VAEDecodeAudio`) and LTX `taeltx2_3` `vae`, calibrate real-time `preview_fps` (`7` for H3, `16`/`3` for LTX, `6` for 4× temporal VAEs), ignore Pass 2 `step=0` noise frames when `seq > 0`, and validate `_has_valid_media_magic()` on binary WS frames.
+  2. **Backend (`ForgeHub` `files.py`, `executor.py`):** Validate `has_valid_media_magic()` before persisting previews, remove stale `latest.*` files of other extensions on write, and resolve `find_latest_preview()` by `st_mtime_ns`.
+  3. **Frontend (`ForgeHub` `JobsHistoryView.tsx`, `LivePreviewModal.tsx`, `App.tsx`):** Scale low-res latent previews to fill the stage (`h-full w-full object-contain`), preserve `<video>` `currentTime` and `muted` state across `seq` updates, and place the per-generation `Live Preview` switch directly beside the sticky header `Execute` button.
+- **Consequences:** Previews cover the full real-time clip duration (with synced audio on AV passes) without resetting playback every step or breaking across Two-Pass transitions.
