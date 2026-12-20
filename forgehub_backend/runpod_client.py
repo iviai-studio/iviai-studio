@@ -117,6 +117,22 @@ async def _fetch_network_volumes(session: aiohttp.ClientSession) -> dict[str, di
     return volumes
 
 
+def _extract_scaler_value(
+    scaling_obj: dict[str, Any],
+    scaler_type: str | None,
+    fallback: Any = None,
+) -> Any:
+    st = str(scaler_type or "").strip().upper()
+    if st == "QUEUE_DELAY" and scaling_obj.get("queueDelay") is not None:
+        return scaling_obj["queueDelay"]
+    if st == "REQUEST_COUNT" and scaling_obj.get("requestCount") is not None:
+        return scaling_obj["requestCount"]
+    for key in ("queueDelay", "requestCount", "value"):
+        if scaling_obj.get(key) is not None:
+            return scaling_obj[key]
+    return fallback
+
+
 async def _fetch_serverless(session: aiohttp.ClientSession) -> list[dict[str, Any]]:
     async with session.get("https://api.runpod.io/v2/serverless") as resp:
         body = await resp.text()
@@ -140,7 +156,7 @@ async def _fetch_serverless(session: aiohttp.ClientSession) -> list[dict[str, An
         idle_timeout = workers_obj.get("idleTimeout") if "idleTimeout" in workers_obj else ep.get("idleTimeout")
         exec_timeout = ep.get("timeout") if ep.get("timeout") is not None else ep.get("executionTimeout")
         scaler_type = scaling_obj.get("type") if "type" in scaling_obj else ep.get("scalerType")
-        scaler_value = scaling_obj.get("value") if "value" in scaling_obj else ep.get("scalerValue")
+        scaler_value = _extract_scaler_value(scaling_obj, scaler_type, ep.get("scalerValue"))
         endpoints.append({
             "id": ep.get("id", ""),
             "name": ep.get("name", ""),
@@ -409,16 +425,20 @@ async def update_serverless_config(
         if et_val < 10000 or et_val > 86400000:
             raise ValueError("execution_timeout must be between 10000 and 86400000 ms")
         payload["timeout"] = et_val
-    if scaler_type is not None:
+    if (scaler_type is None) != (scaler_value is None):
+        raise ValueError("scaler_type and scaler_value must be provided together")
+    if scaler_type is not None and scaler_value is not None:
         st_val = str(scaler_type).strip().upper()
         if st_val not in _VALID_SCALER_TYPES:
             raise ValueError("scaler_type must be QUEUE_DELAY or REQUEST_COUNT")
-        scaling_patch["type"] = st_val
-    if scaler_value is not None:
         sv_val = int(scaler_value)
         if sv_val < 1:
             raise ValueError("scaler_value must be >= 1")
-        scaling_patch["value"] = sv_val
+        scaling_patch["type"] = st_val
+        if st_val == "QUEUE_DELAY":
+            scaling_patch["queueDelay"] = sv_val
+        else:
+            scaling_patch["requestCount"] = sv_val
 
     if workers_patch:
         payload["workers"] = workers_patch
@@ -462,7 +482,7 @@ async def update_serverless_config(
     actual_idle = w_res.get("idleTimeout") if "idleTimeout" in w_res else parsed.get("idleTimeout", idle_timeout)
     actual_exec = parsed.get("timeout") if parsed.get("timeout") is not None else parsed.get("executionTimeout", execution_timeout)
     actual_st = s_res.get("type") if "type" in s_res else parsed.get("scalerType", scaler_type)
-    actual_sv = s_res.get("value") if "value" in s_res else parsed.get("scalerValue", scaler_value)
+    actual_sv = _extract_scaler_value(s_res, actual_st, parsed.get("scalerValue", scaler_value))
 
     return {
         "endpointId": target,

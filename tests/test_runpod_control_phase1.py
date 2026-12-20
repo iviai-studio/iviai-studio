@@ -109,12 +109,11 @@ async def test_update_serverless_config_validation_and_patch(monkeypatch):
         ok = True
         status = 200
 
+        def __init__(self, payload):
+            self._payload = payload
+
         async def text(self):
-            return json.dumps({
-                "workers": {"min": 1, "max": 4, "idleTimeout": 120},
-                "timeout": 600000,
-                "scaling": {"type": "REQUEST_COUNT", "value": 2},
-            })
+            return json.dumps(self._payload)
 
         async def __aenter__(self):
             return self
@@ -135,7 +134,7 @@ async def test_update_serverless_config_validation_and_patch(monkeypatch):
         def patch(self, url, **kwargs):
             captured["url"] = url
             captured["json"] = kwargs.get("json")
-            return FakeResp()
+            return FakeResp(kwargs.get("json"))
 
     monkeypatch.setattr(runpod_client.aiohttp, "ClientSession", FakeSession)
 
@@ -153,7 +152,7 @@ async def test_update_serverless_config_validation_and_patch(monkeypatch):
     assert captured["json"] == {
         "workers": {"min": 1, "max": 4, "idleTimeout": 120},
         "timeout": 600000,
-        "scaling": {"type": "REQUEST_COUNT", "value": 2},
+        "scaling": {"type": "REQUEST_COUNT", "requestCount": 2},
     }
     assert res["workersMin"] == 1
     assert res["workersMax"] == 4
@@ -161,6 +160,18 @@ async def test_update_serverless_config_validation_and_patch(monkeypatch):
     assert res["executionTimeout"] == 600000
     assert res["scalerType"] == "REQUEST_COUNT"
     assert res["scalerValue"] == 2
+
+    res_qd = await runpod_client.update_serverless_config(
+        "ep123",
+        scaler_type="QUEUE_DELAY",
+        scaler_value=4,
+        api_key="rpa_test",
+    )
+    assert captured["json"] == {
+        "scaling": {"type": "QUEUE_DELAY", "queueDelay": 4},
+    }
+    assert res_qd["scalerType"] == "QUEUE_DELAY"
+    assert res_qd["scalerValue"] == 4
 
     with pytest.raises(ValueError, match="workers_min cannot be greater"):
         await runpod_client.update_serverless_config("ep123", workers_min=3, workers_max=1, api_key="rpa_test")
@@ -172,7 +183,13 @@ async def test_update_serverless_config_validation_and_patch(monkeypatch):
         await runpod_client.update_serverless_config("ep123", execution_timeout=5000, api_key="rpa_test")
 
     with pytest.raises(ValueError, match="scaler_type"):
-        await runpod_client.update_serverless_config("ep123", scaler_type="BAD", api_key="rpa_test")
+        await runpod_client.update_serverless_config("ep123", scaler_type="BAD", scaler_value=2, api_key="rpa_test")
+
+    with pytest.raises(ValueError, match="provided together"):
+        await runpod_client.update_serverless_config("ep123", scaler_type="QUEUE_DELAY", api_key="rpa_test")
+
+    with pytest.raises(ValueError, match="provided together"):
+        await runpod_client.update_serverless_config("ep123", scaler_value=4, api_key="rpa_test")
 
 
 def test_phase1_http_routes(tmp_path, monkeypatch):
