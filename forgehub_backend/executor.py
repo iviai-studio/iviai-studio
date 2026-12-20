@@ -31,6 +31,7 @@ from forgehub_backend.files import (
     DownloadCancelledError,
     cleanup_job_preview,
     cleanup_stale_temps,
+    has_valid_media_magic,
     read_output_meta,
     read_uploaded_b64,
     read_uploaded_bytes,
@@ -793,7 +794,7 @@ class RunPodServerlessBackend:
                     except Exception:
                         data_bytes = None
 
-                if data_bytes:
+                if data_bytes and has_valid_media_magic(data_bytes):
                     await asyncio.to_thread(save_preview_bytes, job_id, data_bytes, mime_type)
                     self._job_preview_seq[job_id] = seq
                     preview_model = JobLivePreview(
@@ -805,6 +806,15 @@ class RunPodServerlessBackend:
                         total_steps=raw.get("total_steps"),
                         node_type=raw.get("node_type"),
                         updated_at=raw_prev.get("updated_at") or raw.get("updated_at"),
+                    )
+                elif data_bytes:
+                    logger.warning(
+                        "Ignoring invalid preview bytes for job %s (seq=%s, mime=%s, len=%d, head=%s)",
+                        job_id,
+                        seq,
+                        mime_type,
+                        len(data_bytes),
+                        data_bytes[:16].hex(),
                     )
 
         merged_texts = dict(prev_existing.early_texts) if (prev_existing and prev_existing.early_texts) else {}

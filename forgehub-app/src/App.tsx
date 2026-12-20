@@ -2250,6 +2250,16 @@ export default function App() {
       ? inputsObj.images.map((x) => String(x)).filter(Boolean)
       : [];
     const rawVideo = typeof inputsObj.video === "string" && inputsObj.video ? inputsObj.video : "";
+    const rawAudio = typeof inputsObj.audio === "string" && inputsObj.audio ? inputsObj.audio : "";
+    const rawMediaSlots: Record<string, string[]> = {};
+    if (inputsObj.media_slots && typeof inputsObj.media_slots === "object" && !Array.isArray(inputsObj.media_slots)) {
+      for (const [k, v] of Object.entries(inputsObj.media_slots as Record<string, unknown>)) {
+        if (Array.isArray(v)) {
+          const cleaned = v.map((x) => String(x).trim()).filter(Boolean);
+          if (cleaned.length > 0) rawMediaSlots[k] = cleaned;
+        }
+      }
+    }
 
     const mediaParamNames: Array<{ key: string; value: string }> = [];
     for (const p of targetWf.parameters || []) {
@@ -2258,7 +2268,15 @@ export default function App() {
       }
     }
 
-    const toCheck = [...rawImages, ...(rawVideo ? [rawVideo] : []), ...mediaParamNames.map((m) => m.value)];
+    const toCheck = Array.from(
+      new Set([
+        ...Object.values(rawMediaSlots).flat(),
+        ...rawImages,
+        ...(rawVideo ? [rawVideo] : []),
+        ...(rawAudio ? [rawAudio] : []),
+        ...mediaParamNames.map((m) => m.value),
+      ]),
+    );
     let existence: Record<string, boolean> = {};
     if (toCheck.length > 0) {
       try {
@@ -2269,35 +2287,99 @@ export default function App() {
     }
 
     const missing: string[] = [];
-    const keptImages: string[] = [];
-    for (const img of rawImages) {
-      if (existence[img] === false) {
-        missing.push(img);
-      } else {
-        keptImages.push(img);
+    const addMissing = (name: string) => {
+      if (!missing.includes(name)) missing.push(name);
+    };
+
+    const imageParams = (targetWf.parameters || []).filter((p) => p.type === "images");
+    const imageParamKeys = new Set(imageParams.map((p) => p.key));
+    const hasMatchingImageSlots = Object.keys(rawMediaSlots).some((k) => imageParamKeys.has(k));
+    const restoredSlots: Record<string, string[]> = {};
+
+    if (hasMatchingImageSlots) {
+      for (const p of imageParams) {
+        const slotList = rawMediaSlots[p.key];
+        if (!slotList || slotList.length === 0) continue;
+        const kept: string[] = [];
+        for (const img of slotList) {
+          if (existence[img] === false) {
+            addMissing(img);
+          } else {
+            kept.push(img);
+          }
+        }
+        if (kept.length > 0) {
+          restoredSlots[p.key] = kept;
+        }
+      }
+    } else {
+      const keptImages: string[] = [];
+      for (const img of rawImages) {
+        if (existence[img] === false) {
+          addMissing(img);
+        } else {
+          keptImages.push(img);
+        }
+      }
+      if (keptImages.length > 0 && imageParams.length > 0) {
+        if (imageParams.length === 1) {
+          const imgKey =
+            typeof inputsObj.images_key === "string" && imageParamKeys.has(inputsObj.images_key)
+              ? inputsObj.images_key
+              : imageParams[0].key;
+          restoredSlots[imgKey] = keptImages;
+        } else {
+          let cursor = 0;
+          for (let i = 0; i < imageParams.length && cursor < keptImages.length; i++) {
+            const p = imageParams[i];
+            const isLast = i === imageParams.length - 1;
+            const cap =
+              !isLast && typeof p.max === "number" && p.max > 0 ? p.max : keptImages.length - cursor;
+            const slice = keptImages.slice(cursor, cursor + cap);
+            if (slice.length > 0) {
+              restoredSlots[p.key] = slice;
+              cursor += slice.length;
+            }
+          }
+        }
       }
     }
 
-    const targetImgParam = (targetWf.parameters || []).find((p) => p.type === "images");
-    const targetVidParam = (targetWf.parameters || []).find((p) => p.type === "video");
-    const imgKey =
-      (typeof inputsObj.images_key === "string" && inputsObj.images_key) ||
-      targetImgParam?.key ||
-      "images";
-    const restoredSlots: Record<string, string[]> =
-      keptImages.length > 0 && targetImgParam ? { [imgKey]: keptImages } : {};
+    const handledMediaFromSlots = new Set<string>();
+    for (const p of targetWf.parameters || []) {
+      if ((p.type === "video" || p.type === "audio") && rawMediaSlots[p.key]?.[0]) {
+        const val = rawMediaSlots[p.key][0];
+        if (existence[val] === false) {
+          addMissing(val);
+          delete merged[p.key];
+        } else {
+          merged[p.key] = val;
+        }
+        handledMediaFromSlots.add(p.key);
+      }
+    }
 
-    if (rawVideo && targetVidParam) {
+    const targetVidParam = (targetWf.parameters || []).find((p) => p.type === "video");
+    if (rawVideo && targetVidParam && !handledMediaFromSlots.has(targetVidParam.key)) {
       if (existence[rawVideo] === false) {
-        missing.push(rawVideo);
+        addMissing(rawVideo);
         delete merged[targetVidParam.key];
       } else {
         merged[targetVidParam.key] = rawVideo;
       }
     }
+    const targetAudParam = (targetWf.parameters || []).find((p) => p.type === "audio");
+    if (rawAudio && targetAudParam && !handledMediaFromSlots.has(targetAudParam.key) && !merged[targetAudParam.key]) {
+      if (existence[rawAudio] === false) {
+        addMissing(rawAudio);
+        delete merged[targetAudParam.key];
+      } else {
+        merged[targetAudParam.key] = rawAudio;
+      }
+    }
     for (const mp of mediaParamNames) {
       if (existence[mp.value] === false) {
-        if (!missing.includes(mp.value)) missing.push(mp.value);
+        addMissing(mp.value);
         delete merged[mp.key];
       }
     }

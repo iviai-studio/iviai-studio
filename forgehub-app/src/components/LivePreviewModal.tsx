@@ -59,7 +59,7 @@ export default function LivePreviewModal({
           </div>
         )}
 
-        <div className="flex min-h-[320px] items-center justify-center bg-black/40 p-4">
+        <div className="flex h-[55vh] min-h-[320px] items-center justify-center bg-black/40 p-4">
           {!src ? (
             <div className="text-[12px] text-muted">{t.livePreviewEmpty}</div>
           ) : preview?.media_type === "video" ? (
@@ -70,13 +70,13 @@ export default function LivePreviewModal({
               autoPlay
               loop
               muted
-              className="max-h-[60vh] max-w-full rounded-lg"
+              className="h-full w-full rounded-lg object-contain"
             />
           ) : (
             <img
               src={src}
               alt={t.livePreviewTitle}
-              className="max-h-[60vh] max-w-full rounded-lg object-contain"
+              className="h-full w-full rounded-lg object-contain"
             />
           )}
         </div>

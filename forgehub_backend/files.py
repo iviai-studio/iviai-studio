@@ -979,14 +979,51 @@ def preview_dir_for(job_id: str) -> Path:
     return SETTINGS.storage_dir / "previews" / safe_id
 
 
+_PREVIEW_EXTS = ("mp4", "webm", "webp", "jpg", "png", "gif")
+
+
+def has_valid_media_magic(data: bytes) -> bool:
+    if not data or len(data) < 6:
+        return False
+    if data.startswith(b"\xff\xd8") or data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return True
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return True
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        return True
+    if data.startswith(b"\x1a\x45\xdf\xa3"):
+        return True
+    return False
+
+
 def save_preview_bytes(job_id: str, data: bytes, mime_type: str = "image/jpeg") -> Path:
-    ext = "mp4" if "mp4" in mime_type else ("webp" if "webp" in mime_type else "jpg")
+    mt = (mime_type or "").lower()
+    if "mp4" in mt:
+        ext = "mp4"
+    elif "webm" in mt:
+        ext = "webm"
+    elif "webp" in mt:
+        ext = "webp"
+    elif "png" in mt:
+        ext = "png"
+    elif "gif" in mt:
+        ext = "gif"
+    else:
+        ext = "jpg"
     pdir = preview_dir_for(job_id)
     pdir.mkdir(parents=True, exist_ok=True)
     target = pdir / f"latest.{ext}"
     tmp = pdir / f".latest.{ext}.tmp"
     tmp.write_bytes(data)
     tmp.replace(target)
+    for other in _PREVIEW_EXTS:
+        if other != ext:
+            try:
+                (pdir / f"latest.{other}").unlink(missing_ok=True)
+            except OSError:
+                pass
     return target
 
 
@@ -994,11 +1031,10 @@ def find_latest_preview(job_id: str) -> Path | None:
     pdir = preview_dir_for(job_id)
     if not pdir.is_dir():
         return None
-    for ext in ("mp4", "webp", "jpg", "png"):
-        p = pdir / f"latest.{ext}"
-        if p.is_file():
-            return p
-    return None
+    candidates = [pdir / f"latest.{ext}" for ext in _PREVIEW_EXTS if (pdir / f"latest.{ext}").is_file()]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime_ns)
 
 
 def cleanup_job_preview(job_id: str) -> None:

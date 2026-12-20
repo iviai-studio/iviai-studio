@@ -300,3 +300,56 @@ def test_mmh3_twopass_v2_bypass_rewiring_all_combinations():
     assert g_both["42"]["inputs"]["positive"] == ["30", 0]
     assert g_both["47"]["inputs"]["positive"] == ["42", 0]
     assert g_both["43"]["inputs"]["conditioning"] == ["47", 0]
+
+
+
+@pytest.mark.asyncio
+async def test_submit_single_job_persists_media_slots_when_not_media_only():
+    wf = {"1": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}}}
+    meta = WorkflowMeta(
+        id="runpod-multi-img-non-media-only",
+        name="RunPod Multi Image",
+        category="Test",
+        description="",
+        provider="runpod",
+        schema_version=1,
+        parameters=[
+            {"key": "prompt", "type": "text", "target": "node:1:text"},
+            {"key": "images", "type": "images", "target": "job"},
+            {"key": "start_image", "type": "images", "target": "job"},
+        ],
+        outputs=["images"],
+    )
+    captured: dict[str, Any] = {}
+
+    class _FakeStore:
+        def create_job(self, rec):
+            captured["record"] = rec
+
+    class _FakeBackend:
+        def __init__(self):
+            self.store = _FakeStore()
+
+        async def queue(self, workflow, node_params, job_input, **kwargs):
+            captured["queue_kwargs"] = dict(kwargs)
+            return "job-non-media-only-1"
+
+    req = ExecuteRequest(
+        workflow_id=meta.id,
+        parameters={"prompt": "hello"},
+        images=["a.png", "b.png"],
+        media_slots={"images": ["a.png"], "start_image": ["b.png"]},
+    )
+
+    job_id = await _submit_single_job(
+        _FakeBackend(),
+        wf,
+        meta,
+        req,
+        "ep-test",
+    )
+    assert job_id == "job-non-media-only-1"
+    assert captured["queue_kwargs"]["job_meta"]["inputs"]["media_slots"] == {
+        "images": ["a.png"],
+        "start_image": ["b.png"],
+    }

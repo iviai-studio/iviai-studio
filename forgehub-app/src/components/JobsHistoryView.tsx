@@ -812,37 +812,50 @@ export default function JobsHistoryView({
             </div>
           ) : isSelectedActive && selectedJob?.progress?.preview?.seq ? (
             <div className="flex h-full w-full max-w-3xl flex-col items-center justify-center gap-3">
-              {selectedJob.progress.preview.media_type === "video" ? (
-                <video
-                  key={selectedJob.progress.preview.seq}
-                  src={client.previewUrl(selectedJob.job_id, selectedJob.progress.preview.seq, false)}
-                  controls
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="max-h-[65vh] max-w-full rounded-xl border border-border bg-black shadow-2xl"
-                />
-              ) : (
-                <img
-                  src={client.previewUrl(selectedJob.job_id, selectedJob.progress.preview.seq, false)}
-                  alt={t.livePreviewTitle}
-                  className="max-h-[65vh] max-w-full rounded-xl border border-border object-contain shadow-2xl"
-                />
-              )}
-              <div className="flex w-full max-w-xl flex-col gap-2 rounded-xl border border-border bg-panel/80 p-3">
+              <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border border-border bg-black/40 p-2 shadow-2xl">
+                {selectedJob.progress.preview.media_type === "video" ? (
+                  <video
+                    key={`${selectedJob.progress.preview.seq}-${selectedJob.progress.preview.media_type}`}
+                    src={client.previewUrl(selectedJob.job_id, selectedJob.progress.preview.seq, false)}
+                    controls
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="h-full w-full rounded-lg object-contain"
+                  />
+                ) : (
+                  <img
+                    key={`${selectedJob.progress.preview.seq}-${selectedJob.progress.preview.media_type}`}
+                    src={client.previewUrl(selectedJob.job_id, selectedJob.progress.preview.seq, false)}
+                    alt={t.livePreviewTitle}
+                    className="h-full w-full rounded-lg object-contain"
+                  />
+                )}
+              </div>
+              <div className="flex w-full max-w-xl shrink-0 flex-col gap-2 rounded-xl border border-border bg-panel/80 p-3">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="truncate font-mono text-accent-hover">
+                  <span className="min-w-0 truncate font-mono text-accent-hover">
                     {selectedJob.progress.message || t.jobsGenerating}
                     {selectedJob.progress.progress_pct != null ? ` (${selectedJob.progress.progress_pct}%)` : ""}
                     {(() => {
                       const p = selectedJob.progress;
-                      const ms = selectedJob.execution_ms ?? selectedJob.elapsed_ms ?? 0;
+                      const startedMs = selectedJob.started_at
+                        ? selectedJob.started_at < 1e12
+                          ? selectedJob.started_at * 1000
+                          : selectedJob.started_at
+                        : 0;
+                      const ms =
+                        selectedJob.execution_ms ||
+                        (startedMs > 0 ? Math.max(0, Date.now() - startedMs) : selectedJob.elapsed_ms ?? 0);
                       const parts: string[] = [];
-                      if (p?.step && p?.total_steps && p.total_steps > p.step && ms > 0) {
+                      const isSamplerNode = !p?.node_type || /sampler/i.test(p.node_type);
+                      if (p?.stage === "sampling" && isSamplerNode && p.step && p.total_steps && p.total_steps > p.step && ms > 0) {
                         const secPerStep = (ms / 1000) / p.step;
                         const etaS = Math.round(secPerStep * (p.total_steps - p.step));
-                        parts.push(`~${etaS}s left · ${secPerStep.toFixed(1)}s/step`);
+                        if (secPerStep >= 0.2 && etaS >= 1) {
+                          parts.push(`~${etaS}s left · ${secPerStep.toFixed(1)}s/step`);
+                        }
                       }
                       if (selectedJob.cost_usd != null && selectedJob.cost_usd > 0) {
                         parts.push(`~$${selectedJob.cost_usd.toFixed(3)}`);
@@ -850,11 +863,11 @@ export default function JobsHistoryView({
                       return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";
                     })()}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     <a
                       href={client.previewUrl(selectedJob.job_id, selectedJob.progress.preview.seq, true)}
                       download
-                      className="inline-flex items-center gap-1 rounded-md border border-border bg-bg-elev px-2 py-1 text-[10px] font-medium text-text hover:border-border-strong"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border bg-bg-elev px-2 py-1 text-[10px] font-medium text-text hover:border-border-strong"
                     >
                       <Download size={11} />
                       {t.livePreviewDownload}
@@ -862,7 +875,7 @@ export default function JobsHistoryView({
                     <button
                       type="button"
                       onClick={() => void onCancelJob(selectedJob.job_id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-danger/40 bg-danger/10 px-2 py-1 text-[10px] font-semibold text-danger hover:bg-danger/20"
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-danger/40 bg-danger/10 px-2 py-1 text-[10px] font-semibold text-danger hover:bg-danger/20"
                     >
                       {t.livePreviewAbort}
                     </button>

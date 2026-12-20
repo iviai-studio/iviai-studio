@@ -2683,8 +2683,6 @@ async def _submit_single_job(
 
             if request.images:
                 inputs_record["images"] = list(request.images)
-            if request.media_slots:
-                inputs_record["media_slots"] = {k: list(v) for k, v in request.media_slots.items()}
             if media_bindings:
                 job_input["media_bindings"] = media_bindings
             unfed_media_nodes = [
@@ -2736,7 +2734,6 @@ async def _submit_single_job(
                     job_input["media_targets"] = mt
                 else:
                     job_input.pop("media_targets", None)
-            inputs_record["media_slots"] = {k: list(v) for k, v in request.media_slots.items()}
         if worker_images:
             images_key = str(
                 (first_with_role(meta.parameters, ROLE_MEDIA_IMAGE, bypass_group_names) or {}).get("key")
@@ -2759,6 +2756,8 @@ async def _submit_single_job(
         if request.audio:
             job_input["audio"] = request.audio
             inputs_record["audio"] = request.audio
+    if request.media_slots:
+        inputs_record["media_slots"] = {k: list(v) for k, v in request.media_slots.items()}
 
     send_partner_key = (
         bool(meta.send_comfy_org_key)
