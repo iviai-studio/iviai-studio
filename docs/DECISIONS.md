@@ -403,3 +403,14 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. **Backend (`ForgeHub` `files.py`, `executor.py`):** Validate `has_valid_media_magic()` before persisting previews, remove stale `latest.*` files of other extensions on write, and resolve `find_latest_preview()` by `st_mtime_ns`.
   3. **Frontend (`ForgeHub` `JobsHistoryView.tsx`, `LivePreviewModal.tsx`, `App.tsx`):** Scale low-res latent previews to fill the stage (`h-full w-full object-contain`), preserve `<video>` `currentTime` and `muted` state across `seq` updates, and place the per-generation `Live Preview` switch directly beside the sticky header `Execute` button.
 - **Consequences:** Previews cover the full real-time clip duration (with synced audio on AV passes) without resetting playback every step or breaking across Two-Pass transitions.
+
+
+## ADR-034: Dual-Storage RunPod S3 Offload Modes, Post-Download SigV4 Cleanup & Manifest Alignment Guard
+- **Date:** 2026-12-21
+- **Status:** Accepted
+- **Context:** RunPod Global Volumes lack native S3 API support, and switching endpoints in `EndpointSwitcher` previously overwrote `runpod_s3_bucket` / `runpod_s3_datacenter`. Users needed a way to pair a read-only Global Volume (models) with either a dedicated small (10 GB) S3-capable RunPod Network Volume or Cloudflare R2 without manual `.env` edits, while keeping catalog workflows strictly aligned with lean `runpod-forgehub` manifests.
+- **Decision:**
+  1. Introduce `runpod_s3_mode` (`auto`, `runpod_volume`, `cloudflare_r2`, `off`), `runpod_s3_endpoint`, `runpod_s3_region`, and `runpod_s3_cleanup_after_download` in `config.py`, `main.py`, and `SettingsDialog.tsx`, with `POST /settings/s3/test` (`probe_s3_connection`) and `EndpointSwitcher` preserving custom S3 settings when mode is not `auto`.
+  2. Delete remote S3 output objects via SigV4 `DELETE` (`delete_s3_object`) immediately after local download confirmation in `executor.py`.
+  3. Enforce catalog alignment with `tests/test_workflow_manifest_alignment.py` and keep `QwenVL_Unified.style_tag` populated across all RunPod workflows.
+- **Consequences:** ForgeHub supports single-provider RunPod Serverless + Global Volume deployments as well as optional Cloudflare R2, with automated regression checks against manifest drift.

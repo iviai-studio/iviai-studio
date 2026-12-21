@@ -37,6 +37,10 @@ def test_official_workflows_use_qwen38_rvn_and_unload_vram():
                 assert inp.get("keep_model_loaded") is False, (
                     f"{path.name} node {nid} ({ct}) must set keep_model_loaded=False to release VRAM before diffusion"
                 )
+                if ct == "QwenVL_Unified":
+                    assert "style_tag" in inp, (
+                        f"{path.name} node {nid} ({ct}) is missing required input 'style_tag'"
+                    )
             elif ct == "LTXDirector":
                 director_nodes += 1
                 assert inp.get("enhancer_model") == EXPECTED_LTX_DIRECTOR_MODEL, (
