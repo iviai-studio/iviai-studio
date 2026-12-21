@@ -112,9 +112,7 @@
       "target": "node",
       "default": "4xUltrasharp_4xUltrasharpV10.pth",
       "options": [
-        "4xUltrasharp_4xUltrasharpV10.pth",
-        "4x-AnimeSharp.pth",
-        "RealESRGAN_x4plus.pth"
+        "4xUltrasharp_4xUltrasharpV10.pth"
       ]
     },
     {

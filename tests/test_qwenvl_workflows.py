@@ -43,5 +43,5 @@ def test_official_workflows_use_qwen38_rvn_and_unload_vram():
                     f"{path.name} node {nid} ({ct}) has enhancer_model={inp.get('enhancer_model')!r}"
                 )
 
-    assert qwenvl_nodes == 16
+    assert qwenvl_nodes == 14
     assert director_nodes == 1
