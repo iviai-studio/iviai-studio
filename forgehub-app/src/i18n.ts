@@ -286,6 +286,22 @@ export interface Translations {
   saveKeyHint: string;
   runpodKeyHint: string;
   s3Section: string;
+  s3ModeLabel: string;
+  s3ModeAuto: string;
+  s3ModeRunpodVolume: string;
+  s3ModeCloudflareR2: string;
+  s3ModeOff: string;
+  s3EndpointUrl: string;
+  s3BucketName: string;
+  s3Region: string;
+  s3CleanupAfterDownload: string;
+  s3TestConnection: string;
+  s3Testing: string;
+  s3TestOk: string;
+  s3DedicatedVolumePick: string;
+  s3RefreshVolumes: string;
+  s3NoS3Volumes: string;
+  s3OffHint: string;
   s3Hint: string;
   s3AccessId: string;
   s3AccessSecret: string;
@@ -1292,6 +1308,22 @@ export const translations: Record<Language, Translations> = {
     saveKeyHint: "Save the API key below to list models.",
     runpodKeyHint: "Uses the RunPod API key above — billing is per-token on your RunPod account.",
     s3Section: "Output storage (S3)",
+    s3ModeLabel: "S3 offload mode",
+    s3ModeAuto: "Auto (Attached endpoint volume)",
+    s3ModeRunpodVolume: "RunPod dedicated S3 volume",
+    s3ModeCloudflareR2: "Cloudflare R2 / Custom S3",
+    s3ModeOff: "Disabled",
+    s3EndpointUrl: "Endpoint URL",
+    s3BucketName: "Bucket name",
+    s3Region: "Region",
+    s3CleanupAfterDownload: "Delete remote file after download",
+    s3TestConnection: "Test S3 connection",
+    s3Testing: "Testing…",
+    s3TestOk: "S3 connection OK",
+    s3DedicatedVolumePick: "Select S3-capable RunPod volume…",
+    s3RefreshVolumes: "Refresh",
+    s3NoS3Volumes: "No S3-capable RunPod volumes found",
+    s3OffHint: "Serverless outputs >10 MB require S3 offload (Pods do not).",
     s3Hint: "Needed to download large video outputs — they're offloaded to the endpoint's network volume. Create the credentials in the RunPod console.",
     s3AccessId: "S3 Access ID",
     s3AccessSecret: "S3 Access Secret",
@@ -2278,6 +2310,22 @@ export const translations: Record<Language, Translations> = {
     saveKeyHint: "Salva la API key qui sotto per elencare i modelli.",
     runpodKeyHint: "Usa la API key RunPod qui sopra — il billing è per-token sul tuo account RunPod.",
     s3Section: "Storage output (S3)",
+    s3ModeLabel: "Modalità offload S3",
+    s3ModeAuto: "Auto (Volume dell'endpoint)",
+    s3ModeRunpodVolume: "Volume S3 RunPod dedicato",
+    s3ModeCloudflareR2: "Cloudflare R2 / S3 personalizzato",
+    s3ModeOff: "Disabilitato",
+    s3EndpointUrl: "URL endpoint",
+    s3BucketName: "Nome bucket",
+    s3Region: "Regione",
+    s3CleanupAfterDownload: "Elimina file remoto dopo il download",
+    s3TestConnection: "Testa connessione S3",
+    s3Testing: "Test in corso…",
+    s3TestOk: "Connessione S3 OK",
+    s3DedicatedVolumePick: "Seleziona volume RunPod con S3…",
+    s3RefreshVolumes: "Aggiorna",
+    s3NoS3Volumes: "Nessun volume RunPod con S3 trovato",
+    s3OffHint: "Gli output Serverless >10 MB richiedono S3 (i Pod no).",
     s3Hint: "Serve per scaricare i video grandi — vengono caricati sul network volume dell'endpoint. Le credenziali si creano nella console RunPod.",
     s3AccessId: "S3 Access ID",
     s3AccessSecret: "S3 Access Secret",
@@ -3264,6 +3312,22 @@ export const translations: Record<Language, Translations> = {
     saveKeyHint: "Guarda la API key abajo para listar los modelos.",
     runpodKeyHint: "Usa la API key de RunPod de arriba — el cobro es por token en tu cuenta RunPod.",
     s3Section: "Almacenamiento de salida (S3)",
+    s3ModeLabel: "Modo de descarga S3",
+    s3ModeAuto: "Auto (Volumen del endpoint)",
+    s3ModeRunpodVolume: "Volumen S3 dedicado de RunPod",
+    s3ModeCloudflareR2: "Cloudflare R2 / S3 personalizado",
+    s3ModeOff: "Desactivado",
+    s3EndpointUrl: "URL del endpoint",
+    s3BucketName: "Nombre del bucket",
+    s3Region: "Región",
+    s3CleanupAfterDownload: "Eliminar archivo remoto tras la descarga",
+    s3TestConnection: "Probar conexión S3",
+    s3Testing: "Probando…",
+    s3TestOk: "Conexión S3 OK",
+    s3DedicatedVolumePick: "Seleccionar volumen RunPod con S3…",
+    s3RefreshVolumes: "Actualizar",
+    s3NoS3Volumes: "No se encontraron volúmenes RunPod con S3",
+    s3OffHint: "Las salidas Serverless >10 MB requieren S3 (los Pods no).",
     s3Hint: "Necesario para descargar salidas de video grandes — se suben al network volume del endpoint. Crea las credenciales en la consola de RunPod.",
     s3AccessId: "S3 Access ID",
     s3AccessSecret: "S3 Access Secret",
@@ -4250,6 +4314,22 @@ export const translations: Record<Language, Translations> = {
     saveKeyHint: "Salve a chave de API abaixo para listar os modelos.",
     runpodKeyHint: "Usa a chave de API do RunPod acima — a cobrança é por token na sua conta RunPod.",
     s3Section: "Armazenamento de saídas (S3)",
+    s3ModeLabel: "Modo de offload S3",
+    s3ModeAuto: "Auto (Volume anexado ao endpoint)",
+    s3ModeRunpodVolume: "Volume S3 dedicado no RunPod",
+    s3ModeCloudflareR2: "Cloudflare R2 / S3 personalizado",
+    s3ModeOff: "Desativado",
+    s3EndpointUrl: "URL do endpoint",
+    s3BucketName: "Nome do bucket",
+    s3Region: "Região",
+    s3CleanupAfterDownload: "Excluir arquivo remoto após download",
+    s3TestConnection: "Testar conexão S3",
+    s3Testing: "Testando…",
+    s3TestOk: "Conexão S3 OK",
+    s3DedicatedVolumePick: "Selecionar volume RunPod com S3…",
+    s3RefreshVolumes: "Atualizar",
+    s3NoS3Volumes: "Nenhum volume RunPod com S3 encontrado",
+    s3OffHint: "Saídas Serverless >10 MB exigem S3 (Pods não exigem).",
     s3Hint: "Necessário para baixar vídeos grandes — eles são enviados ao network volume do endpoint. Crie as credenciais no console do RunPod.",
     s3AccessId: "S3 Access ID",
     s3AccessSecret: "S3 Access Secret",

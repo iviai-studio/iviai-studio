@@ -409,6 +409,10 @@ async def get_settings():
         "outputs_hidden": SETTINGS.outputs_hidden,
         "collapsed_groups": list(SETTINGS.collapsed_groups),
         "last_workflow_id": SETTINGS.last_workflow_id,
+        "runpod_s3_mode": SETTINGS.runpod_s3_mode,
+        "runpod_s3_endpoint": SETTINGS.runpod_s3_endpoint,
+        "runpod_s3_region": SETTINGS.runpod_s3_region,
+        "runpod_s3_cleanup_after_download": SETTINGS.runpod_s3_cleanup_after_download,
         "runpod_s3_access_id_set": bool(SETTINGS.runpod_s3_access_id),
         "runpod_s3_access_secret_set": bool(SETTINGS.runpod_s3_access_secret),
         "runpod_s3_bucket": SETTINGS.runpod_s3_bucket,
@@ -439,6 +443,38 @@ async def put_settings(body: dict):
     else:
         app.state.backend = get_backend()
     return await get_settings()
+
+
+@app.post("/settings/s3/test")
+async def test_s3_settings(body: dict | None = None):
+    from fastapi import HTTPException
+    from forgehub_backend.files import probe_s3_connection
+
+    payload = body or {}
+    mode = str(payload.get("mode") or SETTINGS.runpod_s3_mode or "auto").strip().lower()
+    if mode == "off":
+        raise HTTPException(status_code=400, detail="S3 offload is disabled")
+
+    bucket = str(payload.get("bucket") if payload.get("bucket") is not None else SETTINGS.runpod_s3_bucket).strip()
+    dc = str(payload.get("datacenter") if payload.get("datacenter") is not None else SETTINGS.runpod_s3_datacenter).strip().lower()
+    access_id = str(payload.get("access_id") or SETTINGS.runpod_s3_access_id).strip()
+    secret = str(payload.get("access_secret") or SETTINGS.runpod_s3_access_secret).strip()
+
+    if mode == "cloudflare_r2":
+        endpoint = str(payload.get("endpoint") if payload.get("endpoint") is not None else SETTINGS.runpod_s3_endpoint).strip()
+        region = str(payload.get("region") if payload.get("region") is not None else SETTINGS.runpod_s3_region).strip() or "auto"
+    else:
+        endpoint = (
+            f"https://s3api-{dc}.runpod.io/"
+            if dc
+            else str(payload.get("endpoint") if payload.get("endpoint") is not None else SETTINGS.runpod_s3_endpoint).strip()
+        )
+        region = str(payload.get("region") if payload.get("region") is not None else SETTINGS.runpod_s3_region).strip() or dc or "us-east-1"
+
+    if not (endpoint and bucket and access_id and secret):
+        raise HTTPException(status_code=400, detail="Missing S3 endpoint, bucket/volume, access ID, or secret")
+
+    return await asyncio.to_thread(probe_s3_connection, endpoint, bucket, access_id, secret, region)
 
 
 _BALANCES_CACHE_TTL_S = 60.0
@@ -789,6 +825,38 @@ async def put_settings_data_dir(body: dict):
         await _initialize_storage_runtime(catalog, backend)
 
     return await get_settings()
+
+
+@app.post("/settings/s3/test")
+async def test_s3_settings(body: dict | None = None):
+    from fastapi import HTTPException
+    from forgehub_backend.files import probe_s3_connection
+
+    payload = body or {}
+    mode = str(payload.get("mode") or SETTINGS.runpod_s3_mode or "auto").strip().lower()
+    if mode == "off":
+        raise HTTPException(status_code=400, detail="S3 offload is disabled")
+
+    bucket = str(payload.get("bucket") if payload.get("bucket") is not None else SETTINGS.runpod_s3_bucket).strip()
+    dc = str(payload.get("datacenter") if payload.get("datacenter") is not None else SETTINGS.runpod_s3_datacenter).strip().lower()
+    access_id = str(payload.get("access_id") or SETTINGS.runpod_s3_access_id).strip()
+    secret = str(payload.get("access_secret") or SETTINGS.runpod_s3_access_secret).strip()
+
+    if mode == "cloudflare_r2":
+        endpoint = str(payload.get("endpoint") if payload.get("endpoint") is not None else SETTINGS.runpod_s3_endpoint).strip()
+        region = str(payload.get("region") if payload.get("region") is not None else SETTINGS.runpod_s3_region).strip() or "auto"
+    else:
+        endpoint = (
+            f"https://s3api-{dc}.runpod.io/"
+            if dc
+            else str(payload.get("endpoint") if payload.get("endpoint") is not None else SETTINGS.runpod_s3_endpoint).strip()
+        )
+        region = str(payload.get("region") if payload.get("region") is not None else SETTINGS.runpod_s3_region).strip() or dc or "us-east-1"
+
+    if not (endpoint and bucket and access_id and secret):
+        raise HTTPException(status_code=400, detail="Missing S3 endpoint, bucket/volume, access ID, or secret")
+
+    return await asyncio.to_thread(probe_s3_connection, endpoint, bucket, access_id, secret, region)
 
 
 async def _resolve_endpoint_id(meta) -> str:

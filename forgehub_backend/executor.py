@@ -34,6 +34,7 @@ from forgehub_backend.files import (
     DownloadCancelledError,
     cleanup_job_preview,
     cleanup_stale_temps,
+    delete_s3_object,
     has_valid_media_magic,
     read_output_meta,
     read_uploaded_b64,
@@ -1441,6 +1442,18 @@ class RunPodServerlessBackend:
                             remote_deleted = True
                     except Exception as exc:
                         print(f"[executor] failed to delete remote output asset {item['asset_id']}: {exc}", flush=True)
+                elif (
+                    provider != "comfy_cloud"
+                    and SETTINGS.runpod_s3_cleanup_after_download
+                    and stat.st_size > 0
+                    and remote_url
+                ):
+                    try:
+                        if await asyncio.to_thread(delete_s3_object, remote_url):
+                            remote_url = None
+                            remote_deleted = True
+                    except Exception as exc:
+                        print(f"[executor] failed to delete remote S3 output {remote_url}: {exc}", flush=True)
                 t_url = thumb_url(saved.name)
                 out_url = f"/outputs/{urllib.parse.quote(saved.name)}"
                 outputs.append(OutputFile(

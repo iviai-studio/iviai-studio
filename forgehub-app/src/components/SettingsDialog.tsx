@@ -22,6 +22,7 @@ import type {
   GeminiModelOption,
   RemoteMediaCleanup,
   RunpodEndpoint,
+  RunpodS3Mode,
   StorageCleanupSummary,
   TranslatorProvider,
   UpdateInfo,
@@ -67,6 +68,10 @@ interface SavedSnapshot {
   llmModel: string;
   enhancerDefaultEngine: EnhancerEngine;
   enhancerSendImages: boolean;
+  s3Mode: RunpodS3Mode;
+  s3Endpoint: string;
+  s3Region: string;
+  s3CleanupAfterDownload: boolean;
   s3Bucket: string;
   s3Datacenter: string;
   batchConcurrency: number;
@@ -189,6 +194,14 @@ export default function SettingsDialog({
   const [endpoints, setEndpoints] = useState<RunpodEndpoint[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [detectMsg, setDetectMsg] = useState("");
+  const [s3Mode, setS3Mode] = useState<RunpodS3Mode>("auto");
+  const [s3Endpoint, setS3Endpoint] = useState("");
+  const [s3Region, setS3Region] = useState("");
+  const [s3CleanupAfterDownload, setS3CleanupAfterDownload] = useState(true);
+  const [s3Volumes, setS3Volumes] = useState<Array<{ id: string; name?: string; datacenter?: string; size?: number; s3Supported?: boolean }>>([]);
+  const [s3VolumesLoading, setS3VolumesLoading] = useState(false);
+  const [s3Testing, setS3Testing] = useState(false);
+  const [s3TestResult, setS3TestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [s3AccessId, setS3AccessId] = useState("");
   const [s3AccessSecret, setS3AccessSecret] = useState("");
   const [s3IdSet, setS3IdSet] = useState(false);
@@ -232,6 +245,10 @@ export default function SettingsDialog({
     llmModel: "",
     enhancerDefaultEngine: "qwenvl",
     enhancerSendImages: true,
+    s3Mode: "auto",
+    s3Endpoint: "",
+    s3Region: "",
+    s3CleanupAfterDownload: true,
     s3Bucket: "",
     s3Datacenter: "",
     batchConcurrency: 1,
@@ -295,6 +312,7 @@ export default function SettingsDialog({
 
   const applyEndpointStorage = (ep: RunpodEndpoint) => {
     applyDetectedWorkers(ep.id, ep.kind, ep.name, ep.workers ?? null, ep.workersMin ?? null);
+    if (s3Mode !== "auto") return;
     if (ep.networkVolumeId || ep.datacenter) {
       if (ep.networkVolumeId) setS3Bucket(ep.networkVolumeId);
       if (ep.datacenter) setS3Datacenter(ep.datacenter.toLowerCase());
@@ -446,6 +464,11 @@ export default function SettingsDialog({
     } else if (typeof navigator !== "undefined") {
       setOsLocale(navigator.language || "");
     }
+    setS3Mode(s.runpod_s3_mode ?? "auto");
+    setS3Endpoint(s.runpod_s3_endpoint ?? "");
+    setS3Region(s.runpod_s3_region ?? "");
+    setS3CleanupAfterDownload(s.runpod_s3_cleanup_after_download ?? true);
+    setS3TestResult(null);
     setS3IdSet(s.runpod_s3_access_id_set);
     setS3SecretSet(s.runpod_s3_access_secret_set);
     setS3Bucket(s.runpod_s3_bucket);
@@ -469,6 +492,10 @@ export default function SettingsDialog({
       llmModel: s.chat_llm_model,
       enhancerDefaultEngine: loadedDefaultEngine,
       enhancerSendImages: loadedSendImages,
+      s3Mode: s.runpod_s3_mode ?? "auto",
+      s3Endpoint: s.runpod_s3_endpoint ?? "",
+      s3Region: s.runpod_s3_region ?? "",
+      s3CleanupAfterDownload: s.runpod_s3_cleanup_after_download ?? true,
       s3Bucket: s.runpod_s3_bucket,
       s3Datacenter: s.runpod_s3_datacenter,
       batchConcurrency: loadedConc,
@@ -827,6 +854,10 @@ export default function SettingsDialog({
 
   const runpodDirty =
     endpointId !== savedSnapshot.endpointId ||
+    s3Mode !== savedSnapshot.s3Mode ||
+    s3Endpoint !== savedSnapshot.s3Endpoint ||
+    s3Region !== savedSnapshot.s3Region ||
+    s3CleanupAfterDownload !== savedSnapshot.s3CleanupAfterDownload ||
     s3Bucket !== savedSnapshot.s3Bucket ||
     s3Datacenter !== savedSnapshot.s3Datacenter ||
     batchConcurrency !== savedSnapshot.batchConcurrency ||
@@ -938,10 +969,14 @@ export default function SettingsDialog({
         translator_google_cloud_key: translatorGoogleCloudKey || undefined,
         translator_gemini_api_key: translatorGeminiKey || undefined,
         translator_gemini_model: translatorGeminiModel.trim() || "gemini-2.5-flash",
+        runpod_s3_mode: s3Mode,
+        runpod_s3_endpoint: s3Endpoint,
+        runpod_s3_region: s3Region,
+        runpod_s3_cleanup_after_download: s3CleanupAfterDownload,
         runpod_s3_access_id: s3AccessId || undefined,
         runpod_s3_access_secret: s3AccessSecret || undefined,
-        runpod_s3_bucket: s3Bucket || undefined,
-        runpod_s3_datacenter: s3Datacenter || undefined,
+        runpod_s3_bucket: s3Bucket,
+        runpod_s3_datacenter: s3Datacenter,
         batch_concurrency: safeConc,
       });
       setKeySet(s.runpod_api_key_set);
@@ -951,7 +986,12 @@ export default function SettingsDialog({
       setTranslatorGeminiKeySet(Boolean(s.translator_gemini_api_key_set));
       setTranslatorGoogleCloudKey("");
       setTranslatorGeminiKey("");
-      setS3IdSet(s.runpod_s3_access_id_set);
+      setS3Mode(s.runpod_s3_mode ?? "auto");
+    setS3Endpoint(s.runpod_s3_endpoint ?? "");
+    setS3Region(s.runpod_s3_region ?? "");
+    setS3CleanupAfterDownload(s.runpod_s3_cleanup_after_download ?? true);
+    setS3TestResult(null);
+    setS3IdSet(s.runpod_s3_access_id_set);
       setS3SecretSet(s.runpod_s3_access_secret_set);
       setApiKey("");
       setComfyCloudKey("");
@@ -976,6 +1016,10 @@ export default function SettingsDialog({
         llmModel,
         enhancerDefaultEngine,
         enhancerSendImages,
+        s3Mode: s.runpod_s3_mode ?? "auto",
+        s3Endpoint: s.runpod_s3_endpoint ?? "",
+        s3Region: s.runpod_s3_region ?? "",
+        s3CleanupAfterDownload: s.runpod_s3_cleanup_after_download ?? true,
         s3Bucket: s.runpod_s3_bucket,
         s3Datacenter: s.runpod_s3_datacenter,
         batchConcurrency: clampConcurrency(Number(s.batch_concurrency ?? safeConc)),
@@ -1772,66 +1816,252 @@ export default function SettingsDialog({
                       {t.getApiKey}
                     </a>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <Label>
-                        {t.s3AccessId}{" "}
-                        {s3IdSet && <span className="normal-case text-accent">{t.apiKeySet}</span>}
-                      </Label>
-                      <TextInput
-                        type="password"
-                        value={s3AccessId}
-                        onChange={(e) => setS3AccessId(e.target.value.trim())}
-                        placeholder="user_…"
-                        className="font-mono"
-                      />
-                    </div>
-                    <div>
-                      <Label>
-                        {t.s3AccessSecret}{" "}
-                        {s3SecretSet && <span className="normal-case text-accent">{t.apiKeySet}</span>}
-                      </Label>
-                      <TextInput
-                        type="password"
-                        value={s3AccessSecret}
-                        onChange={(e) => setS3AccessSecret(e.target.value.trim())}
-                        placeholder="rps_…"
-                        className="font-mono"
-                      />
-                    </div>
+
+                  <div>
+                    <Label>{t.s3ModeLabel}</Label>
+                    <Select
+                      value={s3Mode}
+                      onChange={(e) => {
+                        const next = e.target.value as RunpodS3Mode;
+                        setS3Mode(next);
+                        setS3TestResult(null);
+                        if (next === "runpod_volume" && s3Volumes.length === 0 && !s3VolumesLoading) {
+                          setS3VolumesLoading(true);
+                          void client
+                            .listNetworkVolumes()
+                            .then((res) => setS3Volumes(res.volumes ?? []))
+                            .catch(() => {})
+                            .finally(() => setS3VolumesLoading(false));
+                        }
+                      }}
+                    >
+                      <option value="auto">{t.s3ModeAuto}</option>
+                      <option value="runpod_volume">{t.s3ModeRunpodVolume}</option>
+                      <option value="cloudflare_r2">{t.s3ModeCloudflareR2}</option>
+                      <option value="off">{t.s3ModeOff}</option>
+                    </Select>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <Label>{t.s3Volume}</Label>
-                        <button
-                          type="button"
-                          onClick={() => void detectStorage()}
-                          disabled={s3Detecting || !endpointId.trim()}
-                          className="flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline disabled:opacity-50"
-                        >
-                          <RefreshCw size={10} className={s3Detecting ? "animate-spin" : ""} />
-                          {s3Detecting ? t.s3Detecting : t.s3Detect}
-                        </button>
+
+                  {s3Mode === "off" ? (
+                    <div className="rounded-md border border-border bg-bg/60 px-2.5 py-2 text-[11px] text-muted">
+                      {t.s3OffHint}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <Label>
+                            {t.s3AccessId}{" "}
+                            {s3IdSet && <span className="normal-case text-accent">{t.apiKeySet}</span>}
+                          </Label>
+                          <TextInput
+                            type="password"
+                            value={s3AccessId}
+                            onChange={(e) => setS3AccessId(e.target.value.trim())}
+                            placeholder="user_…"
+                            className="font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label>
+                            {t.s3AccessSecret}{" "}
+                            {s3SecretSet && <span className="normal-case text-accent">{t.apiKeySet}</span>}
+                          </Label>
+                          <TextInput
+                            type="password"
+                            value={s3AccessSecret}
+                            onChange={(e) => setS3AccessSecret(e.target.value.trim())}
+                            placeholder="rps_…"
+                            className="font-mono"
+                          />
+                        </div>
                       </div>
-                      <TextInput
-                        value={s3Bucket}
-                        onChange={(e) => setS3Bucket(e.target.value.trim())}
-                        placeholder="tm2zlohk8s"
-                        className="font-mono"
-                      />
-                    </div>
-                    <div>
-                      <Label>{t.s3Datacenter}</Label>
-                      <TextInput
-                        value={s3Datacenter}
-                        onChange={(e) => setS3Datacenter(e.target.value.trim().toLowerCase())}
-                        placeholder="us-ne-1"
-                        className="font-mono"
-                      />
-                    </div>
-                  </div>
-                  {s3DetectMsg && <div className="text-[10px] text-muted">{s3DetectMsg}</div>}
+
+                      {s3Mode === "runpod_volume" && (
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <Label>{t.s3DedicatedVolumePick}</Label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setS3VolumesLoading(true);
+                                void client
+                                  .listNetworkVolumes()
+                                  .then((res) => setS3Volumes(res.volumes ?? []))
+                                  .catch(() => {})
+                                  .finally(() => setS3VolumesLoading(false));
+                              }}
+                              disabled={s3VolumesLoading}
+                              className="flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline disabled:opacity-50"
+                            >
+                              <RefreshCw size={10} className={s3VolumesLoading ? "animate-spin" : ""} />
+                              {t.s3RefreshVolumes}
+                            </button>
+                          </div>
+                          {s3Volumes.filter((v) => v.s3Supported !== false).length > 0 ? (
+                            <Select
+                              value={s3Bucket}
+                              onChange={(e) => {
+                                const vid = e.target.value;
+                                setS3Bucket(vid);
+                                const picked = s3Volumes.find((v) => v.id === vid);
+                                if (picked?.datacenter) {
+                                  setS3Datacenter(picked.datacenter.toLowerCase());
+                                }
+                                setS3TestResult(null);
+                              }}
+                              className="font-mono"
+                            >
+                              <option value="">{t.s3DedicatedVolumePick}</option>
+                              {s3Volumes
+                                .filter((v) => v.s3Supported !== false)
+                                .map((v) => (
+                                  <option key={v.id} value={v.id}>
+                                    {(v.name || v.id) +
+                                      (v.size ? ` · ${v.size} GB` : "") +
+                                      (v.datacenter ? ` · ${v.datacenter}` : "") +
+                                      ` (${v.id})`}
+                                  </option>
+                                ))}
+                            </Select>
+                          ) : (
+                            <div className="text-[11px] text-muted">
+                              {s3VolumesLoading ? t.s3Detecting : t.s3NoS3Volumes}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {s3Mode === "cloudflare_r2" ? (
+                        <div className="space-y-3">
+                          <div>
+                            <Label>{t.s3EndpointUrl}</Label>
+                            <TextInput
+                              value={s3Endpoint}
+                              onChange={(e) => setS3Endpoint(e.target.value.trim())}
+                              placeholder="https://<account-id>.r2.cloudflarestorage.com"
+                              className="font-mono"
+                            />
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                              <Label>{t.s3BucketName}</Label>
+                              <TextInput
+                                value={s3Bucket}
+                                onChange={(e) => setS3Bucket(e.target.value.trim())}
+                                placeholder="forgehub-outputs"
+                                className="font-mono"
+                              />
+                            </div>
+                            <div>
+                              <Label>{t.s3Region}</Label>
+                              <TextInput
+                                value={s3Region}
+                                onChange={(e) => setS3Region(e.target.value.trim())}
+                                placeholder="auto"
+                                className="font-mono"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <div className="flex items-center justify-between">
+                              <Label>{t.s3Volume}</Label>
+                              {s3Mode === "auto" && (
+                                <button
+                                  type="button"
+                                  onClick={() => void detectStorage()}
+                                  disabled={s3Detecting || !endpointId.trim()}
+                                  className="flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline disabled:opacity-50"
+                                >
+                                  <RefreshCw size={10} className={s3Detecting ? "animate-spin" : ""} />
+                                  {s3Detecting ? t.s3Detecting : t.s3Detect}
+                                </button>
+                              )}
+                            </div>
+                            <TextInput
+                              value={s3Bucket}
+                              onChange={(e) => setS3Bucket(e.target.value.trim())}
+                              placeholder="tm2zlohk8s"
+                              className="font-mono"
+                            />
+                          </div>
+                          <div>
+                            <Label>{t.s3Datacenter}</Label>
+                            <TextInput
+                              value={s3Datacenter}
+                              onChange={(e) => setS3Datacenter(e.target.value.trim().toLowerCase())}
+                              placeholder="us-ne-1"
+                              className="font-mono"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {s3Mode === "auto" && s3DetectMsg && (
+                        <div className="text-[10px] text-muted">{s3DetectMsg}</div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label className="flex cursor-pointer items-center gap-2 text-[11px] text-text">
+                          <input
+                            type="checkbox"
+                            checked={s3CleanupAfterDownload}
+                            onChange={(e) => setS3CleanupAfterDownload(e.target.checked)}
+                            className="accent-[var(--color-accent)]"
+                          />
+                          {t.s3CleanupAfterDownload}
+                        </label>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={s3Testing}
+                          onClick={async () => {
+                            setS3Testing(true);
+                            setS3TestResult(null);
+                            try {
+                              const res = await client.testS3Connection({
+                                mode: s3Mode,
+                                endpoint: s3Endpoint,
+                                bucket: s3Bucket,
+                                datacenter: s3Datacenter,
+                                region: s3Region,
+                                access_id: s3AccessId || undefined,
+                                access_secret: s3AccessSecret || undefined,
+                              });
+                              setS3TestResult({
+                                ok: Boolean(res.ok),
+                                msg: res.ok
+                                  ? `${t.s3TestOk} (${res.status ?? 200})`
+                                  : res.error || `HTTP ${res.status ?? "error"}`,
+                              });
+                            } catch (err) {
+                              setS3TestResult({
+                                ok: false,
+                                msg: String(err).replace(/^Error:\s*/, "").slice(0, 160),
+                              });
+                            } finally {
+                              setS3Testing(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 text-[11px]"
+                        >
+                          {s3Testing ? t.s3Testing : t.s3TestConnection}
+                        </Button>
+                      </div>
+                      {s3TestResult && (
+                        <div
+                          className={`rounded-md px-2.5 py-1.5 text-[11px] ${
+                            s3TestResult.ok ? "bg-success/10 text-success" : "bg-danger/10 text-danger"
+                          }`}
+                        >
+                          {s3TestResult.msg}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             )}

@@ -16,6 +16,20 @@ TERMINAL_STATES = {"COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"}
 _UNSET = object()
 _VALID_SCALER_TYPES = {"QUEUE_DELAY", "REQUEST_COUNT"}
 _VALID_POD_ACTIONS = {"start", "stop", "restart"}
+RUNPOD_S3_DATACENTERS = frozenset({
+    "eu-cz-1", "eu-ro-1", "eur-is-1", "eur-no-1",
+    "us-ca-2", "us-ga-2", "us-il-1", "us-ks-2", "us-md-1",
+    "us-mo-1", "us-mo-2", "us-nc-1", "us-nc-2", "us-ne-1", "us-wa-1",
+})
+
+
+def is_runpod_s3_datacenter(dc: str | None) -> bool:
+    return bool(dc and dc.strip().lower() in RUNPOD_S3_DATACENTERS)
+
+
+def runpod_s3_endpoint_for(dc: str | None) -> str:
+    cleaned = (dc or "").strip().lower()
+    return f"https://s3api-{cleaned}.runpod.io/" if is_runpod_s3_datacenter(cleaned) else ""
 
 
 def _pod_has_port_8000(pod: dict[str, Any]) -> bool:
@@ -113,6 +127,8 @@ async def _fetch_network_volumes(session: aiohttp.ClientSession) -> dict[str, di
             "size": vol.get("size"),
             "storageTier": vol.get("storageTier"),
             "createdAt": vol.get("createdAt"),
+            "s3Supported": is_runpod_s3_datacenter(dc),
+            "s3Endpoint": runpod_s3_endpoint_for(dc),
         }
     return volumes
 
@@ -318,6 +334,8 @@ async def detect_endpoint_storage(
         "networkVolumeId": matched.get("networkVolumeId", ""),
         "networkVolumeName": matched.get("networkVolumeName", ""),
         "datacenter": matched.get("datacenter", ""),
+        "s3Supported": is_runpod_s3_datacenter(matched.get("datacenter")),
+        "s3Endpoint": runpod_s3_endpoint_for(matched.get("datacenter")),
         "workers": matched.get("workers"),
         "workersMin": matched.get("workersMin"),
         "idleTimeout": matched.get("idleTimeout"),
@@ -874,15 +892,8 @@ class RunPodClient:
     async def run(self, job_input: dict[str, Any]) -> str:
         """Queue a job; returns the RunPod job id."""
         body: dict[str, Any] = {"input": job_input}
-        if SETTINGS.runpod_s3_endpoint and SETTINGS.runpod_s3_bucket:
-            s3 = {
-                "accessId": SETTINGS.runpod_s3_access_id,
-                "accessSecret": SETTINGS.runpod_s3_access_secret,
-                "bucketName": SETTINGS.runpod_s3_bucket,
-                "endpointUrl": SETTINGS.runpod_s3_endpoint,
-            }
-            if SETTINGS.runpod_s3_region:
-                s3["region"] = SETTINGS.runpod_s3_region
+        s3 = SETTINGS.resolved_s3_config()
+        if s3:
             body["s3Config"] = s3
         result = await self._request("POST", "/run", json=body)
         job_id = result.get("id")

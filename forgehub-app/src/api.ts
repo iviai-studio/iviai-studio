@@ -660,6 +660,8 @@ export interface RunpodEndpointsResponse {
   warnings?: string[];
 }
 
+export type RunpodS3Mode = "auto" | "runpod_volume" | "cloudflare_r2" | "off";
+
 export interface RunpodStorageDetection {
   found: boolean;
   endpointId: string;
@@ -760,6 +762,10 @@ export interface ForgeHubSettings {
   outputs_hidden?: boolean;
   collapsed_groups?: string[];
   last_workflow_id?: string;
+  runpod_s3_mode?: RunpodS3Mode;
+  runpod_s3_endpoint?: string;
+  runpod_s3_region?: string;
+  runpod_s3_cleanup_after_download?: boolean;
   runpod_s3_access_id_set: boolean;
   runpod_s3_access_secret_set: boolean;
   runpod_s3_bucket: string;
@@ -1380,6 +1386,35 @@ export class ForgeHubClient {
       this.dataDirGeneration = s.data_dir_generation;
     }
     return s;
+  }
+
+  async listNetworkVolumes(): Promise<{
+    volumes: Array<{
+      id: string;
+      name?: string;
+      datacenter?: string;
+      size?: number;
+      s3Supported?: boolean;
+      s3Endpoint?: string;
+    }>;
+  }> {
+    return this.request("/runpod/volumes");
+  }
+
+  async testS3Connection(body?: {
+    mode?: RunpodS3Mode;
+    endpoint?: string;
+    bucket?: string;
+    datacenter?: string;
+    region?: string;
+    access_id?: string;
+    access_secret?: string;
+  }): Promise<{ ok: boolean; status?: number | null; endpoint?: string; bucket?: string; region?: string; error?: string }> {
+    return this.request("/settings/s3/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
   }
 
   async testComfyCloud(body?: {

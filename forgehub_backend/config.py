@@ -141,6 +141,10 @@ _SETTINGS_KEYS = (
     "outputs_hidden",
     "collapsed_groups",
     "last_workflow_id",
+    "runpod_s3_mode",
+    "runpod_s3_endpoint",
+    "runpod_s3_region",
+    "runpod_s3_cleanup_after_download",
     "runpod_s3_access_id",
     "runpod_s3_access_secret",
     "runpod_s3_bucket",
@@ -194,7 +198,18 @@ class Settings:
         self.runpod_s3_access_secret = os.getenv("RUNPOD_S3_ACCESS_SECRET", "")
         self.runpod_s3_region = os.getenv("RUNPOD_S3_REGION", "")
         self.runpod_s3_datacenter = os.getenv("RUNPOD_S3_DATACENTER", "")
-        if not self.runpod_s3_endpoint and self.runpod_s3_datacenter:
+        raw_s3_mode = os.getenv("RUNPOD_S3_MODE", "").strip().lower()
+        if raw_s3_mode in ("auto", "runpod_volume", "cloudflare_r2", "off"):
+            self.runpod_s3_mode = raw_s3_mode
+        elif ".r2.cloudflarestorage.com" in self.runpod_s3_endpoint.lower():
+            self.runpod_s3_mode = "cloudflare_r2"
+        else:
+            self.runpod_s3_mode = "auto"
+        self.runpod_s3_cleanup_after_download = (
+            os.getenv("RUNPOD_S3_CLEANUP_AFTER_DOWNLOAD", "true").strip().lower()
+            not in ("0", "false", "no", "off")
+        )
+        if not self.runpod_s3_endpoint and self.runpod_s3_datacenter and self.runpod_s3_mode in ("auto", "runpod_volume"):
             self.runpod_s3_endpoint = f"https://s3api-{self.runpod_s3_datacenter.lower()}.runpod.io/"
 
         # Default/bootstrap data folder (%APPDATA%\ForgeHub under Electron, or data/ standalone).
@@ -277,6 +292,41 @@ class Settings:
         self._env_defaults["runpod_base_url"] = self.runpod_base_url
         self._env_defaults["runpod_s3_endpoint"] = self.runpod_s3_endpoint
 
+    def resolved_s3_config(self) -> dict[str, str] | None:
+        """Return active S3 offload config dict for RunPod/R2, or None if disabled/incomplete."""
+        mode = (getattr(self, "runpod_s3_mode", "auto") or "auto").strip().lower()
+        if mode == "off":
+            return None
+        access_id = (self.runpod_s3_access_id or "").strip()
+        secret = (self.runpod_s3_access_secret or "").strip()
+        bucket = (self.runpod_s3_bucket or "").strip()
+        if not (access_id and secret and bucket):
+            return None
+        if mode == "cloudflare_r2":
+            endpoint = (self.runpod_s3_endpoint or "").strip()
+            if not endpoint:
+                return None
+            region = (self.runpod_s3_region or "").strip() or "auto"
+            return {
+                "endpointUrl": endpoint,
+                "bucketName": bucket,
+                "accessId": access_id,
+                "accessSecret": secret,
+                "region": region,
+            }
+        dc = (self.runpod_s3_datacenter or "").strip().lower()
+        endpoint = f"https://s3api-{dc}.runpod.io/" if dc else (self.runpod_s3_endpoint or "").strip()
+        if not endpoint:
+            return None
+        region = (self.runpod_s3_region or "").strip() or dc or "us-east-1"
+        return {
+            "endpointUrl": endpoint,
+            "bucketName": bucket,
+            "accessId": access_id,
+            "accessSecret": secret,
+            "region": region,
+        }
+
     @property
     def user_wildcards_dir(self) -> Path:
         return self.storage_dir / "wildcards-user"
@@ -343,7 +393,7 @@ def apply_overrides(data: dict):
             val = str(value).strip().lower()
             if val in ("off", "outputs", "all"):
                 setattr(SETTINGS, key, val)
-        elif key in ("enhancer_send_images", "favorites_only_default", "outputs_hidden", "comfy_cloud_send_partner_key"):
+        elif key in ("enhancer_send_images", "favorites_only_default", "outputs_hidden", "comfy_cloud_send_partner_key", "runpod_s3_cleanup_after_download"):
             if isinstance(value, bool):
                 setattr(SETTINGS, key, value)
             else:
@@ -379,10 +429,16 @@ def apply_overrides(data: dict):
         elif key == "comfy_cloud_base_url":
             cleaned_url = str(value).strip().rstrip("/")
             setattr(SETTINGS, key, cleaned_url or "https://cloud.comfy.org")
+        elif key == "runpod_s3_mode":
+            val = str(value).strip().lower()
+            if val in ("auto", "runpod_volume", "cloudflare_r2", "off"):
+                setattr(SETTINGS, key, val)
+        elif key in ("runpod_s3_endpoint", "runpod_s3_region", "runpod_s3_bucket", "runpod_s3_datacenter"):
+            setattr(SETTINGS, key, str(value).strip())
         else:
             setattr(SETTINGS, key, value)
     SETTINGS.runpod_base_url = runpod_base_url_for(SETTINGS.runpod_endpoint_id)
-    if SETTINGS.runpod_s3_datacenter:
+    if SETTINGS.runpod_s3_mode in ("auto", "runpod_volume") and SETTINGS.runpod_s3_datacenter:
         SETTINGS.runpod_s3_endpoint = f"https://s3api-{SETTINGS.runpod_s3_datacenter.lower()}.runpod.io/"
 
 
@@ -415,6 +471,13 @@ def save_overrides(data: dict):
             else:
                 current.pop(k, None)
                 SETTINGS.comfy_cloud_base_url = "https://cloud.comfy.org"
+        elif k in ("runpod_s3_endpoint", "runpod_s3_region", "runpod_s3_bucket", "runpod_s3_datacenter") and isinstance(v, str):
+            cleaned = v.strip()
+            if cleaned:
+                current[k] = cleaned
+            else:
+                current.pop(k, None)
+                setattr(SETTINGS, k, "")
         elif v:
             current[k] = v
     _write_json_atomic(SETTINGS_FILE, current)

@@ -177,22 +177,98 @@ def _store_output(filename: str, data: bytes, subfolder: str = "", meta: dict | 
         raise
 
 
+def delete_s3_object(url: str) -> bool:
+    """Best-effort SigV4-signed DELETE for an output object on the configured S3 host."""
+    s3_cfg = SETTINGS.resolved_s3_config() if hasattr(SETTINGS, "resolved_s3_config") else None
+    if not s3_cfg:
+        return False
+    host = urllib.parse.urlparse(url).netloc
+    s3_host = urllib.parse.urlparse(s3_cfg["endpointUrl"]).netloc
+    if not (s3_host and host == s3_host):
+        return False
+    req = _sigv4_request(
+        url,
+        s3_cfg["accessId"],
+        s3_cfg["accessSecret"],
+        s3_cfg["region"],
+        method="DELETE",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return 200 <= getattr(resp, "status", 200) < 300
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return True
+        print(f"[files] S3 DELETE failed ({exc.code}) for {url.split('?')[0]}", flush=True)
+        return False
+    except Exception as exc:
+        print(f"[files] S3 DELETE failed ({exc}) for {url.split('?')[0]}", flush=True)
+        return False
+
+
+def probe_s3_connection(
+    endpoint_url: str,
+    bucket: str,
+    access_id: str,
+    secret: str,
+    region: str,
+) -> dict[str, Any]:
+    """Verify S3 credentials and bucket reachability using a SigV4-signed HEAD request."""
+    target_url = f"{endpoint_url.rstrip('/')}/{bucket.strip('/')}"
+    req = _sigv4_request(target_url, access_id, secret, region, method="HEAD")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            status = getattr(resp, "status", 200)
+            return {
+                "ok": 200 <= status < 300,
+                "status": status,
+                "endpoint": endpoint_url,
+                "bucket": bucket,
+                "region": region,
+            }
+    except urllib.error.HTTPError as exc:
+        return {
+            "ok": False,
+            "status": exc.code,
+            "endpoint": endpoint_url,
+            "bucket": bucket,
+            "region": region,
+            "error": f"HTTP {exc.code}: {exc.reason}",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": None,
+            "endpoint": endpoint_url,
+            "bucket": bucket,
+            "region": region,
+            "error": str(exc),
+        }
+
+
 def save_output_b64(filename: str, b64: str, subfolder: str = "", meta: dict | None = None) -> Path:
     """Decode a base64 payload from a serverless job and store it locally."""
     return _store_output(filename, base64.b64decode(b64), subfolder, meta=meta)
 
 
-def _sigv4_request(url: str, access_id: str, secret: str, region: str) -> urllib.request.Request:
-    """Build a SigV4-signed S3 GET request — RunPod's S3 API does not support presigned URLs."""
+def _sigv4_request(
+    url: str,
+    access_id: str,
+    secret: str,
+    region: str,
+    method: str = "GET",
+) -> urllib.request.Request:
+    """Build a SigV4-signed S3 request (GET/HEAD/DELETE)."""
     import datetime
+    verb = method.upper()
     u = urllib.parse.urlparse(url)
-    host, path = u.netloc, u.path
+    host, path = u.netloc, u.path or "/"
     now = datetime.datetime.now(datetime.timezone.utc)
     amz_date, datestamp = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
     payload_hash = hashlib.sha256(b"").hexdigest()
     headers = {"host": host, "x-amz-date": amz_date, "x-amz-content-sha256": payload_hash}
     signed = ";".join(sorted(headers))
-    canon = f"GET\n{path}\n\n{''.join(f'{k}:{headers[k]}\n' for k in sorted(headers))}\n{signed}\n{payload_hash}"
+    canon = f"{verb}\n{path}\n\n{''.join(f'{k}:{headers[k]}\n' for k in sorted(headers))}\n{signed}\n{payload_hash}"
     scope = f"{datestamp}/{region}/s3/aws4_request"
     sts = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canon.encode()).hexdigest()}"
     def _hmac(k, m):
@@ -200,9 +276,16 @@ def _sigv4_request(url: str, access_id: str, secret: str, region: str) -> urllib
     sk = _hmac(_hmac(_hmac(_hmac(("AWS4" + secret).encode(), datestamp), region), "s3"), "aws4_request")
     sig = hmac.new(sk, sts.encode(), hashlib.sha256).hexdigest()
     auth = f"AWS4-HMAC-SHA256 Credential={access_id}/{scope}, SignedHeaders={signed}, Signature={sig}"
-    return urllib.request.Request(url.split("?")[0], headers={
-        "Authorization": auth, "x-amz-date": amz_date,
-        "x-amz-content-sha256": payload_hash, "User-Agent": "forgehub"})
+    return urllib.request.Request(
+        url.split("?")[0],
+        method=verb,
+        headers={
+            "Authorization": auth,
+            "x-amz-date": amz_date,
+            "x-amz-content-sha256": payload_hash,
+            "User-Agent": "forgehub",
+        },
+    )
 
 
 def _sigv4_get(url: str, access_id: str, secret: str, region: str) -> bytes:
@@ -256,10 +339,15 @@ def save_output_url(
 ) -> Path:
     """Stream an output URL (S3 offload or HTTP) to a hidden temp file, then commit atomically."""
     host = urllib.parse.urlparse(url).netloc
-    s3_host = urllib.parse.urlparse(SETTINGS.runpod_s3_endpoint or "https://x").netloc
-    if s3_host and host == s3_host and SETTINGS.runpod_s3_access_id:
-        region = SETTINGS.runpod_s3_region or SETTINGS.runpod_s3_datacenter.lower() or "us-east-1"
-        req = _sigv4_request(url, SETTINGS.runpod_s3_access_id, SETTINGS.runpod_s3_access_secret, region)
+    s3_cfg = SETTINGS.resolved_s3_config() if hasattr(SETTINGS, "resolved_s3_config") else None
+    s3_endpoint = (s3_cfg or {}).get("endpointUrl") or SETTINGS.runpod_s3_endpoint or "https://x"
+    s3_host = urllib.parse.urlparse(s3_endpoint).netloc
+    access_id = (s3_cfg or {}).get("accessId") or SETTINGS.runpod_s3_access_id
+    access_secret = (s3_cfg or {}).get("accessSecret") or SETTINGS.runpod_s3_access_secret
+    if s3_host and host == s3_host and access_id:
+        default_region = "auto" if host.endswith(".r2.cloudflarestorage.com") else (SETTINGS.runpod_s3_datacenter.lower() or "us-east-1")
+        region = (s3_cfg or {}).get("region") or SETTINGS.runpod_s3_region or default_region
+        req = _sigv4_request(url, access_id, access_secret, region)
     else:
         req_headers = {"User-Agent": "forgehub", **(headers or {})}
         req = urllib.request.Request(url, headers=req_headers)
@@ -274,6 +362,75 @@ def save_output_url(
     except Exception:
         tmp_path.unlink(missing_ok=True)
         raise
+
+
+def delete_s3_object(url: str) -> bool:
+    """Best-effort SigV4-signed DELETE for an output object on the configured S3 host."""
+    s3_cfg = SETTINGS.resolved_s3_config() if hasattr(SETTINGS, "resolved_s3_config") else None
+    if not s3_cfg:
+        return False
+    host = urllib.parse.urlparse(url).netloc
+    s3_host = urllib.parse.urlparse(s3_cfg["endpointUrl"]).netloc
+    if not (s3_host and host == s3_host):
+        return False
+    req = _sigv4_request(
+        url,
+        s3_cfg["accessId"],
+        s3_cfg["accessSecret"],
+        s3_cfg["region"],
+        method="DELETE",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return 200 <= getattr(resp, "status", 200) < 300
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return True
+        print(f"[files] S3 DELETE failed ({exc.code}) for {url.split('?')[0]}", flush=True)
+        return False
+    except Exception as exc:
+        print(f"[files] S3 DELETE failed ({exc}) for {url.split('?')[0]}", flush=True)
+        return False
+
+
+def probe_s3_connection(
+    endpoint_url: str,
+    bucket: str,
+    access_id: str,
+    secret: str,
+    region: str,
+) -> dict[str, Any]:
+    """Verify S3 credentials and bucket reachability using a SigV4-signed HEAD request."""
+    target_url = f"{endpoint_url.rstrip('/')}/{bucket.strip('/')}"
+    req = _sigv4_request(target_url, access_id, secret, region, method="HEAD")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            status = getattr(resp, "status", 200)
+            return {
+                "ok": 200 <= status < 300,
+                "status": status,
+                "endpoint": endpoint_url,
+                "bucket": bucket,
+                "region": region,
+            }
+    except urllib.error.HTTPError as exc:
+        return {
+            "ok": False,
+            "status": exc.code,
+            "endpoint": endpoint_url,
+            "bucket": bucket,
+            "region": region,
+            "error": f"HTTP {exc.code}: {exc.reason}",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": None,
+            "endpoint": endpoint_url,
+            "bucket": bucket,
+            "region": region,
+            "error": str(exc),
+        }
 
 
 # --- Generation metadata embedded in output files -----------------------------

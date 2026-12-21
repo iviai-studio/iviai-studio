@@ -260,14 +260,18 @@ export default function EndpointSwitcher({
     setSaving(true);
     setError("");
     try {
+      const curSettings = await client.getSettings().catch(() => null);
+      const s3Mode = curSettings?.runpod_s3_mode ?? "auto";
       const patch: Partial<ForgeHubSettings> = {
         runpod_endpoint_id: ep.id,
       };
-      if (ep.networkVolumeId) {
-        patch.runpod_s3_bucket = ep.networkVolumeId;
-      }
-      if (ep.datacenter) {
-        patch.runpod_s3_datacenter = ep.datacenter.toLowerCase();
+      if (s3Mode === "auto") {
+        if (ep.networkVolumeId) {
+          patch.runpod_s3_bucket = ep.networkVolumeId;
+        }
+        if (ep.datacenter) {
+          patch.runpod_s3_datacenter = ep.datacenter.toLowerCase();
+        }
       }
       const saved = await client.saveSettings(patch);
       mergeEndpointsIntoCache([ep]);
