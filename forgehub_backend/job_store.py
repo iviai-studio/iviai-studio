@@ -526,6 +526,25 @@ def _media_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def _resolve_prompt_from_params(
+    params: dict[str, Any],
+    top_level_prompt: Any = None,
+) -> tuple[str, str | None]:
+    """Extract primary prompt text and its parameter key (handling node-prefixed keys)."""
+    direct = params.get("prompt")
+    if isinstance(direct, str) and direct.strip():
+        return direct, "prompt"
+    if isinstance(top_level_prompt, str) and top_level_prompt.strip():
+        return top_level_prompt, "prompt"
+    for k, v in params.items():
+        if not isinstance(v, str) or not v.strip():
+            continue
+        kl = str(k).lower()
+        if kl.endswith((":prompt", ":positive_prompt")) and "negative" not in kl and "system" not in kl:
+            return v, str(k)
+    return "", None
+
+
 def _extract_media_metadata(
     conn: sqlite3.Connection,
     path: Path,
@@ -568,13 +587,16 @@ def _extract_media_metadata(
             texts = {}
         wf_id = str(job_row["workflow_id"] or "")
         wf_name = str(job_row["workflow_name"] or workflow_names.get(wf_id) or wf_id)
+        prompt_val, prompt_key = _resolve_prompt_from_params(params)
+        exp_val, _ = _resolve_prompt_from_params(params_exp)
+        excl = {"prompt", prompt_key} if prompt_key else {"prompt"}
         return {
             "job_id": str(job_row["job_id"]),
             "workflow_id": wf_id,
             "workflow_name": wf_name,
-            "prompt": str(params.get("prompt") or ""),
-            "prompt_expanded": str(params_exp.get("prompt") or ""),
-            "parameters_text": _flatten_searchable_dict(params, exclude_keys={"prompt"}),
+            "prompt": prompt_val,
+            "prompt_expanded": exp_val,
+            "parameters_text": _flatten_searchable_dict(params, exclude_keys=excl),
             "texts_text": _flatten_searchable_dict(texts),
             "meta_source": "job_store",
         }
@@ -587,13 +609,15 @@ def _extract_media_metadata(
         texts = meta.get("texts") if isinstance(meta.get("texts"), dict) else {}
         wf_id = str(meta.get("workflow") or "")
         wf_name = str(workflow_names.get(wf_id) or meta.get("workflow_name") or wf_id)
+        prompt_val, prompt_key = _resolve_prompt_from_params(params, meta.get("prompt"))
+        excl = {"prompt", prompt_key} if prompt_key else {"prompt"}
         return {
             "job_id": None,
             "workflow_id": wf_id,
             "workflow_name": wf_name,
-            "prompt": str(params.get("prompt") or ""),
+            "prompt": prompt_val,
             "prompt_expanded": str(meta.get("prompt_expanded") or ""),
-            "parameters_text": _flatten_searchable_dict(params, exclude_keys={"prompt"}),
+            "parameters_text": _flatten_searchable_dict(params, exclude_keys=excl),
             "texts_text": _flatten_searchable_dict(texts),
             "meta_source": meta_source,
         }

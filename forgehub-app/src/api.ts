@@ -689,6 +689,122 @@ export interface RunpodWorkersUpdateResponse {
   workersMin?: number | null;
 }
 
+export interface RunpodVolume {
+  id: string;
+  name: string;
+  datacenter?: string;
+  dataCenterId?: string;
+  size?: number;
+  storageTier?: string;
+  s3Supported?: boolean;
+  s3Endpoint?: string;
+}
+
+export interface RunpodGlobalVolume {
+  id: string;
+  name: string;
+  sizeBytes?: number | null;
+  createdAt?: string;
+}
+
+export interface RunpodDockerTag {
+  tag: string;
+  image: string;
+  lastUpdated?: string;
+  sizeBytes?: number | null;
+}
+
+export interface RunpodDockerTagsResponse {
+  repository: string;
+  prefix: string;
+  tags: RunpodDockerTag[];
+}
+
+export interface RunpodHardwareGpu {
+  id: string;
+  displayName: string;
+  memoryInGb?: number | null;
+  pricePerHr?: number | null;
+  stockStatus: string;
+  available: boolean;
+  poolId?: string | null;
+}
+
+export interface RunpodServerlessPool {
+  id: string;
+  poolId: string;
+  displayName: string;
+  gpuNames: string[];
+  gpuCount: number;
+  memoryInGb?: number | null;
+  pricePerHr?: number | null;
+  stockStatus: string;
+  available: boolean;
+  generation: "latest" | "previous";
+  pro: boolean;
+}
+
+export interface RunpodHardwareCpu {
+  id: string;
+  group?: string;
+  displayName: string;
+  vcpuCount?: number | null;
+  ramGbPerVcpu?: number | null;
+  pricePerVcpu?: number | null;
+  pricePerHr?: number | null;
+  stockStatus: string;
+  available: boolean;
+}
+
+export interface RunpodHardwareCatalog {
+  product: "pod" | "serverless";
+  datacenterId: string;
+  gpus: RunpodHardwareGpu[];
+  cpus: RunpodHardwareCpu[];
+  serverlessPools: RunpodServerlessPool[];
+  warnings?: string[];
+}
+
+export interface RunpodDatacenterInfo {
+  id: string;
+  name: string;
+  region: string;
+  globalNetwork: boolean;
+  s3Supported: boolean;
+  networkVolumeTypes: string[];
+  networkVolumePrice: Record<string, number>;
+  gpuAvailability: RunpodHardwareGpu[];
+}
+
+export interface RunpodServerlessWorker {
+  id: string;
+  status: string;
+  gpuType?: string;
+  startedAt?: string;
+}
+
+export interface RunpodPopulateTask {
+  podId: string;
+  podName: string;
+  networkVolumeId: string;
+  profiles: string;
+  autoTerminate: boolean;
+  phase: "booting" | "populating" | "terminating" | "completed" | "partial" | "failed" | "cancelled";
+  terminated: boolean;
+  prep?: {
+    status?: string;
+    total?: number;
+    downloaded?: number;
+    skipped?: number;
+    failed?: number;
+    error?: string | null;
+  } | null;
+  logs: string[];
+  error?: string | null;
+  startedAt: string;
+  updatedAt: string;
+}
+
 export type DataDirSource = "default" | "config" | "cli" | "env" | "fallback";
 
 export type TranslatorProvider = "google_free" | "google_cloud" | "gemini" | "llm";
@@ -1674,6 +1790,26 @@ export class ForgeHubClient {
     return `${this.baseUrl}/runpod/pod/logs/stream${qs}`;
   }
 
+  async listRunpodServerlessWorkers(endpointId: string): Promise<{ workers: RunpodServerlessWorker[] }> {
+    return this.request<{ workers: RunpodServerlessWorker[] }>(
+      `/runpod/serverless/${encodeURIComponent(endpointId)}/workers`,
+    );
+  }
+
+  async getRunpodServerlessWorkerLogs(
+    endpointId: string,
+    workerId: string,
+    tail = 200,
+  ): Promise<{ lines: string[]; workerId: string; endpointId: string }> {
+    return this.request(
+      `/runpod/serverless/${encodeURIComponent(endpointId)}/workers/${encodeURIComponent(workerId)}/logs?tail=${tail}`,
+    );
+  }
+
+  serverlessWorkerLogsStreamUrl(endpointId: string, workerId: string): string {
+    return `${this.baseUrl}/runpod/serverless/${encodeURIComponent(endpointId)}/workers/${encodeURIComponent(workerId)}/logs/stream`;
+  }
+
   async triggerPodModelUpdate(body: {
     endpoint_id?: string;
     profiles?: string;
@@ -1712,8 +1848,67 @@ export class ForgeHubClient {
     });
   }
 
+  async renameRunpodServerless(endpointId: string, name: string): Promise<unknown> {
+    return this.request(`/runpod/serverless/${encodeURIComponent(endpointId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  }
+
+  async deleteRunpodServerless(endpointId: string, confirmName: string): Promise<unknown> {
+    return this.request(`/runpod/serverless/${encodeURIComponent(endpointId)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm_name: confirmName }),
+    });
+  }
+
   async getRunpodManifests(): Promise<{ profiles: Array<{ name: string; estimate: string }> }> {
     return this.request("/runpod/manifests");
+  }
+
+  async getRunpodDockerTags(force = false): Promise<RunpodDockerTagsResponse> {
+    const qs = force ? "?force=true" : "";
+    return this.request<RunpodDockerTagsResponse>(`/runpod/docker-tags${qs}`);
+  }
+
+  async getRunpodHardwareCatalog(
+    product: "pod" | "serverless",
+    datacenterId = "",
+    force = false,
+  ): Promise<RunpodHardwareCatalog> {
+    const params = new URLSearchParams({ product });
+    if (datacenterId) params.set("datacenter_id", datacenterId);
+    if (force) params.set("force", "true");
+    return this.request<RunpodHardwareCatalog>(`/runpod/catalog/hardware?${params.toString()}`);
+  }
+
+  async getRunpodDatacenters(force = false): Promise<{ dataCenters: RunpodDatacenterInfo[] }> {
+    const qs = force ? "?force=true" : "";
+    return this.request<{ dataCenters: RunpodDatacenterInfo[] }>(`/runpod/catalog/datacenters${qs}`);
+  }
+
+  async startRunpodStoragePopulate(
+    spec: Record<string, unknown>,
+    autoTerminate = true,
+  ): Promise<RunpodPopulateTask> {
+    const qs = `?auto_terminate=${autoTerminate ? "true" : "false"}`;
+    return this.request<RunpodPopulateTask>(`/runpod/storage/populate${qs}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ spec }),
+    });
+  }
+
+  async getRunpodStoragePopulateStatus(): Promise<{ tasks: RunpodPopulateTask[] }> {
+    return this.request<{ tasks: RunpodPopulateTask[] }>("/runpod/storage/populate/status");
+  }
+
+  async cancelRunpodStoragePopulate(podId: string): Promise<RunpodPopulateTask> {
+    return this.request<RunpodPopulateTask>(`/runpod/storage/populate/${encodeURIComponent(podId)}/cancel`, {
+      method: "POST",
+    });
   }
 
   async preflightWorkflow(
@@ -1728,7 +1923,7 @@ export class ForgeHubClient {
     });
   }
 
-  async listRunpodVolumes(apiKey?: string): Promise<{ volumes: Array<{ id: string; name: string; datacenter?: string; dataCenterId?: string; size?: number; storageTier?: string }> }> {
+  async listRunpodVolumes(apiKey?: string): Promise<{ volumes: RunpodVolume[] }> {
     const qs = apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : "";
     return this.request(`/runpod/volumes${qs}`);
   }
@@ -1738,6 +1933,50 @@ export class ForgeHubClient {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+    });
+  }
+
+  async updateRunpodVolume(volumeId: string, body: { name?: string; size_gb?: number }): Promise<unknown> {
+    return this.request(`/runpod/volumes/${encodeURIComponent(volumeId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async deleteRunpodVolume(volumeId: string, confirmName: string): Promise<unknown> {
+    return this.request(`/runpod/volumes/${encodeURIComponent(volumeId)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm_name: confirmName }),
+    });
+  }
+
+  async listRunpodGlobalVolumes(): Promise<{ volumes: RunpodGlobalVolume[] }> {
+    return this.request<{ volumes: RunpodGlobalVolume[] }>("/runpod/global-volumes");
+  }
+
+  async createRunpodGlobalVolume(name: string): Promise<unknown> {
+    return this.request("/runpod/global-volumes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  }
+
+  async updateRunpodGlobalVolume(volumeId: string, name: string): Promise<unknown> {
+    return this.request(`/runpod/global-volumes/${encodeURIComponent(volumeId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  }
+
+  async deleteRunpodGlobalVolume(volumeId: string, confirmName: string): Promise<unknown> {
+    return this.request(`/runpod/global-volumes/${encodeURIComponent(volumeId)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm_name: confirmName }),
     });
   }
 

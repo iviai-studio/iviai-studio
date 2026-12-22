@@ -3,7 +3,7 @@ import type { OutputPickerTarget } from "../utils/mediaInputTargets";
 import { useEffect, useRef, useState } from "react";
 import type { DirectorConfig, EnhancerEngine, ForgeHubClient, JobRecord, PromptTranslation, WorkflowParam } from "../api";
 import DirectorStoryboardEditor from "./DirectorStoryboardEditor";
-import { effectiveRole, firstWithRole, hasRole, primaryPromptKey } from "../paramRoles";
+import { effectiveRole, extractJobPrompts, firstWithRole, hasRole, primaryPromptKey } from "../paramRoles";
 import { Card, Label, Select, TextArea, TextInput, Toggle } from "./ui";
 import OutputThumb from "./OutputThumb";
 import WildcardTextArea from "./WildcardTextArea";
@@ -1330,8 +1330,7 @@ export default function RecipeForm({
                           <div className="px-3 py-4 text-center text-[11px] text-muted">{t.jobsEmpty}</div>
                         ) : (
                           history.map((job) => {
-                            const rawPrompt = String((job.parameters?.prompt as string) || "");
-                            const expPrompt = String((job.parameters_expanded?.prompt as string) || "");
+                            const { rawPrompt, expandedPrompt: expPrompt } = extractJobPrompts(job);
                             const firstOut = job.outputs.find((o) => o.exists !== false);
                             return (
                               <div

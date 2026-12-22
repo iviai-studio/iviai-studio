@@ -207,3 +207,57 @@ def test_e2e_comfy_org_full_lifecycle(tmp_path: Path, monkeypatch):
         assert r_del.status_code == 200
         assert r_del.json()["remote_deleted"] is True
         mock_del_remote.assert_awaited_once_with("workflows/e2e_flow.json")
+
+
+def test_comfy_cloud_prompt_metadata_inspection_and_extraction(tmp_path):
+    """Comfy.org workflows (including TextGenerateV2 and node-prefixed prompt keys) preserve prompt metadata."""
+    from forgehub_backend.job_store import _resolve_prompt_from_params
+    from forgehub_backend.main import _resolve_prompt_metadata
+    from forgehub_backend.models import WorkflowMeta
+    from forgehub_backend.workflow_inspector import inspect_workflow
+
+    graph = {
+        "459:471": {
+            "class_type": "TextGenerateV2",
+            "inputs": {"prompt": "", "max_length": 4096},
+            "_meta": {"title": "TextGenerateV2"},
+        },
+        "461": {
+            "class_type": "SaveImage",
+            "inputs": {"filename_prefix": "Qwen_image_2.1", "images": ["459:471", 0]},
+        },
+    }
+    inspected = inspect_workflow(graph, provider="comfy_cloud", name="Qwen Test")
+    params = inspected["draft_meta"]["parameters"]
+    prompt_params = [p for p in params if p.get("target") == "node:459:471:prompt"]
+    assert len(prompt_params) == 1
+    assert prompt_params[0]["key"] == "prompt"
+    assert prompt_params[0]["role"] == "primary_prompt"
+
+    # Legacy imported Comfy.org meta with node-prefixed key & no role still resolves prompt metadata
+    legacy_meta = WorkflowMeta(
+        id="qwen-2-1-t2i",
+        name="Qwen 2.1 T2I",
+        provider="comfy_cloud",
+        parameters=[
+            {
+                "key": "459:471:prompt",
+                "label": "Prompt",
+                "type": "text",
+                "target": "node:459:471:prompt",
+                "default": "",
+            }
+        ],
+    )
+    raw_p, exp_p = _resolve_prompt_metadata(
+        legacy_meta,
+        raw_parameters={"459:471:prompt": "a red panda __wild__"},
+        job_params={},
+        node_params={"459:471:prompt": "a red panda in a garden"},
+    )
+    assert raw_p == "a red panda __wild__"
+    assert exp_p == "a red panda in a garden"
+
+    extracted, key = _resolve_prompt_from_params({"459:471:prompt": "a red panda"})
+    assert extracted == "a red panda"
+    assert key == "459:471:prompt"

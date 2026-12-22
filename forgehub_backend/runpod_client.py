@@ -4,6 +4,7 @@ import asyncio
 import datetime as dt
 import json
 import re
+import time
 import urllib.parse
 from typing import Any
 
@@ -702,24 +703,196 @@ async def free_pod_vram(
             return json.loads(body) if body else {"freed": True}
 
 
+def _parse_log_line(raw: str) -> str:
+    s = raw.strip()
+    if not s or s.startswith(":"):
+        return ""
+    if s.startswith("data:"):
+        s = s[5:].strip()
+    if not s:
+        return ""
+    if s.startswith("{"):
+        try:
+            obj = json.loads(s)
+            if isinstance(obj, dict):
+                line = obj.get("line") or obj.get("message") or obj.get("msg")
+                if line is not None:
+                    ts = obj.get("ts") or obj.get("timestamp") or ""
+                    return f"[{ts}] {line}" if ts else str(line)
+        except Exception:
+            pass
+    return s
+
+
+async def _fetch_v2_log_snapshot(
+    url: str,
+    api_key: str,
+    tail: int = 200,
+    max_wait_s: float = 2.5,
+) -> list[str]:
+    """Read recent log lines from a RunPod REST v2 log endpoint (JSON, text, or SSE)."""
+    lines: list[str] = []
+    timeout = aiohttp.ClientTimeout(total=10, sock_read=max_wait_s)
+    async with aiohttp.ClientSession(timeout=timeout, headers={"Authorization": f"Bearer {api_key}"}) as session:
+        async with session.get(url) as resp:
+            if not resp.ok:
+                body = await resp.text()
+                raise RuntimeError(f"RunPod logs HTTP {resp.status}: {body[:240]}")
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "text/event-stream" in ctype or "ndjson" in ctype:
+                deadline = time.monotonic() + max_wait_s
+                try:
+                    async for raw in resp.content:
+                        parsed = _parse_log_line(raw.decode("utf-8", errors="replace"))
+                        if parsed:
+                            lines.append(parsed)
+                        if len(lines) >= max(tail, 500) or time.monotonic() >= deadline:
+                            break
+                except (asyncio.TimeoutError, aiohttp.ClientError):
+                    pass
+            else:
+                body = await resp.text()
+                try:
+                    data = json.loads(body)
+                    if isinstance(data, dict) and isinstance(data.get("lines"), list):
+                        lines = [str(x) for x in data["lines"]]
+                    elif isinstance(data, list):
+                        for item in data:
+                            parsed = _parse_log_line(json.dumps(item) if isinstance(item, dict) else str(item))
+                            if parsed:
+                                lines.append(parsed)
+                    else:
+                        lines = [l for l in body.splitlines() if l.strip()]
+                except Exception:
+                    lines = [p for l in body.splitlines() if (p := _parse_log_line(l))]
+    return lines[-int(tail):] if tail > 0 else lines
+
+
 async def get_pod_logs(
     endpoint_id: str,
     *,
     tail: int = 200,
     api_key: str | None = None,
 ) -> dict[str, Any]:
-    """Fetch sanitized log tail and prep status from a Pod worker."""
+    """Fetch sanitized log tail and prep status from a Pod worker, with RunPod v2 fallback."""
     target = (endpoint_id or "").strip().rstrip("/")
     if not target or not is_direct_url(target):
         raise ValueError("get_pod_logs is only supported for Pod URLs.")
     key = (api_key or SETTINGS.runpod_api_key or "").strip()
     headers = {"Authorization": f"Bearer {key}"} if key else {}
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), headers=headers) as session:
-        async with session.get(f"{target}/logs?tail={int(tail)}") as resp:
+    primary_err: Exception | None = None
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10), headers=headers) as session:
+            async with session.get(f"{target}/logs?tail={int(tail)}") as resp:
+                body = await resp.text()
+                if resp.ok:
+                    return json.loads(body) if body else {"lines": []}
+                primary_err = RuntimeError(f"Pod /logs HTTP {resp.status}: {body[:240]}")
+    except Exception as exc:
+        primary_err = exc
+
+    pod_id = _extract_pod_id(target)
+    if pod_id and key:
+        try:
+            v2_lines = await _fetch_v2_log_snapshot(
+                f"https://api.runpod.io/v2/pods/{pod_id}/logs",
+                key,
+                tail=tail,
+            )
+            return {"lines": v2_lines, "prep": None, "source": "runpod_v2"}
+        except Exception:
+            pass
+    raise RuntimeError(str(primary_err or "Failed to fetch pod logs"))
+
+
+async def list_serverless_workers(
+    endpoint_id: str,
+    *,
+    api_key: str | None = None,
+) -> list[dict[str, Any]]:
+    """List workers for a RunPod Serverless endpoint via REST v2."""
+    target = (endpoint_id or "").strip().rstrip("/")
+    if not target or is_direct_url(target):
+        raise ValueError("list_serverless_workers requires a Serverless endpoint ID.")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=15),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.get(f"https://api.runpod.io/v2/serverless/{target}/workers") as resp:
             body = await resp.text()
             if not resp.ok:
-                raise RuntimeError(f"Pod /logs HTTP {resp.status}: {body[:240]}")
-            return json.loads(body) if body else {"lines": []}
+                raise RuntimeError(f"Serverless workers HTTP {resp.status}: {body[:240]}")
+            data = json.loads(body) if body else []
+    items = data if isinstance(data, list) else (
+        data.get("workers") or data.get("data") or []
+        if isinstance(data, dict) else []
+    )
+    workers: list[dict[str, Any]] = []
+    for w in items:
+        if not isinstance(w, dict):
+            continue
+        wid = str(w.get("id") or w.get("workerId") or "").strip()
+        if not wid:
+            continue
+        workers.append({
+            "id": wid,
+            "status": str(w.get("status") or w.get("state") or "UNKNOWN"),
+            "gpuType": str(w.get("gpuType") or w.get("gpuTypeId") or (w.get("gpu") or {}).get("displayName") or ""),
+            "startedAt": str(w.get("startedAt") or w.get("createdAt") or ""),
+        })
+    return workers
+
+
+async def get_serverless_worker_logs(
+    endpoint_id: str,
+    worker_id: str,
+    *,
+    tail: int = 200,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Fetch recent logs for a specific Serverless worker via REST v2."""
+    ep = (endpoint_id or "").strip().rstrip("/")
+    wid = (worker_id or "").strip()
+    if not ep or not wid:
+        raise ValueError("endpoint_id and worker_id are required.")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    lines = await _fetch_v2_log_snapshot(
+        f"https://api.runpod.io/v2/serverless/{ep}/workers/{wid}/logs",
+        key,
+        tail=tail,
+    )
+    return {"lines": lines, "workerId": wid, "endpointId": ep}
+
+
+async def stream_serverless_worker_logs(
+    endpoint_id: str,
+    worker_id: str,
+    *,
+    api_key: str | None = None,
+):
+    """Yield parsed log lines from RunPod REST v2 Serverless worker logs SSE stream."""
+    ep = (endpoint_id or "").strip().rstrip("/")
+    wid = (worker_id or "").strip()
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not ep or not wid or not key:
+        return
+    url = f"https://api.runpod.io/v2/serverless/{ep}/workers/{wid}/logs"
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=None, sock_read=300),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.get(url) as resp:
+            if not resp.ok:
+                return
+            async for raw in resp.content:
+                parsed = _parse_log_line(raw.decode("utf-8", errors="replace"))
+                if parsed:
+                    yield parsed
 
 
 async def trigger_pod_model_update(
@@ -781,15 +954,18 @@ async def create_network_volume(
     storage_tier: str = "STANDARD",
     api_key: str | None = None,
 ) -> dict[str, Any]:
+    if int(size_gb) < 10 or int(size_gb) > 4096:
+        raise ValueError("RunPod Network Volume size must be between 10 and 4096 GB")
     key = (api_key or SETTINGS.runpod_api_key or "").strip()
     if not key:
         raise RuntimeError("RunPod API key not set")
-    payload = {
+    payload: dict[str, Any] = {
         "name": name.strip(),
         "size": int(size_gb),
-        "dataCenterId": datacenter_id.strip(),
-        "storageTier": storage_tier,
+        "dataCenter": datacenter_id.strip().upper(),
     }
+    if storage_tier and storage_tier.strip().upper() in {"STANDARD", "HIGH_PERFORMANCE"}:
+        payload["type"] = storage_tier.strip().upper()
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=20),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -799,6 +975,154 @@ async def create_network_volume(
             if not resp.ok:
                 raise RuntimeError(f"Create volume HTTP {resp.status}: {body[:240]}")
             return json.loads(body) if body else payload
+
+
+async def update_network_volume(
+    volume_id: str,
+    *,
+    name: str | None = None,
+    size_gb: int | None = None,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    vid = (volume_id or "").strip()
+    if not vid:
+        raise ValueError("volume_id is required")
+    payload: dict[str, Any] = {}
+    if name is not None and name.strip():
+        payload["name"] = name.strip()
+    if size_gb is not None:
+        sz = int(size_gb)
+        if sz < 10 or sz > 4096:
+            raise ValueError("RunPod Network Volume size must be between 10 and 4096 GB")
+        payload["size"] = sz
+    if not payload:
+        raise ValueError("At least one of name or size_gb must be provided")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    ) as session:
+        async with session.patch(
+            f"https://api.runpod.io/v2/network-volumes/{vid}",
+            json=payload,
+        ) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Update volume HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"id": vid, **payload}
+
+
+async def delete_network_volume(
+    volume_id: str,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    vid = (volume_id or "").strip()
+    if not vid:
+        raise ValueError("volume_id is required")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.delete(f"https://api.runpod.io/v2/network-volumes/{vid}") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Delete volume HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"id": vid, "deleted": True}
+
+
+async def list_global_volumes(api_key: str | None = None) -> list[dict[str, Any]]:
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.get("https://api.runpod.io/v2/global-volumes") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"GlobalVolumes HTTP {resp.status}: {body[:240]}")
+            data = json.loads(body) if body else []
+    items = data if isinstance(data, list) else (
+        data.get("globalVolumes") or data.get("volumes") or data.get("data") or []
+        if isinstance(data, dict) else []
+    )
+    out: list[dict[str, Any]] = []
+    for vol in items:
+        if not isinstance(vol, dict) or not vol.get("id"):
+            continue
+        out.append({
+            "id": str(vol["id"]).strip(),
+            "name": str(vol.get("name") or "").strip(),
+            "sizeBytes": vol.get("sizeBytes") or vol.get("usedBytes"),
+            "createdAt": vol.get("createdAt") or "",
+        })
+    return out
+
+
+async def create_global_volume(name: str, api_key: str | None = None) -> dict[str, Any]:
+    cleaned = (name or "").strip()
+    if not cleaned:
+        raise ValueError("Global volume name is required")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    payload = {"name": cleaned}
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    ) as session:
+        async with session.post("https://api.runpod.io/v2/global-volumes", json=payload) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Create global volume HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else payload
+
+
+async def update_global_volume(volume_id: str, name: str, api_key: str | None = None) -> dict[str, Any]:
+    vid = (volume_id or "").strip()
+    cleaned = (name or "").strip()
+    if not vid or not cleaned:
+        raise ValueError("volume_id and name are required")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    payload = {"name": cleaned}
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    ) as session:
+        async with session.patch(
+            f"https://api.runpod.io/v2/global-volumes/{vid}",
+            json=payload,
+        ) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Update global volume HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"id": vid, **payload}
+
+
+async def delete_global_volume(volume_id: str, api_key: str | None = None) -> dict[str, Any]:
+    vid = (volume_id or "").strip()
+    if not vid:
+        raise ValueError("volume_id is required")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.delete(f"https://api.runpod.io/v2/global-volumes/{vid}") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Delete global volume HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"id": vid, "deleted": True}
 
 
 async def create_pod(spec: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
@@ -848,6 +1172,585 @@ async def create_serverless_endpoint(spec: dict[str, Any], api_key: str | None =
             if not resp.ok:
                 raise RuntimeError(f"Create serverless HTTP {resp.status}: {body[:240]}")
             return json.loads(body) if body else {}
+
+
+async def rename_serverless_endpoint(
+    endpoint_id: str,
+    name: str,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    target = (endpoint_id or "").strip().rstrip("/")
+    cleaned = (name or "").strip()
+    if not target or is_direct_url(target):
+        raise ValueError("Serverless endpoint ID is required")
+    if not cleaned:
+        raise ValueError("New name is required")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    ) as session:
+        async with session.patch(
+            f"https://api.runpod.io/v2/serverless/{target}",
+            json={"name": cleaned},
+        ) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Rename serverless HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"id": target, "name": cleaned}
+
+
+async def delete_serverless_endpoint(
+    endpoint_id: str,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    target = (endpoint_id or "").strip().rstrip("/")
+    if not target or is_direct_url(target):
+        raise ValueError("Serverless endpoint ID is required")
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.delete(f"https://api.runpod.io/v2/serverless/{target}") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Delete serverless HTTP {resp.status}: {body[:240]}")
+            return json.loads(body) if body else {"id": target, "deleted": True}
+
+
+_DOCKER_TAGS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_DOCKER_TAGS_TTL = 300.0
+_HARDWARE_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+_HARDWARE_TTL = 60.0
+_DATACENTERS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_DATACENTERS_TTL = 60.0
+
+_STOCK_RANK = {"high": 3, "medium": 2, "low": 1, "none": 0, "unknown": 0}
+_LATEST_GEN_POOLS = {
+    "BLACKWELL_32",
+    "BLACKWELL_96",
+    "BLACKWELL_180",
+    "BLACKWELL_288",
+    "ADA_32_PRO",
+    "ADA_48_PRO",
+    "HOPPER_141",
+}
+
+_FALLBACK_CPU_FLAVORS = [
+    {"id": "cpu3c", "group": "CPU3", "displayName": "CPU3 · Compute-Optimized (2 GB/vCPU · $0.030/vCPU·h)", "vcpuCount": 2, "ramGbPerVcpu": 2, "pricePerVcpu": 0.03},
+    {"id": "cpu3g", "group": "CPU3", "displayName": "CPU3 · General Purpose (4 GB/vCPU · $0.040/vCPU·h)", "vcpuCount": 2, "ramGbPerVcpu": 4, "pricePerVcpu": 0.04},
+    {"id": "cpu5c", "group": "CPU5", "displayName": "CPU5 · Compute-Optimized (2 GB/vCPU · $0.035/vCPU·h)", "vcpuCount": 2, "ramGbPerVcpu": 2, "pricePerVcpu": 0.035},
+    {"id": "cpu5g", "group": "CPU5", "displayName": "CPU5 · General Purpose (4 GB/vCPU · $0.046/vCPU·h)", "vcpuCount": 2, "ramGbPerVcpu": 4, "pricePerVcpu": 0.046},
+]
+
+
+def _semver_sort_key(tag_name: str) -> tuple[int, ...]:
+    nums = re.findall(r"\d+", tag_name)
+    return tuple(int(n) for n in nums) if nums else (0,)
+
+
+async def list_forgehub_docker_tags(
+    repository: str = "marcoscmonteiro/runpod-forgehub",
+    prefix: str = "runpod-forgehub-v",
+    force: bool = False,
+) -> dict[str, Any]:
+    """List Docker Hub tags for marcoscmonteiro/runpod-forgehub starting with prefix."""
+    cache_key = f"{repository}:{prefix}"
+    now = time.monotonic()
+    cached = _DOCKER_TAGS_CACHE.get(cache_key)
+    if not force and cached and (now - cached[0]) < _DOCKER_TAGS_TTL:
+        return cached[1]
+
+    url = f"https://hub.docker.com/v2/repositories/{repository}/tags?page_size=100"
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
+        async with session.get(url) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Docker Hub HTTP {resp.status}: {body[:200]}")
+            data = json.loads(body) if body else {}
+
+    results = data.get("results") if isinstance(data, dict) else []
+    tags: list[dict[str, Any]] = []
+    if isinstance(results, list):
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            if not name or (prefix and not name.startswith(prefix)):
+                continue
+            tags.append({
+                "tag": name,
+                "image": f"{repository}:{name}",
+                "lastUpdated": item.get("last_updated") or "",
+                "sizeBytes": item.get("full_size"),
+            })
+
+    tags.sort(key=lambda t: (_semver_sort_key(t["tag"]), t.get("lastUpdated") or ""), reverse=True)
+    payload = {"repository": repository, "prefix": prefix, "tags": tags}
+    _DOCKER_TAGS_CACHE[cache_key] = (now, payload)
+    return payload
+
+
+def _normalize_stock_status(raw: Any) -> str:
+    s = str(raw or "").strip().lower()
+    if s == "high":
+        return "High"
+    if s == "medium":
+        return "Medium"
+    if s == "low":
+        return "Low"
+    if s in {"none", "unavailable", "out_of_stock", "0", ""}:
+        return "None"
+    return s.capitalize()
+
+
+def _is_stock_available(stock_status: str) -> bool:
+    return stock_status.lower() in {"high", "medium", "low"}
+
+
+async def _fetch_catalog_gpus_raw(
+    session: aiohttp.ClientSession,
+    product: str,
+) -> list[dict[str, Any]]:
+    params = {"include": "AVAILABILITY", "product": product.upper()}
+    async with session.get("https://api.runpod.io/v2/catalog/gpus", params=params) as resp:
+        if not resp.ok:
+            raise RuntimeError(f"Catalog GPUs HTTP {resp.status}")
+        data = await resp.json(content_type=None)
+    items = data if isinstance(data, list) else (
+        data.get("gpus") or data.get("data") or []
+        if isinstance(data, dict) else []
+    )
+    return [x for x in items if isinstance(x, dict)]
+
+
+def _parse_catalog_gpus(
+    raw_items: list[dict[str, Any]],
+    product: str,
+    datacenter_id: str,
+) -> list[dict[str, Any]]:
+    gpus: list[dict[str, Any]] = []
+    dc_upper = datacenter_id.strip().upper()
+    is_serverless = product.strip().lower() == "serverless"
+    for item in raw_items:
+        gid = str(item.get("id") or item.get("gpuTypeId") or "").strip()
+        if not gid:
+            continue
+        dc_list = item.get("dataCenters") if isinstance(item.get("dataCenters"), list) else []
+        if dc_upper:
+            matched_dc = next(
+                (
+                    a for a in dc_list
+                    if isinstance(a, dict)
+                    and str(a.get("id") or a.get("dataCenterId") or "").strip().upper() == dc_upper
+                ),
+                None,
+            )
+            stock = _normalize_stock_status(matched_dc.get("availability") if matched_dc else "NONE")
+        else:
+            stock = _normalize_stock_status(item.get("availability"))
+
+        price_obj = item.get("price") if isinstance(item.get("price"), dict) else {}
+        if is_serverless:
+            price = price_obj.get("serverless") or price_obj.get("secure")
+        else:
+            price = price_obj.get("secure") or price_obj.get("community")
+
+        mem = item.get("memory") if item.get("memory") is not None else item.get("memoryInGb")
+        gpus.append({
+            "id": gid,
+            "displayName": str(item.get("name") or item.get("displayName") or gid),
+            "memoryInGb": int(mem) if isinstance(mem, (int, float)) else None,
+            "pricePerHr": float(price) if isinstance(price, (int, float)) and price > 0 else None,
+            "stockStatus": stock,
+            "available": _is_stock_available(stock),
+            "poolId": item.get("pool") or item.get("poolId"),
+        })
+    return gpus
+
+
+def _build_serverless_pools(gpus: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for g in gpus:
+        pid = g.get("poolId")
+        if not pid:
+            continue
+        grouped.setdefault(str(pid), []).append(g)
+
+    pools: list[dict[str, Any]] = []
+    for pid, members in grouped.items():
+        best_stock = max(
+            (m.get("stockStatus") or "None" for m in members),
+            key=lambda s: _STOCK_RANK.get(s.lower(), 0),
+        )
+        mems = [m["memoryInGb"] for m in members if isinstance(m.get("memoryInGb"), (int, float))]
+        prices = [m["pricePerHr"] for m in members if isinstance(m.get("pricePerHr"), (int, float))]
+        max_mem = max(mems) if mems else None
+        price = min(prices) if prices else None
+        names = [m["displayName"] for m in members]
+        is_pro = "PRO" in pid or pid.startswith(("BLACKWELL_", "HOPPER_"))
+        gen = "latest" if pid in _LATEST_GEN_POOLS else "previous"
+        label = f"{max_mem} GB" if max_mem else pid
+        if is_pro:
+            label += " PRO"
+        pools.append({
+            "id": pid,
+            "poolId": pid,
+            "displayName": label,
+            "gpuNames": names,
+            "gpuCount": len(members),
+            "memoryInGb": max_mem,
+            "pricePerHr": price,
+            "stockStatus": best_stock,
+            "available": _is_stock_available(best_stock),
+            "generation": gen,
+            "pro": is_pro,
+        })
+    pools.sort(key=lambda p: (p.get("memoryInGb") or 9999, p.get("pricePerHr") or 9999, p["id"]))
+    return pools
+
+
+async def _fetch_catalog_cpus_rest(
+    session: aiohttp.ClientSession,
+    product: str,
+) -> list[dict[str, Any]]:
+    async with session.get("https://api.runpod.io/v2/catalog/cpus") as resp:
+        if not resp.ok:
+            raise RuntimeError(f"Catalog CPUs HTTP {resp.status}")
+        data = await resp.json(content_type=None)
+
+    items = data if isinstance(data, list) else (
+        data.get("cpus") or data.get("data") or []
+        if isinstance(data, dict) else []
+    )
+    is_serverless = product.strip().lower() == "serverless"
+    cpus: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("id") or "").strip()
+        if not cid:
+            continue
+        group = str(item.get("group") or "").strip()
+        name = str(item.get("name") or cid).strip()
+        ram_per_vcpu = item.get("ramGbPerVcpu")
+        price_obj = item.get("price") if isinstance(item.get("price"), dict) else {}
+        price_per_vcpu = price_obj.get("serverlessPerVcpu") if is_serverless else price_obj.get("securePerVcpu")
+        if is_serverless and (not price_per_vcpu or float(price_per_vcpu) <= 0):
+            continue
+        vcpu_obj = item.get("vcpu") if isinstance(item.get("vcpu"), dict) else {}
+        min_vcpu = int(vcpu_obj.get("min") or 2)
+        parts = [f"{group} · {name}" if group else name]
+        meta: list[str] = []
+        if ram_per_vcpu:
+            meta.append(f"{ram_per_vcpu} GB/vCPU")
+        if isinstance(price_per_vcpu, (int, float)) and price_per_vcpu > 0:
+            meta.append(f"${float(price_per_vcpu):.3f}/vCPU·h")
+        if meta:
+            parts.append(f"({' · '.join(meta)})")
+        cpus.append({
+            "id": cid,
+            "group": group,
+            "displayName": " ".join(parts),
+            "vcpuCount": min_vcpu,
+            "ramGbPerVcpu": ram_per_vcpu,
+            "pricePerVcpu": float(price_per_vcpu) if isinstance(price_per_vcpu, (int, float)) else None,
+            "pricePerHr": round(float(price_per_vcpu) * min_vcpu, 4) if isinstance(price_per_vcpu, (int, float)) else None,
+            "stockStatus": "High",
+            "available": True,
+        })
+    return cpus
+
+
+async def list_runpod_hardware(
+    product: str = "pod",
+    datacenter_id: str = "",
+    api_key: str | None = None,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Fetch available GPUs/CPUs (filtered by datacenter when provided) from RunPod REST v2 API."""
+    norm_product = "serverless" if product.strip().lower() == "serverless" else "pod"
+    norm_dc = datacenter_id.strip().upper()
+    cache_key = (norm_product, norm_dc)
+    now = time.monotonic()
+    cached = _HARDWARE_CACHE.get(cache_key)
+    if not force and cached and (now - cached[0]) < _HARDWARE_TTL:
+        return cached[1]
+
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+
+    warnings: list[str] = []
+    gpus: list[dict[str, Any]] = []
+    cpus: list[dict[str, Any]] = []
+
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        gpu_res, cpu_res = await asyncio.gather(
+            _fetch_catalog_gpus_raw(session, norm_product),
+            _fetch_catalog_cpus_rest(session, norm_product),
+            return_exceptions=True,
+        )
+        if isinstance(gpu_res, BaseException):
+            warnings.append(str(gpu_res))
+        else:
+            gpus = _parse_catalog_gpus(gpu_res, norm_product, norm_dc)
+        if isinstance(cpu_res, BaseException):
+            warnings.append(str(cpu_res))
+        else:
+            cpus = cpu_res
+
+    serverless_pools = _build_serverless_pools(gpus) if norm_product == "serverless" else []
+
+    if not cpus:
+        cpus = [
+            {**cpu, "pricePerHr": round((cpu.get("pricePerVcpu") or 0.03) * 2, 4), "stockStatus": "High", "available": True}
+            for cpu in _FALLBACK_CPU_FLAVORS
+        ]
+
+    gpus.sort(
+        key=lambda g: (
+            -_STOCK_RANK.get(str(g.get("stockStatus") or "").lower(), 0),
+            g.get("pricePerHr") if g.get("pricePerHr") is not None else 9999.0,
+            g.get("displayName") or "",
+        )
+    )
+    payload = {
+        "product": norm_product,
+        "datacenterId": norm_dc,
+        "gpus": gpus,
+        "cpus": cpus,
+        "serverlessPools": serverless_pools,
+        "warnings": warnings,
+    }
+    _HARDWARE_CACHE[cache_key] = (now, payload)
+    return payload
+
+
+async def list_runpod_datacenters(
+    api_key: str | None = None,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """Fetch all RunPod datacenters enriched with S3 support and live GPU availability."""
+    now = time.monotonic()
+    cached = _DATACENTERS_CACHE.get("all")
+    if not force and cached and (now - cached[0]) < _DATACENTERS_TTL:
+        return cached[1]
+
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async def _get_dcs():
+            async with session.get("https://api.runpod.io/v2/catalog/datacenters") as resp:
+                if not resp.ok:
+                    raise RuntimeError(f"Catalog datacenters HTTP {resp.status}")
+                data = await resp.json(content_type=None)
+                return data.get("dataCenters") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+
+        dcs_raw, gpus_raw = await asyncio.gather(
+            _get_dcs(),
+            _fetch_catalog_gpus_raw(session, "POD"),
+            return_exceptions=True,
+        )
+        if isinstance(dcs_raw, BaseException):
+            raise RuntimeError(str(dcs_raw))
+        gpu_items = [] if isinstance(gpus_raw, BaseException) else gpus_raw
+
+    out: list[dict[str, Any]] = []
+    for dc in dcs_raw:
+        if not isinstance(dc, dict) or not dc.get("id"):
+            continue
+        dc_id = str(dc["id"]).strip().upper()
+        gpu_avail = _parse_catalog_gpus(gpu_items, "pod", dc_id) if gpu_items else []
+        gpu_avail.sort(
+            key=lambda g: (
+                -_STOCK_RANK.get(str(g.get("stockStatus") or "").lower(), 0),
+                g.get("displayName") or "",
+            )
+        )
+        out.append({
+            "id": dc_id,
+            "name": str(dc.get("name") or dc_id),
+            "region": str(dc.get("region") or ""),
+            "globalNetwork": bool(dc.get("globalNetwork")),
+            "s3Supported": is_runpod_s3_datacenter(dc_id),
+            "networkVolumeTypes": dc.get("networkVolumeTypes") or [],
+            "networkVolumePrice": dc.get("networkVolumePrice") or {},
+            "gpuAvailability": gpu_avail,
+        })
+
+    out.sort(key=lambda d: (d.get("region") or "ZZZ", d["id"]))
+    _DATACENTERS_CACHE["all"] = (now, out)
+    return out
+
+
+_POPULATE_TASKS: dict[str, dict[str, Any]] = {}
+_POPULATE_BG: dict[str, asyncio.Task[Any]] = {}
+
+
+async def _monitor_populate_task(
+    pod_id: str,
+    api_key: str | None,
+    auto_terminate: bool,
+    maintenance_opts: dict[str, Any] | None = None,
+) -> None:
+    pod_url = f"https://{pod_id}-8000.proxy.runpod.net"
+    task_info = _POPULATE_TASKS[pod_id]
+    deadline = time.monotonic() + 6 * 3600
+    use_update_script = bool(maintenance_opts)
+    triggered_update = False
+    try:
+        while time.monotonic() < deadline:
+            await asyncio.sleep(5)
+            try:
+                if use_update_script and not triggered_update:
+                    await get_pod_maintenance_status(pod_url, api_key=api_key)
+                    await trigger_pod_model_update(pod_url, maintenance_opts or {}, api_key=api_key)
+                    triggered_update = True
+                    task_info["phase"] = "populating"
+                    task_info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+                    continue
+
+                if use_update_script and triggered_update:
+                    st_res = await get_pod_maintenance_status(pod_url, api_key=api_key)
+                    log_res = await get_pod_logs(pod_url, tail=30, api_key=api_key)
+                    lines = log_res.get("lines") if isinstance(log_res.get("lines"), list) else []
+                    task_info["logs"] = lines[-15:]
+                    task_info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+                    running = bool(st_res.get("running"))
+                    status_str = str(st_res.get("status") or "").lower()
+                    if not running and status_str in {"ok", "done", "completed", "failed", "error"}:
+                        if auto_terminate:
+                            task_info["phase"] = "terminating"
+                            try:
+                                await terminate_pod(pod_id, api_key)
+                                task_info["terminated"] = True
+                            except Exception as exc:
+                                task_info["error"] = f"Auto-terminate failed: {exc}"
+                        task_info["phase"] = "completed" if status_str in {"ok", "done", "completed"} else "failed"
+                        if st_res.get("error"):
+                            task_info["error"] = str(st_res["error"])
+                        return
+                    continue
+
+                res = await get_pod_logs(pod_url, tail=30, api_key=api_key)
+                lines = res.get("lines") if isinstance(res.get("lines"), list) else []
+                prep = res.get("prep") if isinstance(res.get("prep"), dict) else None
+                task_info["logs"] = lines[-15:]
+                task_info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+                if prep:
+                    task_info["prep"] = prep
+                    st = str(prep.get("status") or "").lower()
+                    if st in {"running", "downloading"}:
+                        task_info["phase"] = "populating"
+                    elif st in {"ok", "skipped", "partial", "error"}:
+                        task_info["phase"] = "terminating" if auto_terminate else ("completed" if st in {"ok", "skipped"} else "failed")
+                        if auto_terminate:
+                            try:
+                                await terminate_pod(pod_id, api_key)
+                                task_info["terminated"] = True
+                            except Exception as exc:
+                                task_info["error"] = f"Auto-terminate failed: {exc}"
+                        task_info["phase"] = "completed" if st in {"ok", "skipped"} else ("partial" if st == "partial" else "failed")
+                        if prep.get("error"):
+                            task_info["error"] = str(prep["error"])
+                        return
+            except Exception:
+                # Pod may still be booting / proxy not yet ready
+                task_info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    except asyncio.CancelledError:
+        task_info["phase"] = "cancelled"
+        raise
+
+
+async def start_storage_populate(
+    spec: dict[str, Any],
+    api_key: str | None = None,
+    auto_terminate: bool = True,
+) -> dict[str, Any]:
+    """Create a CPU Pod to auto-populate/maintain a Network Volume and monitor it until auto-termination."""
+    pod_spec = dict(spec)
+    raw_maint = pod_spec.pop("maintenance", None)
+    env = dict(pod_spec.get("env") or {})
+    env["VOLUME_READ_ONLY"] = "false"
+
+    maintenance_opts: dict[str, Any] | None = None
+    if isinstance(raw_maint, dict) and (
+        raw_maint.get("dry_run")
+        or raw_maint.get("prune_models")
+        or raw_maint.get("clean_cache")
+        or raw_maint.get("missing_only") is False
+    ):
+        env["VOLUME_AUTOPOPULATE"] = "false"
+        maintenance_opts = {
+            "profiles": env.get("MODEL_PROFILES") or "core",
+            "missing_only": bool(raw_maint.get("missing_only", True)),
+            "dry_run": bool(raw_maint.get("dry_run", False)),
+            "prune_models": bool(raw_maint.get("prune_models", False)),
+            "clean_cache": bool(raw_maint.get("clean_cache", False)),
+        }
+    else:
+        env["VOLUME_AUTOPOPULATE"] = "true"
+
+    pod_spec["env"] = env
+    pod_spec["computeType"] = "CPU"
+    pod_spec.pop("gpuTypeIds", None)
+    pod_spec.pop("gpuCount", None)
+
+    created = await create_pod(pod_spec, api_key)
+    pod_id = str(created.get("id") or "").strip()
+    if not pod_id:
+        raise RuntimeError(f"RunPod create_pod did not return an id: {created}")
+
+    info: dict[str, Any] = {
+        "podId": pod_id,
+        "podName": pod_spec.get("name") or pod_id,
+        "networkVolumeId": pod_spec.get("networkVolumeId") or "",
+        "profiles": env.get("MODEL_PROFILES") or "",
+        "autoTerminate": auto_terminate,
+        "phase": "booting",
+        "terminated": False,
+        "prep": None,
+        "logs": [],
+        "error": None,
+        "startedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+    _POPULATE_TASKS[pod_id] = info
+    _POPULATE_BG[pod_id] = asyncio.create_task(
+        _monitor_populate_task(pod_id, api_key, auto_terminate, maintenance_opts)
+    )
+    return info
+
+
+def get_storage_populate_tasks() -> list[dict[str, Any]]:
+    return sorted(_POPULATE_TASKS.values(), key=lambda x: x.get("startedAt") or "", reverse=True)
+
+
+async def cancel_storage_populate(pod_id: str, api_key: str | None = None) -> dict[str, Any]:
+    bg = _POPULATE_BG.pop(pod_id, None)
+    if bg and not bg.done():
+        bg.cancel()
+    await terminate_pod(pod_id, api_key)
+    info = _POPULATE_TASKS.get(pod_id)
+    if info:
+        info["phase"] = "cancelled"
+        info["terminated"] = True
+        info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    return info or {"podId": pod_id, "phase": "cancelled", "terminated": True}
 
 
 class RunPodClient:

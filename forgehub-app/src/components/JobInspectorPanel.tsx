@@ -20,6 +20,7 @@ import {
 import { useState } from "react";
 import type { ForgeHubClient, JobOutput, JobRecord, OutputFile, OutputJobLookup } from "../api";
 import { format, useT } from "../i18n";
+import { extractJobPrompts } from "../paramRoles";
 import { formatBytes } from "./ActiveJobsBar";
 import JobTimingMetrics from "./JobTimingMetrics";
 import OutputThumb from "./OutputThumb";
@@ -156,13 +157,12 @@ export default function JobInspectorPanel({
           ? 2
           : 0;
 
-  const rawPrompt = job ? String((job.parameters?.prompt as string) || "").trim() : "";
-  const expandedPrompt = job ? String((job.parameters_expanded?.prompt as string) || "").trim() : "";
+  const { rawPrompt, expandedPrompt, promptKey } = extractJobPrompts(job);
   const promptToUse = rawPrompt || expandedPrompt;
 
   const paramEntries = job
     ? Object.entries(job.parameters || {}).filter(
-        ([k, v]) => k !== "prompt" && v !== undefined && v !== null && v !== ""
+        ([k, v]) => k !== "prompt" && k !== promptKey && v !== undefined && v !== null && v !== ""
       )
     : [];
 

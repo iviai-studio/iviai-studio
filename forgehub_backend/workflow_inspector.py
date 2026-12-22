@@ -1108,8 +1108,10 @@ def inspect_workflow(
                         and widget == "text"
                     )
                     or (
-                        "QwenVL" in class_type
-                        and widget == "prompt"
+                        w_info["type"] == "text"
+                        and str(widget) in ("prompt", "positive_prompt")
+                        and "negative" not in title.lower()
+                        and "system" not in title.lower()
                     )
                     or (
                         class_type in ("PrimitiveString", "PrimitiveStringMultiline")
@@ -1121,6 +1123,7 @@ def inspect_workflow(
                 ):
                     param["key"] = "prompt"
                     param["label"] = "Prompt"
+                    param["role"] = ROLE_PRIMARY_PROMPT
                     if class_type == "WildcardProcessor" and "populated_text" in inputs and not isinstance(inputs.get("populated_text"), list):
                         param["targets"] = [f"node:{node_id}:text", f"node:{node_id}:populated_text"]
                     param["target"] = f"node:{node_id}:{widget}"

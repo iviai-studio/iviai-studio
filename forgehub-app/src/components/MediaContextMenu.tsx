@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { extractJobPrompts } from "../paramRoles";
 import type {
   ForgeHubClient,
   JobRecord,
@@ -139,8 +140,7 @@ export default function MediaContextMenu({
   const isVideoEditorJob = job?.workflow_id === "video-editor";
   const hasEditorProject = Boolean(target.has_editor_project || lookup?.has_editor_project);
   const isJobStore = lookup?.source === "job_store" && job !== null;
-  const rawPrompt = job ? String((job.parameters?.prompt as string) || "").trim() : "";
-  const expandedPrompt = job ? String((job.parameters_expanded?.prompt as string) || "").trim() : "";
+  const { rawPrompt, expandedPrompt } = extractJobPrompts(job);
   const promptToUse = rawPrompt || expandedPrompt;
   const hasParams = Boolean(job && job.parameters && Object.keys(job.parameters).length > 0);
   const effectiveWorkflowId = target.workflow_id || job?.workflow_id || "";

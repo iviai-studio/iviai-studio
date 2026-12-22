@@ -1310,6 +1310,9 @@ class RunPodServerlessBackend:
             "parameters": job_meta.get("parameters", {}),
             "texts": texts,
         }
+        raw_prompt = job_meta.get("prompt")
+        if isinstance(raw_prompt, str) and raw_prompt.strip():
+            meta["prompt"] = raw_prompt
         expanded_job = (job_meta.get("parameters_expanded") or {}).get("prompt")
         if isinstance(expanded_job, str) and expanded_job.strip():
             meta["prompt_expanded"] = expanded_job

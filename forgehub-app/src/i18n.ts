@@ -401,6 +401,94 @@ export interface Translations {
   stageMedia: string;
   stageExecuting: string;
   stageDownload: string;
+  runpodNewCompute: string;
+  runpodModalCreatePod: string;
+  runpodModalCreateServerless: string;
+  runpodModalCreatePopulate: string;
+  runpodPresetPodGpu: string;
+  runpodPresetPodCpu: string;
+  runpodPresetPopulate: string;
+  runpodPresetServerless: string;
+  runpodPresetsLabel: string;
+  runpodNameLabel: string;
+  runpodDockerImageLabel: string;
+  runpodDockerCustomToggle: string;
+  runpodDockerListToggle: string;
+  runpodDockerLoading: string;
+  runpodVolumeSection: string;
+  runpodNewVolumeBtn: string;
+  runpodNoVolumeOption: string;
+  runpodVolumeNamePlaceholder: string;
+  runpodVolumeMinGbError: string;
+  runpodDatacenterLabel: string;
+  runpodDatacenterGpuAvail: string;
+  runpodHighPerfBadge: string;
+  runpodVolumeEstMonthly: string;
+  runpodVolumeTypeRegional: string;
+  runpodVolumeTypeGlobal: string;
+  runpodGlobalVolumesTitle: string;
+  runpodGlobalVolumeHint: string;
+  runpodGlobalVolumeNamePlaceholder: string;
+  runpodGlobalVolumeEmpty: string;
+  runpodVolumeExtendBtn: string;
+  runpodVolumeRenameBtn: string;
+  runpodVolumeDeleteBtn: string;
+  runpodVolumeInUseBadge: string;
+  runpodVolumeExtendIrreversible: string;
+  runpodVolumeExtendPrompt: string;
+  runpodVolumeDeleteConfirm: string;
+  runpodVolumeInUseWarning: string;
+  runpodVolumeSaveBtn: string;
+  runpodDeleteServerlessConfirm: string;
+  runpodHardwareLabel: string;
+  runpodAvailInRegion: string;
+  runpodAvailGlobal: string;
+  runpodLoadingHardware: string;
+  runpodUnavailable: string;
+  runpodOutOfCapacity: string;
+  runpodGenLatest: string;
+  runpodGenPrevious: string;
+  runpodGenAll: string;
+  runpodWorkerPriority: string;
+  runpodPriorityAvailability: string;
+  runpodPriorityLeastVram: string;
+  runpodPriorityMostVram: string;
+  runpodPriorityLowestCost: string;
+  runpodReadOnlyLabel: string;
+  runpodAutoPopulateLabel: string;
+  runpodAutoTerminateLabel: string;
+  runpodShowPorts: string;
+  runpodHidePorts: string;
+  runpodExposedPorts: string;
+  runpodEnableFlashboot: string;
+  runpodProfilesSection: string;
+  runpodProfilesServerlessHint: string;
+  runpodProfilesPodHint: string;
+  runpodProfilesPopulateHint: string;
+  runpodEstimatedLabel: string;
+  runpodExceedsVolume: string;
+  runpodCreateAction: string;
+  runpodCreatingAction: string;
+  runpodStartPopulateAction: string;
+  runpodPopulateVolumeBtn: string;
+  runpodPopulateMonitorTitle: string;
+  runpodPopulateCancelBtn: string;
+  runpodImageRequiredError: string;
+  runpodVolumeRequiredPopulateError: string;
+  runpodMaintOptionsTitle: string;
+  runpodLogsTargetLabel: string;
+  runpodLogsWorkerLabel: string;
+  runpodLogsNoWorkers: string;
+  runpodLogsNoTarget: string;
+  runpodLogsFilterPlaceholder: string;
+  runpodLogsAutoScroll: string;
+  runpodLogsRefresh: string;
+  runpodLogsClear: string;
+  runpodLogsCopy: string;
+  runpodLogsDownload: string;
+  runpodLogsStopStream: string;
+  runpodLogsEmpty: string;
+  runpodLogsOpenBtn: string;
   runpodNewPod: string;
   runpodNewServerless: string;
   runpodCpuMaintPod: string;
@@ -1407,7 +1495,7 @@ export const translations: Record<Language, Translations> = {
     livePreviewEmpty: "Waiting for first preview frame...",
     modeRunpod: "RunPod Control Center",
     runpodCenterCompute: "Compute",
-    runpodCenterLogs: "Logs & Maintenance",
+    runpodCenterLogs: "Logs",
     runpodCenterVolumes: "Volumes & Storage",
     runpodFreeVram: "Free VRAM",
     runpodTerminatePod: "Terminate",
@@ -1421,6 +1509,94 @@ export const translations: Record<Language, Translations> = {
     stageMedia: "Media",
     stageExecuting: "Executing",
     stageDownload: "Download",
+    runpodNewCompute: "+ New Pod / Serverless",
+    runpodModalCreatePod: "Create RunPod Pod",
+    runpodModalCreateServerless: "Create Serverless Endpoint",
+    runpodModalCreatePopulate: "Populate Storage (Auto-Terminate CPU Pod)",
+    runpodPresetPodGpu: "Pod GPU",
+    runpodPresetPodCpu: "Pod CPU Maint.",
+    runpodPresetPopulate: "Populate Storage",
+    runpodPresetServerless: "Serverless Prod",
+    runpodPresetsLabel: "Presets:",
+    runpodNameLabel: "Name",
+    runpodDockerImageLabel: "Docker Image (Docker Hub)",
+    runpodDockerCustomToggle: "Custom",
+    runpodDockerListToggle: "Use Docker Hub list",
+    runpodDockerLoading: "Loading tags...",
+    runpodVolumeSection: "Network Volume (Storage)",
+    runpodNewVolumeBtn: "New Volume",
+    runpodNoVolumeOption: "No Network Volume (ephemeral storage)",
+    runpodVolumeNamePlaceholder: "Volume name",
+    runpodVolumeMinGbError: "Minimum RunPod volume size is 10 GB.",
+    runpodDatacenterLabel: "Data Center",
+    runpodDatacenterGpuAvail: "GPU availability in {0}",
+    runpodHighPerfBadge: "High-Perf",
+    runpodVolumeEstMonthly: "~${0}/mo (${1}/GB)",
+    runpodVolumeTypeRegional: "Network Volume (Regional)",
+    runpodVolumeTypeGlobal: "Global Volume",
+    runpodGlobalVolumesTitle: "Global Volumes",
+    runpodGlobalVolumeHint: "Accessible across regions, scales automatically without a fixed GB cap.",
+    runpodGlobalVolumeNamePlaceholder: "Global volume name",
+    runpodGlobalVolumeEmpty: "No global volumes found.",
+    runpodVolumeExtendBtn: "Extend / Rename",
+    runpodVolumeRenameBtn: "Rename",
+    runpodVolumeDeleteBtn: "Delete",
+    runpodVolumeInUseBadge: "In use ({0})",
+    runpodVolumeExtendIrreversible: "Warning: volume size can only increase and cannot be reduced later.",
+    runpodVolumeExtendPrompt: "New size must be >= current size ({0} GB) and <= 4096 GB.",
+    runpodVolumeDeleteConfirm: "Type \"{0}\" to permanently delete this volume and all its data:",
+    runpodVolumeInUseWarning: "This volume is attached to: {0}. Detach or terminate them first.",
+    runpodVolumeSaveBtn: "Save",
+    runpodDeleteServerlessConfirm: "Type \"{0}\" to permanently delete this Serverless endpoint:",
+    runpodHardwareLabel: "Hardware",
+    runpodAvailInRegion: "Availability in {0}",
+    runpodAvailGlobal: "Global availability",
+    runpodLoadingHardware: "Querying region availability...",
+    runpodUnavailable: "Unavailable",
+    runpodOutOfCapacity: "Out of capacity",
+    runpodGenLatest: "Latest generation",
+    runpodGenPrevious: "Previous generation",
+    runpodGenAll: "All",
+    runpodWorkerPriority: "Worker priority",
+    runpodPriorityAvailability: "Availability",
+    runpodPriorityLeastVram: "Least VRAM",
+    runpodPriorityMostVram: "Most VRAM",
+    runpodPriorityLowestCost: "Lowest cost",
+    runpodReadOnlyLabel: "VOLUME_READ_ONLY=true (recommended for GPU; uncheck for maintenance)",
+    runpodAutoPopulateLabel: "Auto-download selected models on boot (VOLUME_AUTOPOPULATE=true)",
+    runpodAutoTerminateLabel: "Automatically terminate CPU Pod once download completes",
+    runpodShowPorts: "Ports",
+    runpodHidePorts: "Hide ports",
+    runpodExposedPorts: "Exposed ports",
+    runpodEnableFlashboot: "Enable FlashBoot",
+    runpodProfilesSection: "MODEL_PROFILES",
+    runpodProfilesServerlessHint: "Reference profiles expected on the volume (Serverless does not auto-download on cold start).",
+    runpodProfilesPodHint: "To populate an empty volume cheaply (~$0.06/h), use the Populate Storage preset.",
+    runpodProfilesPopulateHint: "Spawns a low-cost CPU Pod, downloads missing models for these profiles, and auto-terminates when finished.",
+    runpodEstimatedLabel: "Estimated:",
+    runpodExceedsVolume: "(exceeds volume!)",
+    runpodCreateAction: "Create",
+    runpodCreatingAction: "Creating...",
+    runpodStartPopulateAction: "Start Populate & Monitor",
+    runpodPopulateVolumeBtn: "Populate (CPU)",
+    runpodPopulateMonitorTitle: "Storage Populate Monitor",
+    runpodPopulateCancelBtn: "Cancel & Terminate",
+    runpodImageRequiredError: "Please select or enter a Docker image.",
+    runpodVolumeRequiredPopulateError: "Select a Network Volume to populate.",
+    runpodMaintOptionsTitle: "Maintenance options (update-models.sh)",
+    runpodLogsTargetLabel: "Target",
+    runpodLogsWorkerLabel: "Worker",
+    runpodLogsNoWorkers: "No active workers right now — logs appear while a worker is running.",
+    runpodLogsNoTarget: "Select a Pod or Serverless endpoint to inspect logs.",
+    runpodLogsFilterPlaceholder: "Filter logs...",
+    runpodLogsAutoScroll: "Auto-scroll",
+    runpodLogsRefresh: "Refresh",
+    runpodLogsClear: "Clear",
+    runpodLogsCopy: "Copy",
+    runpodLogsDownload: "Download",
+    runpodLogsStopStream: "Stop stream",
+    runpodLogsEmpty: "No logs loaded.",
+    runpodLogsOpenBtn: "Logs",
     runpodNewPod: "+ New Pod",
     runpodNewServerless: "+ New Serverless",
     runpodCpuMaintPod: "Create CPU Maintenance Pod",
@@ -2409,7 +2585,7 @@ export const translations: Record<Language, Translations> = {
     livePreviewEmpty: "In attesa del primo fotogramma...",
     modeRunpod: "RunPod Control Center",
     runpodCenterCompute: "Compute",
-    runpodCenterLogs: "Log e Manutenzione",
+    runpodCenterLogs: "Log",
     runpodCenterVolumes: "Volumi e Storage",
     runpodFreeVram: "Libera VRAM",
     runpodTerminatePod: "Termina",
@@ -2423,6 +2599,94 @@ export const translations: Record<Language, Translations> = {
     stageMedia: "Media",
     stageExecuting: "Esecuzione",
     stageDownload: "Download",
+    runpodNewCompute: "+ Nuovo Pod / Serverless",
+    runpodModalCreatePod: "Crea RunPod Pod",
+    runpodModalCreateServerless: "Crea Endpoint Serverless",
+    runpodModalCreatePopulate: "Popola Storage (Pod CPU auto-terminante)",
+    runpodPresetPodGpu: "Pod GPU",
+    runpodPresetPodCpu: "Pod CPU Manut.",
+    runpodPresetPopulate: "Popola Storage",
+    runpodPresetServerless: "Serverless Prod",
+    runpodPresetsLabel: "Preset:",
+    runpodNameLabel: "Nome",
+    runpodDockerImageLabel: "Immagine Docker (Docker Hub)",
+    runpodDockerCustomToggle: "Personalizzata",
+    runpodDockerListToggle: "Usa lista Docker Hub",
+    runpodDockerLoading: "Caricamento tag...",
+    runpodVolumeSection: "Network Volume (Storage)",
+    runpodNewVolumeBtn: "Nuovo Volume",
+    runpodNoVolumeOption: "Nessun Network Volume (effimero)",
+    runpodVolumeNamePlaceholder: "Nome volume",
+    runpodVolumeMinGbError: "La dimensione minima di un volume RunPod è 10 GB.",
+    runpodDatacenterLabel: "Data Center",
+    runpodDatacenterGpuAvail: "Disponibilità GPU in {0}",
+    runpodHighPerfBadge: "Alta velocità",
+    runpodVolumeEstMonthly: "~${0}/mese (${1}/GB)",
+    runpodVolumeTypeRegional: "Network Volume (Regionale)",
+    runpodVolumeTypeGlobal: "Global Volume",
+    runpodGlobalVolumesTitle: "Global Volumes",
+    runpodGlobalVolumeHint: "Accessibile tra regioni, scala automaticamente senza limite fisso di GB.",
+    runpodGlobalVolumeNamePlaceholder: "Nome volume globale",
+    runpodGlobalVolumeEmpty: "Nessun volume globale trovato.",
+    runpodVolumeExtendBtn: "Estendi / Rinomina",
+    runpodVolumeRenameBtn: "Rinomina",
+    runpodVolumeDeleteBtn: "Elimina",
+    runpodVolumeInUseBadge: "In uso ({0})",
+    runpodVolumeExtendIrreversible: "Attenzione: la dimensione può solo aumentare e non può essere ridotta in seguito.",
+    runpodVolumeExtendPrompt: "La nuova dimensione deve essere >= {0} GB e <= 4096 GB.",
+    runpodVolumeDeleteConfirm: "Digita \"{0}\" per eliminare definitivamente questo volume e tutti i suoi dati:",
+    runpodVolumeInUseWarning: "Questo volume è collegato a: {0}. Scollegali o terminali prima.",
+    runpodVolumeSaveBtn: "Salva",
+    runpodDeleteServerlessConfirm: "Digita \"{0}\" per eliminare definitivamente questo endpoint Serverless:",
+    runpodHardwareLabel: "Hardware",
+    runpodAvailInRegion: "Disponibilità in {0}",
+    runpodAvailGlobal: "Disponibilità globale",
+    runpodLoadingHardware: "Controllo disponibilità...",
+    runpodUnavailable: "Non disponibile",
+    runpodOutOfCapacity: "Capacità esaurita",
+    runpodGenLatest: "Ultima generazione",
+    runpodGenPrevious: "Generazione precedente",
+    runpodGenAll: "Tutte",
+    runpodWorkerPriority: "Priorità worker",
+    runpodPriorityAvailability: "Disponibilità",
+    runpodPriorityLeastVram: "Meno VRAM",
+    runpodPriorityMostVram: "Più VRAM",
+    runpodPriorityLowestCost: "Costo minore",
+    runpodReadOnlyLabel: "VOLUME_READ_ONLY=true (consigliato per GPU; deseleziona per manutenzione)",
+    runpodAutoPopulateLabel: "Scarica automaticamente i modelli all'avvio (VOLUME_AUTOPOPULATE=true)",
+    runpodAutoTerminateLabel: "Termina automaticamente il Pod CPU al termine del download",
+    runpodShowPorts: "Porte",
+    runpodHidePorts: "Nascondi porte",
+    runpodExposedPorts: "Porte esposte",
+    runpodEnableFlashboot: "Abilita FlashBoot",
+    runpodProfilesSection: "MODEL_PROFILES",
+    runpodProfilesServerlessHint: "Profili attesi sul volume (Serverless non scarica automaticamente a freddo).",
+    runpodProfilesPodHint: "Per popolare un volume vuoto a basso costo (~$0.06/h), usa il preset Popola Storage.",
+    runpodProfilesPopulateHint: "Avvia un Pod CPU economico, scarica i modelli mancanti e si termina automaticamente al termine.",
+    runpodEstimatedLabel: "Stimato:",
+    runpodExceedsVolume: "(supera il volume!)",
+    runpodCreateAction: "Crea",
+    runpodCreatingAction: "Creazione...",
+    runpodStartPopulateAction: "Avvia e Monitora",
+    runpodPopulateVolumeBtn: "Popola (CPU)",
+    runpodPopulateMonitorTitle: "Monitor Popolamento Storage",
+    runpodPopulateCancelBtn: "Annulla e Termina",
+    runpodImageRequiredError: "Seleziona o inserisci un'immagine Docker.",
+    runpodVolumeRequiredPopulateError: "Seleziona un Network Volume da popolare.",
+    runpodMaintOptionsTitle: "Opzioni di manutenzione (update-models.sh)",
+    runpodLogsTargetLabel: "Destinazione",
+    runpodLogsWorkerLabel: "Worker",
+    runpodLogsNoWorkers: "Nessun worker attivo al momento — i log appaiono mentre un worker è in esecuzione.",
+    runpodLogsNoTarget: "Seleziona un Pod o un endpoint Serverless per ispezionare i log.",
+    runpodLogsFilterPlaceholder: "Filtra log...",
+    runpodLogsAutoScroll: "Auto-scroll",
+    runpodLogsRefresh: "Aggiorna",
+    runpodLogsClear: "Pulisci",
+    runpodLogsCopy: "Copia",
+    runpodLogsDownload: "Scarica",
+    runpodLogsStopStream: "Ferma stream",
+    runpodLogsEmpty: "Nessun log caricato.",
+    runpodLogsOpenBtn: "Log",
     runpodNewPod: "+ Nuovo Pod",
     runpodNewServerless: "+ Nuovo Serverless",
     runpodCpuMaintPod: "Crea Pod manutenzione CPU",
@@ -3411,7 +3675,7 @@ export const translations: Record<Language, Translations> = {
     livePreviewEmpty: "Esperando el primer fotograma...",
     modeRunpod: "RunPod Control Center",
     runpodCenterCompute: "Compute",
-    runpodCenterLogs: "Logs y Mantenimiento",
+    runpodCenterLogs: "Logs",
     runpodCenterVolumes: "Volúmenes y Almacenamiento",
     runpodFreeVram: "Liberar VRAM",
     runpodTerminatePod: "Terminar",
@@ -3425,6 +3689,94 @@ export const translations: Record<Language, Translations> = {
     stageMedia: "Medios",
     stageExecuting: "Ejecución",
     stageDownload: "Descarga",
+    runpodNewCompute: "+ Nuevo Pod / Serverless",
+    runpodModalCreatePod: "Crear RunPod Pod",
+    runpodModalCreateServerless: "Crear Endpoint Serverless",
+    runpodModalCreatePopulate: "Poblar Storage (Pod CPU auto-terminable)",
+    runpodPresetPodGpu: "Pod GPU",
+    runpodPresetPodCpu: "Pod CPU Mant.",
+    runpodPresetPopulate: "Poblar Storage",
+    runpodPresetServerless: "Serverless Prod",
+    runpodPresetsLabel: "Presets:",
+    runpodNameLabel: "Nombre",
+    runpodDockerImageLabel: "Imagen Docker (Docker Hub)",
+    runpodDockerCustomToggle: "Personalizada",
+    runpodDockerListToggle: "Usar lista Docker Hub",
+    runpodDockerLoading: "Cargando etiquetas...",
+    runpodVolumeSection: "Network Volume (Storage)",
+    runpodNewVolumeBtn: "Nuevo Volumen",
+    runpodNoVolumeOption: "Sin Network Volume (efímero)",
+    runpodVolumeNamePlaceholder: "Nombre del volumen",
+    runpodVolumeMinGbError: "El tamaño mínimo de un volumen RunPod es 10 GB.",
+    runpodDatacenterLabel: "Data Center",
+    runpodDatacenterGpuAvail: "Disponibilidad GPU en {0}",
+    runpodHighPerfBadge: "Alto rendimiento",
+    runpodVolumeEstMonthly: "~${0}/mes (${1}/GB)",
+    runpodVolumeTypeRegional: "Network Volume (Regional)",
+    runpodVolumeTypeGlobal: "Global Volume",
+    runpodGlobalVolumesTitle: "Global Volumes",
+    runpodGlobalVolumeHint: "Accesible entre regiones, escala automáticamente sin límite fijo de GB.",
+    runpodGlobalVolumeNamePlaceholder: "Nombre del volumen global",
+    runpodGlobalVolumeEmpty: "No se encontraron volúmenes globales.",
+    runpodVolumeExtendBtn: "Extender / Renombrar",
+    runpodVolumeRenameBtn: "Renombrar",
+    runpodVolumeDeleteBtn: "Eliminar",
+    runpodVolumeInUseBadge: "En uso ({0})",
+    runpodVolumeExtendIrreversible: "Advertencia: el tamaño solo puede aumentar y no se puede reducir después.",
+    runpodVolumeExtendPrompt: "El nuevo tamaño debe ser >= {0} GB y <= 4096 GB.",
+    runpodVolumeDeleteConfirm: "Escribe \"{0}\" para eliminar permanentemente este volumen y todos sus datos:",
+    runpodVolumeInUseWarning: "Este volumen está conectado a: {0}. Desconéctalos o termínalos primero.",
+    runpodVolumeSaveBtn: "Guardar",
+    runpodDeleteServerlessConfirm: "Escribe \"{0}\" para eliminar permanentemente este endpoint Serverless:",
+    runpodHardwareLabel: "Hardware",
+    runpodAvailInRegion: "Disponibilidad en {0}",
+    runpodAvailGlobal: "Disponibilidad global",
+    runpodLoadingHardware: "Consultando disponibilidad...",
+    runpodUnavailable: "No disponible",
+    runpodOutOfCapacity: "Sin capacidad",
+    runpodGenLatest: "Última generación",
+    runpodGenPrevious: "Generación anterior",
+    runpodGenAll: "Todas",
+    runpodWorkerPriority: "Prioridad de worker",
+    runpodPriorityAvailability: "Disponibilidad",
+    runpodPriorityLeastVram: "Menor VRAM",
+    runpodPriorityMostVram: "Mayor VRAM",
+    runpodPriorityLowestCost: "Menor costo",
+    runpodReadOnlyLabel: "VOLUME_READ_ONLY=true (recomendado para GPU; desmarca para mantenimiento)",
+    runpodAutoPopulateLabel: "Descargar modelos automáticamente al iniciar (VOLUME_AUTOPOPULATE=true)",
+    runpodAutoTerminateLabel: "Terminar automáticamente el Pod CPU al completar la descarga",
+    runpodShowPorts: "Puertos",
+    runpodHidePorts: "Ocultar puertos",
+    runpodExposedPorts: "Puertos expuestos",
+    runpodEnableFlashboot: "Activar FlashBoot",
+    runpodProfilesSection: "MODEL_PROFILES",
+    runpodProfilesServerlessHint: "Perfiles esperados en el volumen (Serverless no descarga en arranque en frío).",
+    runpodProfilesPodHint: "Para poblar un volumen vacío económicamente (~$0.06/h), usa el preset Poblar Storage.",
+    runpodProfilesPopulateHint: "Inicia un Pod CPU económico, descarga los modelos faltantes y se termina automáticamente al finalizar.",
+    runpodEstimatedLabel: "Estimado:",
+    runpodExceedsVolume: "(¡excede el volumen!)",
+    runpodCreateAction: "Crear",
+    runpodCreatingAction: "Creando...",
+    runpodStartPopulateAction: "Iniciar y Monitorear",
+    runpodPopulateVolumeBtn: "Poblar (CPU)",
+    runpodPopulateMonitorTitle: "Monitor de Poblado de Storage",
+    runpodPopulateCancelBtn: "Cancelar y Terminar",
+    runpodImageRequiredError: "Selecciona o ingresa una imagen Docker.",
+    runpodVolumeRequiredPopulateError: "Selecciona un Network Volume para poblar.",
+    runpodMaintOptionsTitle: "Opciones de mantenimiento (update-models.sh)",
+    runpodLogsTargetLabel: "Destino",
+    runpodLogsWorkerLabel: "Worker",
+    runpodLogsNoWorkers: "No hay workers activos ahora — los logs aparecen mientras un worker está en ejecución.",
+    runpodLogsNoTarget: "Selecciona un Pod o endpoint Serverless para inspeccionar logs.",
+    runpodLogsFilterPlaceholder: "Filtrar logs...",
+    runpodLogsAutoScroll: "Auto-scroll",
+    runpodLogsRefresh: "Actualizar",
+    runpodLogsClear: "Limpiar",
+    runpodLogsCopy: "Copiar",
+    runpodLogsDownload: "Descargar",
+    runpodLogsStopStream: "Detener stream",
+    runpodLogsEmpty: "No hay logs cargados.",
+    runpodLogsOpenBtn: "Logs",
     runpodNewPod: "+ Nuevo Pod",
     runpodNewServerless: "+ Nuevo Serverless",
     runpodCpuMaintPod: "Crear Pod mantenimiento CPU",
@@ -4413,7 +4765,7 @@ export const translations: Record<Language, Translations> = {
     livePreviewEmpty: "Aguardando primeiro frame...",
     modeRunpod: "RunPod Control Center",
     runpodCenterCompute: "Compute",
-    runpodCenterLogs: "Logs e Manutenção",
+    runpodCenterLogs: "Logs",
     runpodCenterVolumes: "Volumes e Storage",
     runpodFreeVram: "Limpar VRAM",
     runpodTerminatePod: "Terminar",
@@ -4427,6 +4779,94 @@ export const translations: Record<Language, Translations> = {
     stageMedia: "Mídia",
     stageExecuting: "Execução",
     stageDownload: "Download",
+    runpodNewCompute: "+ Novo Pod / Serverless",
+    runpodModalCreatePod: "Criar RunPod Pod",
+    runpodModalCreateServerless: "Criar Endpoint Serverless",
+    runpodModalCreatePopulate: "Popular Storage (Pod CPU auto-terminável)",
+    runpodPresetPodGpu: "Pod GPU",
+    runpodPresetPodCpu: "Pod CPU Manut.",
+    runpodPresetPopulate: "Popular Storage",
+    runpodPresetServerless: "Serverless Prod",
+    runpodPresetsLabel: "Presets:",
+    runpodNameLabel: "Nome",
+    runpodDockerImageLabel: "Imagem Docker (Docker Hub)",
+    runpodDockerCustomToggle: "Customizada",
+    runpodDockerListToggle: "Usar lista Docker Hub",
+    runpodDockerLoading: "Carregando tags...",
+    runpodVolumeSection: "Network Volume (Storage)",
+    runpodNewVolumeBtn: "Novo Volume",
+    runpodNoVolumeOption: "Sem Network Volume (efêmero)",
+    runpodVolumeNamePlaceholder: "Nome do volume",
+    runpodVolumeMinGbError: "O tamanho mínimo de um volume RunPod é 10 GB.",
+    runpodDatacenterLabel: "Data Center",
+    runpodDatacenterGpuAvail: "Disponibilidade de GPUs em {0}",
+    runpodHighPerfBadge: "Alta velocidade",
+    runpodVolumeEstMonthly: "~${0}/mês (${1}/GB)",
+    runpodVolumeTypeRegional: "Network Volume (Regional)",
+    runpodVolumeTypeGlobal: "Global Volume",
+    runpodGlobalVolumesTitle: "Volumes Globais",
+    runpodGlobalVolumeHint: "Acessível entre regiões, escala automaticamente sem limite fixo de GB.",
+    runpodGlobalVolumeNamePlaceholder: "Nome do volume global",
+    runpodGlobalVolumeEmpty: "Nenhum volume global encontrado.",
+    runpodVolumeExtendBtn: "Estender / Renomear",
+    runpodVolumeRenameBtn: "Renomear",
+    runpodVolumeDeleteBtn: "Excluir",
+    runpodVolumeInUseBadge: "Em uso ({0})",
+    runpodVolumeExtendIrreversible: "Aviso: o tamanho só pode aumentar e não poderá ser reduzido depois.",
+    runpodVolumeExtendPrompt: "O novo tamanho deve ser >= {0} GB e <= 4096 GB.",
+    runpodVolumeDeleteConfirm: "Digite \"{0}\" para excluir permanentemente este volume e todos os seus dados:",
+    runpodVolumeInUseWarning: "Este volume está vinculado a: {0}. Desvincule ou termine antes.",
+    runpodVolumeSaveBtn: "Salvar",
+    runpodDeleteServerlessConfirm: "Digite \"{0}\" para excluir permanentemente este endpoint Serverless:",
+    runpodHardwareLabel: "Hardware",
+    runpodAvailInRegion: "Disponibilidade em {0}",
+    runpodAvailGlobal: "Disponibilidade global",
+    runpodLoadingHardware: "Consultando disponibilidade...",
+    runpodUnavailable: "Indisponível",
+    runpodOutOfCapacity: "Sem capacidade",
+    runpodGenLatest: "Última geração",
+    runpodGenPrevious: "Geração anterior",
+    runpodGenAll: "Todas",
+    runpodWorkerPriority: "Prioridade do worker",
+    runpodPriorityAvailability: "Disponibilidade",
+    runpodPriorityLeastVram: "Menor VRAM",
+    runpodPriorityMostVram: "Maior VRAM",
+    runpodPriorityLowestCost: "Menor custo",
+    runpodReadOnlyLabel: "VOLUME_READ_ONLY=true (recomendado para GPU; desmarque para manutenção)",
+    runpodAutoPopulateLabel: "Baixar modelos selecionados ao iniciar (VOLUME_AUTOPOPULATE=true)",
+    runpodAutoTerminateLabel: "Terminar automaticamente o Pod CPU ao concluir o download",
+    runpodShowPorts: "Portas",
+    runpodHidePorts: "Ocultar portas",
+    runpodExposedPorts: "Portas expostas",
+    runpodEnableFlashboot: "Ativar FlashBoot",
+    runpodProfilesSection: "MODEL_PROFILES",
+    runpodProfilesServerlessHint: "Perfis esperados no volume (Serverless não faz download automático em cold start).",
+    runpodProfilesPodHint: "Para popular um volume vazio pagando menos (~$0.06/h), use o preset Popular Storage.",
+    runpodProfilesPopulateHint: "Inicia um Pod CPU barato, baixa os modelos faltantes e termina automaticamente ao concluir.",
+    runpodEstimatedLabel: "Estimado:",
+    runpodExceedsVolume: "(excede o volume!)",
+    runpodCreateAction: "Criar",
+    runpodCreatingAction: "Criando...",
+    runpodStartPopulateAction: "Iniciar e Monitorar",
+    runpodPopulateVolumeBtn: "Popular (CPU)",
+    runpodPopulateMonitorTitle: "Monitor de Carga do Storage",
+    runpodPopulateCancelBtn: "Cancelar e Terminar",
+    runpodImageRequiredError: "Selecione ou informe uma imagem Docker.",
+    runpodVolumeRequiredPopulateError: "Selecione um Network Volume para popular.",
+    runpodMaintOptionsTitle: "Opções de manutenção (update-models.sh)",
+    runpodLogsTargetLabel: "Alvo",
+    runpodLogsWorkerLabel: "Worker",
+    runpodLogsNoWorkers: "Nenhum worker ativo no momento — os logs aparecem enquanto um worker estiver em execução.",
+    runpodLogsNoTarget: "Selecione um Pod ou endpoint Serverless para inspecionar logs.",
+    runpodLogsFilterPlaceholder: "Filtrar logs...",
+    runpodLogsAutoScroll: "Auto-scroll",
+    runpodLogsRefresh: "Atualizar",
+    runpodLogsClear: "Limpar",
+    runpodLogsCopy: "Copiar",
+    runpodLogsDownload: "Baixar",
+    runpodLogsStopStream: "Parar stream",
+    runpodLogsEmpty: "Nenhum log carregado.",
+    runpodLogsOpenBtn: "Logs",
     runpodNewPod: "+ Novo Pod",
     runpodNewServerless: "+ Novo Serverless",
     runpodCpuMaintPod: "Criar CPU Maintenance Pod",

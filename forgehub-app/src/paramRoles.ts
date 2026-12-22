@@ -99,6 +99,38 @@ export function primaryPromptKey(params: WorkflowParam[] | undefined, bypassGrou
   return firstWithRole(params, "primary_prompt", bypassGroups)?.key || "prompt";
 }
 
+/** Extract prompt text and its parameter key from a job's parameters dict (handling node-prefixed keys). */
+export function extractPromptFromParams(
+  params?: Record<string, unknown> | null,
+): { prompt: string; key: string | null } {
+  if (!params) return { prompt: "", key: null };
+  const direct = params.prompt;
+  if (typeof direct === "string" && direct.trim()) {
+    return { prompt: direct.trim(), key: "prompt" };
+  }
+  for (const [k, v] of Object.entries(params)) {
+    if (typeof v !== "string" || !v.trim()) continue;
+    const kl = k.toLowerCase();
+    if ((kl.endsWith(":prompt") || kl.endsWith(":positive_prompt")) && !kl.includes("negative") && !kl.includes("system")) {
+      return { prompt: v.trim(), key: k };
+    }
+  }
+  return { prompt: "", key: null };
+}
+
+export function extractJobPrompts(
+  job?: { parameters?: Record<string, unknown> | null; parameters_expanded?: Record<string, unknown> | null } | null,
+): { rawPrompt: string; expandedPrompt: string; promptKey: string | null } {
+  if (!job) return { rawPrompt: "", expandedPrompt: "", promptKey: null };
+  const raw = extractPromptFromParams(job.parameters);
+  const exp = extractPromptFromParams(job.parameters_expanded);
+  return {
+    rawPrompt: raw.prompt,
+    expandedPrompt: exp.prompt,
+    promptKey: raw.key || exp.key,
+  };
+}
+
 /** Client-side twin of backend `migrate_parameters_to_v2` (idempotent). */
 export function migrateParamsToV2(params: WorkflowParam[], bypassGroups: string[] = []): WorkflowParam[] {
   return params.map((p) => {

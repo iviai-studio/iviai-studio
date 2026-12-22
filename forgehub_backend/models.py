@@ -575,6 +575,27 @@ class CreateVolumeRequest(BaseModel):
     api_key: str | None = None
 
 
+class UpdateVolumeRequest(BaseModel):
+    name: str | None = None
+    size_gb: int | None = Field(default=None, ge=10, le=4096)
+    api_key: str | None = None
+
+
+class DeleteVolumeRequest(BaseModel):
+    confirm_name: str
+    api_key: str | None = None
+
+
+class CreateGlobalVolumeRequest(BaseModel):
+    name: str
+    api_key: str | None = None
+
+
+class UpdateGlobalVolumeRequest(BaseModel):
+    name: str
+    api_key: str | None = None
+
+
 class CreatePodRequest(BaseModel):
     spec: dict[str, Any]
     api_key: str | None = None

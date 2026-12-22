@@ -21,6 +21,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ForgeHubClient, JobOutput, JobRecord, JobSort, OutputFile, Workflow } from "../api";
 import { format, useT } from "../i18n";
+import { extractJobPrompts } from "../paramRoles";
 import { formatBytes } from "./ActiveJobsBar";
 import JobTimingMetrics from "./JobTimingMetrics";
 import type { GalleryPaginationMode } from "./OutputsGallery";
@@ -386,10 +387,9 @@ export default function JobsHistoryDrawer({
             jobs.map((job) => {
               const isActive =
                 job.status === "queued" || job.status === "in_progress" || job.status === "downloading";
-              const rawPrompt = String((job.parameters?.prompt as string) || "").trim();
-              const expandedPrompt = String((job.parameters_expanded?.prompt as string) || "").trim();
+              const { rawPrompt, expandedPrompt, promptKey } = extractJobPrompts(job);
               const paramEntries = Object.entries(job.parameters || {}).filter(
-                ([k, v]) => k !== "prompt" && v !== undefined && v !== null && v !== ""
+                ([k, v]) => k !== "prompt" && k !== promptKey && v !== undefined && v !== null && v !== ""
               );
               const dlBytes =
                 job.total_download_bytes > 0

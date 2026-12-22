@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Download, Eye, History, Layers, Loader2, Square
 import { useState } from "react";
 import type { BatchRecord, JobRecord } from "../api";
 import { useT } from "../i18n";
+import { extractJobPrompts } from "../paramRoles";
 
 export function formatBytes(bytes?: number | null): string {
   if (bytes == null || bytes <= 0) return "—";
@@ -195,7 +196,8 @@ export default function ActiveJobsBar({
                 ? `Nodes ${prog.nodes_done}/${prog.nodes_total}`
                 : undefined;
             const hasPreview = Boolean(prog?.preview?.seq);
-            const promptSnippet = String((job.parameters?.prompt as string) || "").trim();
+            const { rawPrompt, expandedPrompt } = extractJobPrompts(job);
+            const promptSnippet = rawPrompt || expandedPrompt;
 
             return (
               <div

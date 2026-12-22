@@ -414,3 +414,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. Delete remote S3 output objects via SigV4 `DELETE` (`delete_s3_object`) immediately after local download confirmation in `executor.py`.
   3. Enforce catalog alignment with `tests/test_workflow_manifest_alignment.py` and keep `QwenVL_Unified.style_tag` populated across all RunPod workflows.
 - **Consequences:** ForgeHub supports single-provider RunPod Serverless + Global Volume deployments as well as optional Cloudflare R2, with automated regression checks against manifest drift.
+
+---
+
+## ADR-035: RunPod Control Center v2 — REST API v2 Catalog, Unified Compute Modal & Auto-Terminating Storage Populate
+- **Date:** 2026-12-22
+- **Status:** Accepted
+- **Context:** The original RunPod Control Center split Pod and Serverless creation across two basic modals with hardcoded GPU strings, manual volume IDs, free-text `MODEL_PROFILES`, and missing Serverless `image` fields. Additionally, GraphQL `gpuTypes` returned `401` on REST v2 API keys, `create_network_volume` sent legacy keys (`dataCenterId`/`storageTier`) rejected by RunPod REST v2 (`additionalProperties: false`), the Logs tab silently ignored Serverless endpoints, and model population required manual Pod management.
+- **Decision:**
+  1. Standardize hardware, datacenter, volume, and worker log queries on **RunPod REST API v2** (`/v2/catalog/gpus?include=AVAILABILITY`, `/v2/catalog/cpus`, `/v2/catalog/datacenters`, `/v2/network-volumes`, `/v2/global-volumes`, `/v2/pods/{id}/logs`, `/v2/serverless/{id}/workers/{workerId}/logs`), using `dataCenter` and `type` on volume creation and keeping GraphQL strictly read-only fallback for balance.
+  2. Replace separate modals with a unified `CreateComputeModal.tsx` driven by live Docker Hub tags (`marcoscmonteiro/runpod-forgehub:runpod-forgehub-v*`), dynamic Serverless GPU pools (Latest/Previous generation + Worker priority ordering), and an auto-terminating **Populate Storage** preset monitored in ForgeHub backend (`POST /runpod/storage/populate`) with optional `update-models.sh` flags (`--missing-only`, `--dry-run`, `--prune-models`, `--clean-cache`).
+  3. Move model maintenance out of the Logs tab into Populate Storage, add a Pod/Serverless target + worker selector to Logs, and add safe **Extend / Rename / Delete** for Network Volumes, Global Volumes, Pods, and Serverless endpoints (in-use checks + `confirm_name` guards).
+  4. Codify the 4-locale English-default i18n requirement in `.agents/rules/i18n-policy.md`.
+- **Consequences:** Eliminates GraphQL write/catalog key requirements, prevents accidental idle CPU Pod billing during model downloads, surfaces accurate regional GPU availability/pricing, and provides full RunPod resource lifecycle control inside ForgeHub.

@@ -106,6 +106,10 @@ from forgehub_backend.models import (
     CreatePodRequest,
     CreateServerlessRequest,
     CreateVolumeRequest,
+    UpdateVolumeRequest,
+    DeleteVolumeRequest,
+    CreateGlobalVolumeRequest,
+    UpdateGlobalVolumeRequest,
     PodActionRequest,
     PodFreeVramRequest,
     PodUpdateModelsRequest,
@@ -1182,6 +1186,109 @@ async def runpod_pod_update_models_status(endpoint_id: str = ""):
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@app.get("/runpod/serverless/{endpoint_id}/workers")
+async def runpod_serverless_workers(endpoint_id: str, api_key: str = ""):
+    from forgehub_backend.runpod_client import list_serverless_workers
+    try:
+        return {"workers": await list_serverless_workers(endpoint_id, api_key=api_key or None)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/serverless/{endpoint_id}/workers/{worker_id}/logs")
+async def runpod_serverless_worker_logs(
+    endpoint_id: str,
+    worker_id: str,
+    tail: int = 200,
+    api_key: str = "",
+):
+    from forgehub_backend.runpod_client import get_serverless_worker_logs
+    try:
+        return await get_serverless_worker_logs(endpoint_id, worker_id, tail=tail, api_key=api_key or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/serverless/{endpoint_id}/workers/{worker_id}/logs/stream")
+async def runpod_serverless_worker_logs_stream(
+    endpoint_id: str,
+    worker_id: str,
+    api_key: str = "",
+):
+    from forgehub_backend.runpod_client import stream_serverless_worker_logs
+
+    async def _gen():
+        async for line in stream_serverless_worker_logs(endpoint_id, worker_id, api_key=api_key or None):
+            yield f"event: log\ndata: {json.dumps({'line': line})}\n\n"
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
+@app.get("/runpod/docker-tags")
+async def runpod_docker_tags(force: bool = False):
+    from forgehub_backend.runpod_client import list_forgehub_docker_tags
+    try:
+        return await list_forgehub_docker_tags(force=force)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/catalog/hardware")
+async def runpod_catalog_hardware(
+    product: str = "pod",
+    datacenter_id: str = "",
+    api_key: str = "",
+    force: bool = False,
+):
+    from forgehub_backend.runpod_client import list_runpod_hardware
+    try:
+        return await list_runpod_hardware(
+            product=product,
+            datacenter_id=datacenter_id,
+            api_key=api_key or None,
+            force=force,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/catalog/datacenters")
+async def runpod_catalog_datacenters(api_key: str = "", force: bool = False):
+    from forgehub_backend.runpod_client import list_runpod_datacenters
+    try:
+        return {"dataCenters": await list_runpod_datacenters(api_key or None, force=force)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/storage/populate")
+async def runpod_storage_populate(body: CreatePodRequest, auto_terminate: bool = True):
+    from forgehub_backend.runpod_client import start_storage_populate
+    try:
+        return await start_storage_populate(body.spec, body.api_key or None, auto_terminate=auto_terminate)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/storage/populate/status")
+async def runpod_storage_populate_status():
+    from forgehub_backend.runpod_client import get_storage_populate_tasks
+    return {"tasks": get_storage_populate_tasks()}
+
+
+@app.post("/runpod/storage/populate/{pod_id}/cancel")
+async def runpod_storage_populate_cancel(pod_id: str, api_key: str = ""):
+    from forgehub_backend.runpod_client import cancel_storage_populate
+    try:
+        return await cancel_storage_populate(pod_id, api_key or None)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
 @app.get("/runpod/volumes")
 async def runpod_list_volumes(api_key: str = ""):
     from forgehub_backend.runpod_client import list_network_volumes
@@ -1202,6 +1309,79 @@ async def runpod_create_volume(body: CreateVolumeRequest):
             body.storage_tier,
             body.api_key or None,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.patch("/runpod/volumes/{volume_id}")
+async def runpod_update_volume(volume_id: str, body: UpdateVolumeRequest):
+    from forgehub_backend.runpod_client import update_network_volume
+    try:
+        return await update_network_volume(
+            volume_id,
+            name=body.name,
+            size_gb=body.size_gb,
+            api_key=body.api_key or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.delete("/runpod/volumes/{volume_id}")
+async def runpod_delete_volume(volume_id: str, body: DeleteVolumeRequest):
+    from forgehub_backend.runpod_client import delete_network_volume
+    if not (body.confirm_name or "").strip():
+        raise HTTPException(status_code=400, detail="confirm_name is required to delete a volume")
+    try:
+        return await delete_network_volume(volume_id, body.api_key or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/global-volumes")
+async def runpod_list_global_volumes(api_key: str = ""):
+    from forgehub_backend.runpod_client import list_global_volumes
+    try:
+        return {"volumes": await list_global_volumes(api_key or None)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/runpod/global-volumes")
+async def runpod_create_global_volume(body: CreateGlobalVolumeRequest):
+    from forgehub_backend.runpod_client import create_global_volume
+    try:
+        return await create_global_volume(body.name, body.api_key or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.patch("/runpod/global-volumes/{volume_id}")
+async def runpod_update_global_volume(volume_id: str, body: UpdateGlobalVolumeRequest):
+    from forgehub_backend.runpod_client import update_global_volume
+    try:
+        return await update_global_volume(volume_id, body.name, body.api_key or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.delete("/runpod/global-volumes/{volume_id}")
+async def runpod_delete_global_volume(volume_id: str, body: DeleteVolumeRequest):
+    from forgehub_backend.runpod_client import delete_global_volume
+    if not (body.confirm_name or "").strip():
+        raise HTTPException(status_code=400, detail="confirm_name is required to delete a global volume")
+    try:
+        return await delete_global_volume(volume_id, body.api_key or None)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
@@ -1235,6 +1415,32 @@ async def runpod_create_serverless(body: CreateServerlessRequest):
     from forgehub_backend.runpod_client import create_serverless_endpoint
     try:
         return await create_serverless_endpoint(body.spec, body.api_key or None)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.patch("/runpod/serverless/{endpoint_id}")
+async def runpod_rename_serverless(endpoint_id: str, body: UpdateGlobalVolumeRequest):
+    from forgehub_backend.runpod_client import rename_serverless_endpoint
+    try:
+        return await rename_serverless_endpoint(endpoint_id, body.name, body.api_key or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.delete("/runpod/serverless/{endpoint_id}")
+async def runpod_delete_serverless(endpoint_id: str, body: DeleteVolumeRequest):
+    from forgehub_backend.runpod_client import delete_serverless_endpoint
+    if not (body.confirm_name or "").strip():
+        raise HTTPException(status_code=400, detail="confirm_name is required to delete a Serverless endpoint")
+    try:
+        res = await delete_serverless_endpoint(endpoint_id, body.api_key or None)
+        _endpoint_health_cache.pop(endpoint_id.rstrip("/"), None)
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -1977,6 +2183,49 @@ def _split_parameters(request: ExecuteRequest, meta: WorkflowMeta) -> tuple[dict
         else:
             job_params[prompt_key] = merged_prompt
     return job_params, node_params
+
+
+def _find_primary_prompt_param(meta: WorkflowMeta) -> dict[str, Any] | None:
+    """Locate the workflow's primary prompt parameter (by role, then key/target convention)."""
+    primary = first_with_role(meta.parameters, ROLE_PRIMARY_PROMPT, meta.bypass_groups.keys())
+    if primary is not None:
+        return primary
+    for p in meta.parameters:
+        if not isinstance(p, dict):
+            continue
+        key = str(p.get("key") or "")
+        label = str(p.get("label") or "").lower()
+        target = str(p.get("target") or "")
+        if key == "prompt" or (
+            (key.endswith(":prompt") or target.endswith(":prompt"))
+            and "negative" not in label
+            and "system" not in label
+        ):
+            return p
+    return None
+
+
+def _resolve_prompt_metadata(
+    meta: WorkflowMeta,
+    raw_parameters: dict[str, Any],
+    job_params: dict[str, Any],
+    node_params: dict[str, Any],
+) -> tuple[str, str]:
+    """Return (raw_prompt, expanded_prompt) regardless of whether the prompt is job- or node-bound."""
+    param = _find_primary_prompt_param(meta)
+    pkey = str((param or {}).get("key") or "prompt")
+    addrs = node_addresses(param) if param else []
+
+    raw_val = raw_parameters.get(pkey)
+    if raw_val is None and pkey != "prompt":
+        raw_val = raw_parameters.get("prompt")
+    raw_prompt = str(raw_val) if isinstance(raw_val, str) else ""
+
+    exp_val = node_params.get(addrs[0]) if addrs else job_params.get(pkey)
+    if exp_val is None and pkey != "prompt":
+        exp_val = job_params.get("prompt")
+    expanded_prompt = str(exp_val) if isinstance(exp_val, str) else ""
+    return raw_prompt, expanded_prompt
 
 
 def _expand_wildcards(parameters: dict[str, Any]) -> dict[str, Any]:
@@ -2847,21 +3096,35 @@ async def _submit_single_job(
         if lp_active:
             job_input["live_preview"] = meta.live_preview.model_dump()
 
+    raw_prompt_str, expanded_prompt_str = _resolve_prompt_metadata(
+        meta, raw_parameters, job_params, node_params
+    )
+    expanded_params_meta = {**job_params, **resolved_seeds}
+    if expanded_prompt_str.strip():
+        expanded_params_meta["prompt"] = expanded_prompt_str
+        primary_param = _find_primary_prompt_param(meta)
+        primary_key = str((primary_param or {}).get("key") or "")
+        if primary_key and primary_key != "prompt":
+            expanded_params_meta[primary_key] = expanded_prompt_str
+
     try:
+        job_meta_payload: dict[str, Any] = {
+            "workflow": meta.id,
+            "workflow_name": meta.name,
+            "parameters": raw_parameters,
+            "parameters_expanded": expanded_params_meta,
+            "inputs": inputs_record,
+            "texts": pre_texts,
+            "batch_id": batch_id,
+            "batch_index": batch_index,
+            "batch_total": batch_total,
+            "prompt_translation": request.prompt_translation.model_dump() if request.prompt_translation else None,
+        }
+        if raw_prompt_str.strip():
+            job_meta_payload["prompt"] = raw_prompt_str
         return await backend.queue(
             workflow, node_params, job_input, client_id=request.client_id,
-            job_meta={
-                "workflow": meta.id,
-                "workflow_name": meta.name,
-                "parameters": raw_parameters,
-                "parameters_expanded": {**job_params, **resolved_seeds},
-                "inputs": inputs_record,
-                "texts": pre_texts,
-                "batch_id": batch_id,
-                "batch_index": batch_index,
-                "batch_total": batch_total,
-                "prompt_translation": request.prompt_translation.model_dump() if request.prompt_translation else None,
-            },
+            job_meta=job_meta_payload,
             public_endpoint=meta.public_endpoint,
             provider=provider,
             send_partner_key=send_partner_key,
@@ -2885,7 +3148,7 @@ async def _submit_single_job(
                 elapsed_ms=0,
                 error=str(exc),
                 parameters=raw_parameters,
-                parameters_expanded=job_params,
+                parameters_expanded=expanded_params_meta,
                 inputs=inputs_record,
                 batch_id=batch_id,
                 batch_index=batch_index,
@@ -3244,6 +3507,7 @@ async def list_outputs(
 @app.get("/outputs/meta")
 async def outputs_meta(limit: int = 30):
     """Prompt history — served from the unified JobStore (with legacy fallback)."""
+    from forgehub_backend.job_store import _resolve_prompt_from_params
     backend = getattr(app.state, "backend", None)
     if backend is not None and hasattr(backend, "store"):
         jobs, _ = backend.store.list_jobs(status="history", limit=limit, check_files=False)
@@ -3251,6 +3515,8 @@ async def outputs_meta(limit: int = 30):
             entries = []
             for j in jobs:
                 first_out = j.outputs[0] if j.outputs else None
+                raw_p, _ = _resolve_prompt_from_params(j.parameters or {})
+                exp_p, _ = _resolve_prompt_from_params(j.parameters_expanded or {})
                 entries.append({
                     "job_id": j.job_id,
                     "filename": first_out.filename if first_out else "",
@@ -3258,8 +3524,8 @@ async def outputs_meta(limit: int = 30):
                     "workflow": j.workflow_id,
                     "workflow_name": j.workflow_name,
                     "status": j.status,
-                    "prompt": str((j.parameters or {}).get("prompt") or ""),
-                    "prompt_expanded": str((j.parameters_expanded or {}).get("prompt") or ""),
+                    "prompt": raw_p,
+                    "prompt_expanded": exp_p,
                     "parameters": j.parameters or {},
                     "texts": j.texts or {},
                     "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(j.created_at)),
@@ -3279,11 +3545,12 @@ async def outputs_meta(limit: int = 30):
             continue
         rel = p.relative_to(base)
         params = meta.get("parameters") or {}
+        raw_p, _ = _resolve_prompt_from_params(params, meta.get("prompt"))
         entries.append({
             "filename": p.name,
             "subfolder": str(rel.parent) if str(rel.parent) != "." else "",
             "workflow": meta.get("workflow") or "",
-            "prompt": str(params.get("prompt") or ""),
+            "prompt": raw_p,
             "prompt_expanded": str(meta.get("prompt_expanded") or ""),
             "parameters": params,
             "texts": meta.get("texts") or {},

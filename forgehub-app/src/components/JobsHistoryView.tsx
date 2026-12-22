@@ -21,6 +21,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { extractJobPrompts } from "../paramRoles";
 import type {
   ForgeHubClient,
   JobOutput,
@@ -431,13 +432,10 @@ export default function JobsHistoryView({
       selectedJob.status === "in_progress" ||
       selectedJob.status === "downloading");
 
-  const rawPrompt = selectedJob ? String((selectedJob.parameters?.prompt as string) || "").trim() : "";
-  const expandedPrompt = selectedJob
-    ? String((selectedJob.parameters_expanded?.prompt as string) || "").trim()
-    : "";
+  const { rawPrompt, expandedPrompt, promptKey } = extractJobPrompts(selectedJob);
   const paramEntries = selectedJob
     ? Object.entries(selectedJob.parameters || {}).filter(
-        ([k, v]) => k !== "prompt" && v !== undefined && v !== null && v !== "",
+        ([k, v]) => k !== "prompt" && k !== promptKey && v !== undefined && v !== null && v !== "",
       )
     : [];
   const dlBytes = selectedJob
@@ -581,7 +579,8 @@ export default function JobsHistoryView({
             jobs.map((job) => {
               const isSelected = job.job_id === selectedJobId;
               const thumb = job.outputs[0];
-              const snippet = String((job.parameters?.prompt as string) || (job.parameters_expanded?.prompt as string) || "").trim();
+              const { rawPrompt: jobRawPrompt, expandedPrompt: jobExpPrompt } = extractJobPrompts(job);
+              const snippet = jobRawPrompt || jobExpPrompt;
               return (
                 <button
                   key={job.job_id}
