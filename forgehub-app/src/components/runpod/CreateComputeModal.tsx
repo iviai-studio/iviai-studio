@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Cpu, Download, HardDrive, Layers, Plus, RefreshCw, Server, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Cpu, HardDrive, Layers, Plus, RefreshCw, Server, Sparkles } from "lucide-react";
 import type {
   ForgeHubClient,
+  RunpodCpuTemplate,
   RunpodDatacenterInfo,
   RunpodDockerTag,
   RunpodHardwareCatalog,
@@ -16,31 +17,38 @@ export type ComputePreset = "pod_gpu" | "pod_cpu" | "populate_storage" | "server
 type WorkerPriority = "availability" | "least_vram" | "most_vram" | "lowest_cost";
 type GenFilter = "latest" | "previous" | "all";
 
-interface ManifestProfile {
+export interface ManifestProfile {
   name: string;
   estimate: string;
 }
 
 interface Props {
-  open: boolean;
+  active: boolean;
   client: ForgeHubClient;
   volumes: RunpodVolume[];
-  datacenters: RunpodDatacenterInfo[];
+  manifests: ManifestProfile[];
   initialPreset?: ComputePreset;
-  initialVolumeId?: string;
-  onClose: () => void;
+  externalVolumeId?: string;
+  resetSignal?: number;
+  onCancel: () => void;
   onCreated: () => void;
-  onVolumeCreated?: () => void;
+  onRequestCreateVolume: (selectedProfiles: string[]) => void;
 }
 
 const STOCK_RANK: Record<string, number> = { high: 3, medium: 2, low: 1, none: 0 };
 
-function parseEstimateGb(estimate: string): number {
+export function parseEstimateGb(estimate: string): number {
   const gbMatch = estimate.match(/([\d.]+)\s*GB/i);
   if (gbMatch) return parseFloat(gbMatch[1]) || 0;
   const gibMatch = estimate.match(/([\d.]+)\s*GiB/i);
   if (gibMatch) return (parseFloat(gibMatch[1]) || 0) * 1.07374;
   return 0;
+}
+
+export function recommendedVolumeGb(estimatedGb: number): number {
+  if (!Number.isFinite(estimatedGb) || estimatedGb <= 0) return 100;
+  const withMargin = estimatedGb + Math.max(10, estimatedGb * 0.15);
+  return Math.min(4096, Math.max(10, Math.ceil(withMargin / 10) * 10));
 }
 
 function formatBytesGiB(bytes?: number | null): string {
@@ -95,38 +103,33 @@ export function CapacityBars({ status, outLabel }: { status: string; outLabel: s
 }
 
 export default function CreateComputeModal({
-  open,
+  active,
   client,
   volumes,
-  datacenters,
+  manifests,
   initialPreset = "pod_gpu",
-  initialVolumeId = "",
-  onClose,
+  externalVolumeId = "",
+  resetSignal = 0,
+  onCancel,
   onCreated,
-  onVolumeCreated,
+  onRequestCreateVolume,
 }: Props) {
   const t = useT();
   const [serviceType, setServiceType] = useState<ComputeServiceType>("pod");
   const [computeMode, setComputeMode] = useState<"gpu" | "cpu">("gpu");
-  const [populateMode, setPopulateMode] = useState(false);
   const [autoPopulate, setAutoPopulate] = useState(false);
-  const [autoTerminate, setAutoTerminate] = useState(true);
   const [name, setName] = useState("iviai-gpu-pod");
 
-  // Docker Hub tags
+  // Docker Hub tags + RunPod official CPU templates
   const [dockerTags, setDockerTags] = useState<RunpodDockerTag[]>([]);
+  const [cpuTemplates, setCpuTemplates] = useState<RunpodCpuTemplate[]>([]);
   const [loadingTags, setLoadingTags] = useState(false);
   const [useCustomImage, setUseCustomImage] = useState(false);
   const [selectedImage, setSelectedImage] = useState("marcoscmonteiro/iviai-server:latest");
   const [customImage, setCustomImage] = useState("marcoscmonteiro/iviai-server:latest");
 
-  // Volumes + inline creation
+  // Volume selection (creation is delegated to Volumes & Storage tab)
   const [selectedVolumeId, setSelectedVolumeId] = useState("");
-  const [showNewVol, setShowNewVol] = useState(false);
-  const [newVolName, setNewVolName] = useState("");
-  const [newVolSize, setNewVolSize] = useState("150");
-  const [newVolDc, setNewVolDc] = useState("EU-RO-1");
-  const [creatingVol, setCreatingVol] = useState(false);
 
   // Hardware catalog
   const [catalog, setCatalog] = useState<RunpodHardwareCatalog | null>(null);
@@ -139,19 +142,12 @@ export default function CreateComputeModal({
   const [gpuCount, setGpuCount] = useState("1");
 
   // Profiles
-  const [manifests, setManifests] = useState<ManifestProfile[]>([]);
   const [selectedProfiles, setSelectedProfiles] = useState<string[]>(["core", "mmh3"]);
 
   // Pod-specific
   const [readOnly, setReadOnly] = useState(true);
   const [portsText, setPortsText] = useState("8000/http, 8188/http, 22/tcp");
   const [showAdvanced, setShowAdvanced] = useState(false);
-
-  // Populate Storage maintenance flags
-  const [maintMissingOnly, setMaintMissingOnly] = useState(true);
-  const [maintDryRun, setMaintDryRun] = useState(false);
-  const [maintPruneModels, setMaintPruneModels] = useState(false);
-  const [maintCleanCache, setMaintCleanCache] = useState(false);
 
   // Serverless-specific
   const [workersMin, setWorkersMin] = useState("0");
@@ -164,25 +160,15 @@ export default function CreateComputeModal({
   const [err, setErr] = useState("");
 
   const applyPreset = useCallback((preset: ComputePreset) => {
-    if (preset === "populate_storage") {
+    if (preset === "pod_cpu") {
       setServiceType("pod");
       setComputeMode("cpu");
-      setPopulateMode(true);
-      setAutoPopulate(true);
-      setAutoTerminate(true);
-      setName("iviai-populate-storage");
-      setReadOnly(false);
-    } else if (preset === "pod_cpu") {
-      setServiceType("pod");
-      setComputeMode("cpu");
-      setPopulateMode(false);
       setAutoPopulate(false);
       setName("iviai-cpu-maintenance");
       setReadOnly(false);
     } else if (preset === "serverless") {
       setServiceType("serverless");
       setComputeMode("gpu");
-      setPopulateMode(false);
       setAutoPopulate(false);
       setName("iviai-serverless");
       setReadOnly(true);
@@ -193,48 +179,85 @@ export default function CreateComputeModal({
     } else {
       setServiceType("pod");
       setComputeMode("gpu");
-      setPopulateMode(false);
       setAutoPopulate(false);
       setName("iviai-gpu-pod");
       setReadOnly(true);
     }
   }, []);
 
+  // Reset draft only when resetSignal increments (new session / cancel / created)
   useEffect(() => {
-    if (!open) return;
     setErr("");
     applyPreset(initialPreset);
-    if (initialVolumeId) {
-      setSelectedVolumeId(initialVolumeId);
-    } else if (volumes.length > 0 && !selectedVolumeId) {
+    setSelectedProfiles(["core", "mmh3"]);
+    if (volumes.length > 0) {
       setSelectedVolumeId(volumes[0].id);
+    } else {
+      setSelectedVolumeId("");
     }
-  }, [open, initialPreset, initialVolumeId, applyPreset, volumes, selectedVolumeId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetSignal]);
 
-  const loadTags = useCallback(async (force = false) => {
-    setLoadingTags(true);
-    try {
-      const res = await client.getRunpodDockerTags(force);
-      setDockerTags(res.tags || []);
-      if (res.tags && res.tags.length > 0) {
-        setSelectedImage(res.tags[0].image);
-        setUseCustomImage(false);
-      }
-    } catch {
-      setUseCustomImage(true);
-    } finally {
-      setLoadingTags(false);
+  // Apply newly created volume returned from the Volumes tab without resetting other draft fields
+  useEffect(() => {
+    if (externalVolumeId) {
+      setSelectedVolumeId(externalVolumeId);
     }
-  }, [client]);
+  }, [externalVolumeId]);
+
+  const loadTags = useCallback(
+    async (force = false) => {
+      setLoadingTags(true);
+      try {
+        const [tagsRes, cpuTplRes] = await Promise.allSettled([
+          client.getRunpodDockerTags(force),
+          client.getRunpodCpuTemplates(force),
+        ]);
+        const tags = tagsRes.status === "fulfilled" ? tagsRes.value.tags || [] : [];
+        const cpuTpls = cpuTplRes.status === "fulfilled" ? cpuTplRes.value.templates || [] : [];
+        setDockerTags(tags);
+        setCpuTemplates(cpuTpls);
+        if (tags.length > 0) {
+          setSelectedImage((prev) =>
+            prev && (tags.some((t) => t.image === prev) || cpuTpls.some((c) => c.image === prev))
+              ? prev
+              : tags[0].image,
+          );
+          setUseCustomImage(false);
+        } else if (cpuTpls.length > 0) {
+          setSelectedImage(cpuTpls[0].image);
+          setUseCustomImage(false);
+        }
+      } catch {
+        setUseCustomImage(true);
+      } finally {
+        setLoadingTags(false);
+      }
+    },
+    [client],
+  );
 
   useEffect(() => {
-    if (!open) return;
-    void loadTags(false);
-    void client
-      .getRunpodManifests()
-      .then((r) => setManifests(r.profiles || []))
-      .catch(() => {});
-  }, [open, client, loadTags]);
+    if (!active) return;
+    if (dockerTags.length === 0 && cpuTemplates.length === 0) {
+      void loadTags(false);
+    }
+  }, [active, dockerTags.length, cpuTemplates.length, loadTags]);
+
+  const isCpuPodMode = serviceType === "pod" && computeMode === "cpu";
+
+  useEffect(() => {
+    if (!active || useCustomImage) return;
+    if (isCpuPodMode && cpuTemplates.length > 0) {
+      if (!selectedImage || selectedImage.includes("iviai-server")) {
+        setSelectedImage(cpuTemplates[0].image);
+      }
+    } else if (!isCpuPodMode && dockerTags.length > 0) {
+      if (!selectedImage || cpuTemplates.some((c) => c.image === selectedImage)) {
+        setSelectedImage(dockerTags[0].image);
+      }
+    }
+  }, [active, isCpuPodMode, cpuTemplates, dockerTags, selectedImage, useCustomImage]);
 
   const selectedVolume = useMemo(
     () => volumes.find((v) => v.id === selectedVolumeId) ?? null,
@@ -242,35 +265,40 @@ export default function CreateComputeModal({
   );
   const volumeDatacenter = (selectedVolume?.dataCenterId || selectedVolume?.datacenter || "").toUpperCase();
 
-  const loadHardware = useCallback(async (force = false) => {
-    setLoadingCatalog(true);
-    try {
-      const res = await client.getRunpodHardwareCatalog(serviceType, volumeDatacenter, force);
-      setCatalog(res);
-      if (serviceType === "pod" && res.gpus.length > 0) {
-        const firstAvail = res.gpus.find((g) => g.available) ?? res.gpus[0];
-        setSelectedGpuId((prev) => (res.gpus.some((g) => g.id === prev) ? prev : firstAvail.id));
+  const loadHardware = useCallback(
+    async (force = false) => {
+      setLoadingCatalog(true);
+      try {
+        const res = await client.getRunpodHardwareCatalog(serviceType, volumeDatacenter, force);
+        setCatalog(res);
+        if (serviceType === "pod" && res.gpus.length > 0) {
+          const firstAvail = res.gpus.find((g) => g.available) ?? res.gpus[0];
+          setSelectedGpuId((prev) => (res.gpus.some((g) => g.id === prev) ? prev : firstAvail.id));
+        }
+        if (res.cpus.length > 0) {
+          setSelectedCpuId((prev) => (res.cpus.some((c) => c.id === prev) ? prev : res.cpus[0].id));
+        }
+      } catch {
+        setCatalog(null);
+      } finally {
+        setLoadingCatalog(false);
       }
-      if (res.cpus.length > 0) {
-        setSelectedCpuId((prev) => (res.cpus.some((c) => c.id === prev) ? prev : res.cpus[0].id));
-      }
-    } catch {
-      setCatalog(null);
-    } finally {
-      setLoadingCatalog(false);
-    }
-  }, [client, serviceType, volumeDatacenter]);
+    },
+    [client, serviceType, volumeDatacenter],
+  );
 
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     void loadHardware(false);
-  }, [open, loadHardware]);
+  }, [active, loadHardware]);
 
   const totalProfilesGb = useMemo(() => {
     return manifests
       .filter((m) => selectedProfiles.includes(m.name))
       .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
   }, [manifests, selectedProfiles]);
+
+  const recommendedGb = useMemo(() => recommendedVolumeGb(totalProfilesGb), [totalProfilesGb]);
 
   const selectedGpuObj = useMemo(
     () => catalog?.gpus.find((g) => g.id === selectedGpuId) ?? null,
@@ -280,11 +308,6 @@ export default function CreateComputeModal({
   const selectedCpuObj = useMemo(
     () => catalog?.cpus.find((c) => c.id === selectedCpuId) ?? null,
     [catalog, selectedCpuId],
-  );
-
-  const selectedNewVolDcObj = useMemo(
-    () => datacenters.find((d) => d.id === newVolDc) ?? datacenters[0] ?? null,
-    [datacenters, newVolDc],
   );
 
   const visibleServerlessPools = useMemo(() => {
@@ -309,8 +332,6 @@ export default function CreateComputeModal({
     return list;
   }, [catalog, selectedPools, workerPriority]);
 
-  if (!open) return null;
-
   const effectiveImage = useCustomImage ? customImage.trim() : selectedImage.trim();
 
   const toggleProfile = (profileName: string) => {
@@ -329,41 +350,9 @@ export default function CreateComputeModal({
     );
   };
 
-  const handleQuickCreateVolume = async () => {
-    if (!newVolName.trim()) return;
-    const sizeNum = parseInt(newVolSize, 10);
-    if (!Number.isFinite(sizeNum) || sizeNum < 10) {
-      setErr(t.runpodVolumeMinGbError);
-      return;
-    }
-    setCreatingVol(true);
-    setErr("");
-    try {
-      const { tier } = volumePricePerGbMonth(selectedNewVolDcObj);
-      const created = (await client.createRunpodVolume({
-        name: newVolName.trim(),
-        size_gb: sizeNum,
-        datacenter_id: newVolDc.trim().toUpperCase() || "EU-RO-1",
-        storage_tier: tier,
-      })) as { id?: string };
-      setShowNewVol(false);
-      setNewVolName("");
-      onVolumeCreated?.();
-      if (created?.id) setSelectedVolumeId(created.id);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setCreatingVol(false);
-    }
-  };
-
   const handleSubmit = async () => {
     if (!effectiveImage) {
       setErr(t.runpodImageRequiredError);
-      return;
-    }
-    if (populateMode && !selectedVolumeId) {
-      setErr(t.runpodVolumeRequiredPopulateError);
       return;
     }
     setSaving(true);
@@ -371,9 +360,9 @@ export default function CreateComputeModal({
     try {
       const env: Record<string, string> = {
         MODEL_PROFILES: selectedProfiles.length > 0 ? selectedProfiles.join(",") : "core",
-        VOLUME_READ_ONLY: populateMode ? "false" : readOnly ? "true" : "false",
+        VOLUME_READ_ONLY: readOnly ? "true" : "false",
       };
-      if (serviceType === "pod" && (populateMode || autoPopulate)) {
+      if (serviceType === "pod" && autoPopulate) {
         env.VOLUME_AUTOPOPULATE = "true";
       }
 
@@ -385,37 +374,29 @@ export default function CreateComputeModal({
         const spec: Record<string, unknown> = {
           name:
             name.trim() ||
-            (populateMode
-              ? "iviai-populate-storage"
-              : computeMode === "cpu"
-                ? "iviai-cpu-maintenance"
-                : "iviai-gpu-pod"),
-          imageName: effectiveImage,
+            (computeMode === "cpu" ? "iviai-cpu-maintenance" : "iviai-gpu-pod"),
+          image: effectiveImage,
           ports: ports.length > 0 ? ports : ["8000/http", "8188/http", "22/tcp"],
           env,
         };
-        if (computeMode === "cpu" || populateMode) {
-          spec.computeType = "CPU";
-          if (selectedCpuId) spec.cpuFlavorIds = [selectedCpuId];
+        if (computeMode === "cpu") {
+          spec.cpu = {
+            id: selectedCpuId || "cpu3c",
+            vcpuCount: Math.max(2, selectedCpuObj?.vcpuCount ?? 2),
+          };
         } else {
-          spec.gpuTypeIds = [selectedGpuId || "NVIDIA RTX A6000"];
-          spec.gpuCount = Math.max(1, parseInt(gpuCount, 10) || 1);
+          spec.gpu = {
+            id: selectedGpuId || "NVIDIA RTX A6000",
+            count: Math.max(1, parseInt(gpuCount, 10) || 1),
+          };
         }
         if (selectedVolumeId) {
-          spec.networkVolumeId = selectedVolumeId;
+          spec.mounts = {
+            network: [{ volumeId: selectedVolumeId, path: "/runpod-volume" }],
+          };
           if (volumeDatacenter) spec.dataCenterIds = [volumeDatacenter];
         }
-        if (populateMode) {
-          spec.maintenance = {
-            missing_only: maintMissingOnly,
-            dry_run: maintDryRun,
-            prune_models: maintPruneModels,
-            clean_cache: maintCleanCache,
-          };
-          await client.startRunpodStoragePopulate(spec, autoTerminate);
-        } else {
-          await client.createRunpodPod(spec);
-        }
+        await client.createRunpodPod(spec);
       } else {
         const spec: Record<string, unknown> = {
           name: name.trim() || "iviai-serverless",
@@ -430,11 +411,11 @@ export default function CreateComputeModal({
             type: scalerType,
             ...(scalerType === "QUEUE_DELAY" ? { queueDelay: 4 } : { requestCount: 1 }),
           },
-          flashboot,
+          flashboot: flashboot ? "ON" : "OFF",
           env,
         };
         if (computeMode === "cpu") {
-          spec.cpu = [{ cpu_type_id: selectedCpuId || "cpu3c", vcpu_count: 4 }];
+          spec.cpu = [{ id: selectedCpuId || "cpu3c", vcpuCount: Math.max(2, selectedCpuObj?.vcpuCount ?? 4) }];
         } else {
           spec.gpu = {
             pools: orderedSelectedPools.length > 0 ? orderedSelectedPools : ["ADA_48_PRO"],
@@ -442,14 +423,13 @@ export default function CreateComputeModal({
           };
         }
         if (selectedVolumeId) {
-          spec.networkVolumeId = selectedVolumeId;
+          spec.networkVolumes = [selectedVolumeId];
           if (volumeDatacenter) spec.dataCenterIds = [volumeDatacenter];
         }
         await client.createRunpodServerless(spec);
       }
 
       onCreated();
-      onClose();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -460,94 +440,86 @@ export default function CreateComputeModal({
   const volumeExceeds =
     selectedVolume?.size != null && totalProfilesGb > 0 && totalProfilesGb > selectedVolume.size;
 
-  const modalTitle = populateMode
-    ? t.runpodModalCreatePopulate
-    : serviceType === "pod"
-      ? t.runpodModalCreatePod
-      : t.runpodModalCreateServerless;
+  const modalTitle =
+    serviceType === "pod" ? t.runpodModalCreatePod : t.runpodModalCreateServerless;
+
+  const hardwareSummary =
+    computeMode === "cpu"
+      ? selectedCpuObj?.displayName || selectedCpuId
+      : serviceType === "pod"
+        ? `${selectedGpuObj?.displayName || selectedGpuId || "GPU"}${
+            selectedGpuObj?.pricePerHr != null ? ` ($${selectedGpuObj.pricePerHr.toFixed(2)}/hr)` : ""
+          }`
+        : orderedSelectedPools.join(" → ");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border-strong bg-bg-elev shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            {populateMode ? (
-              <Download size={16} className="text-accent" />
-            ) : (
-              <Sparkles size={16} className="text-accent" />
-            )}
-            <h2 className="text-[14px] font-semibold text-text">{modalTitle}</h2>
-          </div>
-          <button type="button" onClick={onClose} className="text-muted hover:text-text">
-            <X size={16} />
-          </button>
+    <div className={active ? "mx-auto w-full max-w-5xl space-y-4 text-[11px]" : "hidden"}>
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-panel px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            <ArrowLeft size={13} /> Voltar
+          </Button>
+          <Sparkles size={15} className="text-accent" />
+          <h2 className="text-[14px] font-semibold text-text">{modalTitle}</h2>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-[11px]">
-          {/* Service Switcher + Quick Presets */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-xl border border-border bg-panel p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setServiceType("pod");
-                  setPopulateMode(false);
-                }}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${
-                  serviceType === "pod" && !populateMode
-                    ? "bg-accent text-white shadow-sm"
-                    : "text-muted hover:text-text"
-                }`}
-              >
-                <Server size={13} /> Pod
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setServiceType("serverless");
-                  setPopulateMode(false);
-                  setReadOnly(true);
-                }}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${
-                  serviceType === "serverless"
-                    ? "bg-accent text-white shadow-sm"
-                    : "text-muted hover:text-text"
-                }`}
-              >
-                <Cpu size={13} /> Serverless
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] text-faint">{t.runpodPresetsLabel}</span>
-              {(
-                [
-                  ["pod_gpu", t.runpodPresetPodGpu],
-                  ["pod_cpu", t.runpodPresetPodCpu],
-                  ["populate_storage", t.runpodPresetPopulate],
-                  ["serverless", t.runpodPresetServerless],
-                ] as Array<[ComputePreset, string]>
-              ).map(([presetKey, label]) => (
-                <button
-                  key={presetKey}
-                  type="button"
-                  onClick={() => applyPreset(presetKey)}
-                  className={`rounded-lg border px-2 py-1 text-[10px] transition-colors ${
-                    presetKey === "populate_storage" && populateMode
-                      ? "border-accent bg-accent/15 text-accent"
-                      : "border-border bg-panel text-muted hover:border-accent/50 hover:text-text"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-border bg-bg-elev p-1">
+            <button
+              type="button"
+              onClick={() => setServiceType("pod")}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-medium transition-colors ${
+                serviceType === "pod"
+                  ? "bg-accent text-white shadow-sm"
+                  : "text-muted hover:text-text"
+              }`}
+            >
+              <Server size={13} /> Pod
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setServiceType("serverless");
+                setReadOnly(true);
+              }}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-medium transition-colors ${
+                serviceType === "serverless"
+                  ? "bg-accent text-white shadow-sm"
+                  : "text-muted hover:text-text"
+              }`}
+            >
+              <Cpu size={13} /> Serverless
+            </button>
           </div>
 
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] text-faint">{t.runpodPresetsLabel}</span>
+            {(
+              [
+                ["pod_gpu", t.runpodPresetPodGpu],
+                ["serverless", t.runpodPresetServerless],
+              ] as Array<[ComputePreset, string]>
+            ).map(([presetKey, label]) => (
+              <button
+                key={presetKey}
+                type="button"
+                onClick={() => applyPreset(presetKey)}
+                className="rounded-lg border border-border bg-bg-elev px-2.5 py-1 text-[10px] text-muted transition-colors hover:border-accent/50 hover:text-text"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Responsive 2-column body */}
+      <div className="grid gap-4 xl:grid-cols-[1fr_310px]">
+        {/* Left: Form */}
+        <div className="space-y-4">
           {/* Name & Docker Image */}
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 rounded-xl border border-border bg-panel p-4 md:grid-cols-2">
             <label className="block space-y-1">
               <span className="text-muted">{t.runpodNameLabel}</span>
               <TextInput value={name} onChange={(e) => setName(e.target.value)} className="w-full" />
@@ -586,37 +558,69 @@ export default function CreateComputeModal({
                 <select
                   value={selectedImage}
                   onChange={(e) => setSelectedImage(e.target.value)}
-                  className="w-full rounded-lg border border-border bg-panel px-2.5 py-1.5 font-mono text-[11px] text-text outline-none focus:border-accent"
+                  className="w-full rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 font-mono text-[11px] text-text outline-none focus:border-accent"
                 >
-                  {dockerTags.length === 0 ? (
+                  {dockerTags.length === 0 && cpuTemplates.length === 0 ? (
                     <option value={selectedImage}>
                       {loadingTags ? t.runpodDockerLoading : selectedImage}
                     </option>
+                  ) : isCpuPodMode ? (
+                    <>
+                      {cpuTemplates.length > 0 && (
+                        <optgroup label="RunPod CPU (Oficial / Leve)">
+                          {cpuTemplates.map((tpl) => (
+                            <option key={tpl.id} value={tpl.image}>
+                              {tpl.name} · {tpl.image}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {dockerTags.length > 0 && (
+                        <optgroup label="IVIAI Server (Docker Hub)">
+                          {dockerTags.map((tag) => (
+                            <option key={tag.tag} value={tag.image}>
+                              {tag.tag} {tag.sizeBytes ? `(${formatBytesGiB(tag.sizeBytes)})` : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </>
                   ) : (
-                    dockerTags.map((tag) => (
-                      <option key={tag.tag} value={tag.image}>
-                        {tag.tag} {tag.sizeBytes ? `(${formatBytesGiB(tag.sizeBytes)})` : ""}
-                      </option>
-                    ))
+                    <>
+                      {dockerTags.map((tag) => (
+                        <option key={tag.tag} value={tag.image}>
+                          {tag.tag} {tag.sizeBytes ? `(${formatBytesGiB(tag.sizeBytes)})` : ""}
+                        </option>
+                      ))}
+                      {cpuTemplates.length > 0 && (
+                        <optgroup label="RunPod CPU (Oficial / Leve)">
+                          {cpuTemplates.map((tpl) => (
+                            <option key={tpl.id} value={tpl.image}>
+                              {tpl.name} · {tpl.image}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </>
                   )}
                 </select>
               )}
             </div>
           </div>
 
-          {/* Storage / Network Volume */}
-          <div className="space-y-2 rounded-xl border border-border bg-panel/60 p-3">
-            <div className="flex items-center justify-between">
+          {/* Storage / Network Volume (delegates creation to Volumes tab preserving draft) */}
+          <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-medium text-text">
                 <HardDrive size={13} className="text-accent" />
                 <span>{t.runpodVolumeSection}</span>
               </div>
               <button
                 type="button"
-                onClick={() => setShowNewVol((v) => !v)}
-                className="flex items-center gap-1 text-[10px] text-accent hover:underline"
+                onClick={() => onRequestCreateVolume(selectedProfiles)}
+                className="flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
               >
-                <Plus size={11} /> {t.runpodNewVolumeBtn}
+                <Plus size={11} /> {t.runpodNewVolumeBtn} (em Volumes e Storage)
               </button>
             </div>
 
@@ -643,127 +647,36 @@ export default function CreateComputeModal({
                 </div>
               )}
             </div>
-
-            {showNewVol && (
-              <div className="mt-2 grid gap-3 rounded-lg border border-border bg-bg-elev p-3 md:grid-cols-[1fr_300px]">
-                <div className="space-y-2">
-                  <TextInput
-                    value={newVolName}
-                    onChange={(e) => setNewVolName(e.target.value)}
-                    placeholder={t.runpodVolumeNamePlaceholder}
-                    className="w-full"
-                  />
-                  <div className="flex flex-wrap items-center gap-2">
-                    <TextInput
-                      type="number"
-                      min={10}
-                      value={newVolSize}
-                      onChange={(e) => setNewVolSize(e.target.value)}
-                      className="w-24"
-                    />
-                    <span className="text-[11px] font-medium text-muted">GB (min 10 GB)</span>
-                    {(() => {
-                      const sz = Math.max(0, parseInt(newVolSize, 10) || 0);
-                      const { rate } = volumePricePerGbMonth(selectedNewVolDcObj);
-                      return (
-                        <span className="rounded bg-panel px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                          {t.runpodVolumeEstMonthly
-                            .replace("{0}", (sz * rate).toFixed(2))
-                            .replace("{1}", rate.toFixed(2))}
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  <label className="block space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-muted">{t.runpodDatacenterLabel}</span>
-                      <div className="flex items-center gap-1">
-                        {isHighPerfDc(selectedNewVolDcObj) && (
-                          <Badge tone="accent">⚡ {t.runpodHighPerfBadge}</Badge>
-                        )}
-                        {selectedNewVolDcObj?.s3Supported && <Badge tone="muted">S3</Badge>}
-                      </div>
-                    </div>
-                    <select
-                      value={newVolDc}
-                      onChange={(e) => setNewVolDc(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-panel px-2 py-1.5 text-[11px] text-text outline-none focus:border-accent"
-                    >
-                      {(datacenters.length > 0
-                        ? datacenters
-                        : [{ id: "EU-RO-1", name: "EU-RO-1", region: "EUROPE", s3Supported: true, globalNetwork: true, networkVolumeTypes: [], networkVolumePrice: {}, gpuAvailability: [] }]
-                      ).map((dc) => (
-                        <option key={dc.id} value={dc.id}>
-                          {dc.id} · {dc.region}
-                          {isHighPerfDc(dc) ? ` · ⚡ ${t.runpodHighPerfBadge}` : ""}
-                          {dc.s3Supported ? " · S3" : ""}
-                          {dc.globalNetwork ? " · GlobalNet" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    disabled={creatingVol}
-                    onClick={() => void handleQuickCreateVolume()}
-                  >
-                    {creatingVol ? t.runpodCreatingAction : t.runpodCreateAction}
-                  </Button>
-                </div>
-
-                {/* Side panel: GPU availability & $/hr in selected datacenter */}
-                <div className="flex max-h-48 flex-col rounded-lg border border-border bg-panel/70 p-2">
-                  <div className="mb-1.5 text-[10px] font-semibold text-text">
-                    {t.runpodDatacenterGpuAvail.replace("{0}", newVolDc)}
-                  </div>
-                  <div className="flex-1 space-y-1 overflow-y-auto pr-1 text-[10px]">
-                    {selectedNewVolDcObj?.gpuAvailability?.length ? (
-                      selectedNewVolDcObj.gpuAvailability.slice(0, 25).map((g) => (
-                        <div key={g.id} className="flex items-center justify-between gap-2">
-                          <span className="min-w-0 flex-1 truncate text-muted">{g.displayName}</span>
-                          <span className="shrink-0 font-mono text-[9px] text-faint">
-                            {g.pricePerHr != null ? `$${g.pricePerHr.toFixed(2)}/h` : "—"}
-                          </span>
-                          <CapacityBars status={g.stockStatus} outLabel="N/A" />
-                        </div>
-                      ))
-                    ) : (
-                      <div className="text-faint">—</div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
+            <div className="text-[10px] text-faint">
+              Precisa de um volume novo ou popular modelos? Clique em &ldquo;+ {t.runpodNewVolumeBtn}&rdquo; — seus dados preenchidos aqui serão preservados ao retornar.
+            </div>
           </div>
 
           {/* Compute Type & Region-Aware Hardware */}
-          <div className="space-y-2.5 rounded-xl border border-border bg-panel/60 p-3">
+          <div className="space-y-2.5 rounded-xl border border-border bg-panel p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="font-medium text-text">{t.runpodHardwareLabel}</span>
-                {!populateMode && (
-                  <div className="inline-flex rounded-lg border border-border bg-bg-elev p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setComputeMode("gpu")}
-                      className={`rounded-md px-2.5 py-0.5 text-[10px] font-medium ${
-                        computeMode === "gpu" ? "bg-accent/20 text-accent" : "text-muted hover:text-text"
-                      }`}
-                    >
-                      GPU
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setComputeMode("cpu")}
-                      className={`rounded-md px-2.5 py-0.5 text-[10px] font-medium ${
-                        computeMode === "cpu" ? "bg-accent/20 text-accent" : "text-muted hover:text-text"
-                      }`}
-                    >
-                      CPU
-                    </button>
-                  </div>
-                )}
+                <div className="inline-flex rounded-lg border border-border bg-bg-elev p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setComputeMode("gpu")}
+                    className={`rounded-md px-2.5 py-0.5 text-[10px] font-medium ${
+                      computeMode === "gpu" ? "bg-accent/20 text-accent" : "text-muted hover:text-text"
+                    }`}
+                  >
+                    GPU
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setComputeMode("cpu")}
+                    className={`rounded-md px-2.5 py-0.5 text-[10px] font-medium ${
+                      computeMode === "cpu" ? "bg-accent/20 text-accent" : "text-muted hover:text-text"
+                    }`}
+                  >
+                    CPU
+                  </button>
+                </div>
               </div>
               <div className="flex items-center gap-2 text-[10px] text-muted">
                 <span>
@@ -781,7 +694,7 @@ export default function CreateComputeModal({
               </div>
             </div>
 
-            {computeMode === "gpu" && serviceType === "pod" && !populateMode && (
+            {computeMode === "gpu" && serviceType === "pod" && (
               <div className="grid gap-2 md:grid-cols-[1fr_84px]">
                 <select
                   value={selectedGpuId}
@@ -853,14 +766,14 @@ export default function CreateComputeModal({
                   </label>
                 </div>
 
-                <div className="max-h-48 space-y-1 overflow-y-auto pr-1">
+                <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
                   {visibleServerlessPools.map((pool) => {
-                    const active = selectedPools.includes(pool.id);
+                    const activePool = selectedPools.includes(pool.id);
                     return (
                       <label
                         key={pool.id}
                         className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 transition-colors ${
-                          active
+                          activePool
                             ? "border-accent bg-accent/10 text-text"
                             : "border-border bg-bg-elev text-muted hover:border-border-strong hover:text-text"
                         }`}
@@ -868,7 +781,7 @@ export default function CreateComputeModal({
                         <div className="flex min-w-0 items-center gap-2">
                           <input
                             type="checkbox"
-                            checked={active}
+                            checked={activePool}
                             onChange={() => togglePool(pool.id)}
                           />
                           <span className="font-semibold text-text">{pool.displayName}</span>
@@ -892,7 +805,7 @@ export default function CreateComputeModal({
               </div>
             )}
 
-            {(computeMode === "cpu" || populateMode) && (
+            {computeMode === "cpu" && (
               <select
                 value={selectedCpuId}
                 onChange={(e) => setSelectedCpuId(e.target.value)}
@@ -912,102 +825,50 @@ export default function CreateComputeModal({
 
           {/* Conditional Service Fields */}
           {serviceType === "pod" ? (
-            <div className="space-y-2 rounded-xl border border-border bg-panel/40 p-3">
-              {populateMode ? (
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-muted">
-                    <input
-                      type="checkbox"
-                      checked={autoTerminate}
-                      onChange={(e) => setAutoTerminate(e.target.checked)}
-                    />
-                    <span>{t.runpodAutoTerminateLabel}</span>
-                  </label>
-                  <div className="space-y-1.5 border-t border-border/60 pt-2">
-                    <div className="text-[10px] font-medium text-muted">{t.runpodMaintOptionsTitle}</div>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
-                      <label className="flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={maintMissingOnly}
-                          onChange={(e) => setMaintMissingOnly(e.target.checked)}
-                        />
-                        <span className="font-mono">--missing-only</span>
-                      </label>
-                      <label className="flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={maintDryRun}
-                          onChange={(e) => setMaintDryRun(e.target.checked)}
-                        />
-                        <span className="font-mono">--dry-run</span>
-                      </label>
-                      <label className="flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={maintPruneModels}
-                          onChange={(e) => setMaintPruneModels(e.target.checked)}
-                        />
-                        <span className="font-mono">--prune-models</span>
-                      </label>
-                      <label className="flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={maintCleanCache}
-                          onChange={(e) => setMaintCleanCache(e.target.checked)}
-                        />
-                        <span className="font-mono">--clean-cache</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 text-muted">
-                      <input
-                        type="checkbox"
-                        checked={readOnly}
-                        onChange={(e) => {
-                          setReadOnly(e.target.checked);
-                          if (e.target.checked) setAutoPopulate(false);
-                        }}
-                      />
-                      <span>{t.runpodReadOnlyLabel}</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowAdvanced((v) => !v)}
-                      className="text-[10px] text-accent hover:underline"
-                    >
-                      {showAdvanced ? t.runpodHidePorts : t.runpodShowPorts}
-                    </button>
-                  </div>
-                  {!readOnly && (
-                    <label className="flex items-center gap-2 text-muted">
-                      <input
-                        type="checkbox"
-                        checked={autoPopulate}
-                        onChange={(e) => setAutoPopulate(e.target.checked)}
-                      />
-                      <span>{t.runpodAutoPopulateLabel}</span>
-                    </label>
-                  )}
-                  {showAdvanced && (
-                    <label className="block space-y-1">
-                      <span className="text-muted">{t.runpodExposedPorts}</span>
-                      <TextInput
-                        value={portsText}
-                        onChange={(e) => setPortsText(e.target.value)}
-                        className="w-full font-mono"
-                      />
-                    </label>
-                  )}
-                </>
+            <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-muted">
+                  <input
+                    type="checkbox"
+                    checked={readOnly}
+                    onChange={(e) => {
+                      setReadOnly(e.target.checked);
+                      if (e.target.checked) setAutoPopulate(false);
+                    }}
+                  />
+                  <span>{t.runpodReadOnlyLabel}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  className="text-[10px] text-accent hover:underline"
+                >
+                  {showAdvanced ? t.runpodHidePorts : t.runpodShowPorts}
+                </button>
+              </div>
+              {!readOnly && (
+                <label className="flex items-center gap-2 text-muted">
+                  <input
+                    type="checkbox"
+                    checked={autoPopulate}
+                    onChange={(e) => setAutoPopulate(e.target.checked)}
+                  />
+                  <span>{t.runpodAutoPopulateLabel}</span>
+                </label>
+              )}
+              {showAdvanced && (
+                <label className="block space-y-1">
+                  <span className="text-muted">{t.runpodExposedPorts}</span>
+                  <TextInput
+                    value={portsText}
+                    onChange={(e) => setPortsText(e.target.value)}
+                    className="w-full font-mono"
+                  />
+                </label>
               )}
             </div>
           ) : (
-            <div className="space-y-2 rounded-xl border border-border bg-panel/40 p-3">
+            <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
               <div className="grid grid-cols-3 gap-2">
                 <label className="block space-y-1">
                   <span className="text-muted">{t.runpodWorkersMinLabel}</span>
@@ -1040,7 +901,7 @@ export default function CreateComputeModal({
           )}
 
           {/* MODEL_PROFILES multi-select */}
-          <div className="space-y-2 rounded-xl border border-border bg-panel/60 p-3">
+          <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-medium text-text">
                 <Layers size={13} className="text-accent" />
@@ -1054,11 +915,9 @@ export default function CreateComputeModal({
             </div>
 
             <div className="text-[10px] text-faint">
-              {populateMode
-                ? t.runpodProfilesPopulateHint
-                : serviceType === "serverless"
-                  ? t.runpodProfilesServerlessHint
-                  : t.runpodProfilesPodHint}
+              {serviceType === "serverless"
+                ? t.runpodProfilesServerlessHint
+                : t.runpodProfilesPodHint}
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -1069,14 +928,14 @@ export default function CreateComputeModal({
                     { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
                   ]
               ).map((prof) => {
-                const active = selectedProfiles.includes(prof.name);
+                const activeProf = selectedProfiles.includes(prof.name);
                 return (
                   <button
                     key={prof.name}
                     type="button"
                     onClick={() => toggleProfile(prof.name)}
                     className={`rounded-lg border px-2.5 py-1 text-left transition-colors ${
-                      active
+                      activeProf
                         ? "border-accent bg-accent/15 text-text"
                         : "border-border bg-bg-elev text-muted hover:text-text"
                     }`}
@@ -1092,32 +951,59 @@ export default function CreateComputeModal({
               })}
             </div>
           </div>
-
-          {err && <div className="rounded-lg bg-danger/10 px-3 py-2 text-[11px] text-danger">{err}</div>}
         </div>
 
-        {/* Footer Summary + Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-panel/40 px-5 py-3">
-          <div className="text-[10px] text-muted">
-            {populateMode ? t.runpodPresetPopulate : serviceType === "pod" ? "Pod" : "Serverless"} ·{" "}
-            {computeMode === "cpu" || populateMode
-              ? selectedCpuObj?.displayName || selectedCpuId
-              : serviceType === "pod"
-                ? `${selectedGpuObj?.displayName || selectedGpuId || "GPU"}${
-                    selectedGpuObj?.pricePerHr != null ? ` ($${selectedGpuObj.pricePerHr.toFixed(2)}/hr)` : ""
-                  }`
-                : orderedSelectedPools.join(" → ")}
+        {/* Right: Sticky Summary + Actions */}
+        <div className="space-y-3 rounded-xl border border-border bg-panel p-4 xl:sticky xl:top-4 xl:self-start">
+          <div className="border-b border-border pb-2 text-[12px] font-semibold text-text">
+            Resumo da Configuração
           </div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              {t.cancel}
+
+          <div className="space-y-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Tipo</span>
+              <span className="font-medium text-text">
+                {serviceType === "pod" ? "Pod" : "Serverless"} ({computeMode.toUpperCase()})
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Nome</span>
+              <span className="truncate font-mono text-[10px] text-text">{name.trim() || "—"}</span>
+            </div>
+            <div className="space-y-0.5">
+              <span className="text-muted">Hardware</span>
+              <div className="rounded bg-bg-elev px-2 py-1 text-[10px] text-text">{hardwareSummary}</div>
+            </div>
+            <div className="space-y-0.5">
+              <span className="text-muted">Volume</span>
+              <div className="rounded bg-bg-elev px-2 py-1 text-[10px] text-text">
+                {selectedVolume
+                  ? `${selectedVolume.name || selectedVolume.id} (${selectedVolume.size ?? "?"} GB · ${volumeDatacenter || "—"})`
+                  : t.runpodNoVolumeOption}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">Perfis estimados</span>
+              <span className={`font-mono text-[10px] ${volumeExceeds ? "text-danger" : "text-accent"}`}>
+                ~{totalProfilesGb.toFixed(1)} GB (rec. {recommendedGb} GB)
+              </span>
+            </div>
+          </div>
+
+          {volumeExceeds && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-[10px] text-amber-200">
+              O volume selecionado ({selectedVolume?.size} GB) é menor que os perfis estimados (~{totalProfilesGb.toFixed(1)} GB). Expanda ou crie um volume com pelo menos <strong>{recommendedGb} GB</strong> em Volumes e Storage.
+            </div>
+          )}
+
+          {err && <div className="rounded-lg bg-danger/10 px-3 py-2 text-[11px] text-danger">{err}</div>}
+
+          <div className="flex flex-col gap-2 pt-2">
+            <Button type="button" variant="primary" disabled={saving} onClick={() => void handleSubmit()} className="w-full justify-center">
+              {saving ? t.runpodCreatingAction : t.runpodCreateAction}
             </Button>
-            <Button type="button" variant="primary" disabled={saving} onClick={() => void handleSubmit()}>
-              {saving
-                ? t.runpodCreatingAction
-                : populateMode
-                  ? t.runpodStartPopulateAction
-                  : t.runpodCreateAction}
+            <Button type="button" variant="ghost" onClick={onCancel} className="w-full justify-center">
+              {t.cancel}
             </Button>
           </div>
         </div>

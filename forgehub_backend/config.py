@@ -158,6 +158,10 @@ _SETTINGS_KEYS = (
     "browser_mode",
     "browser_executable",
     "browser_args",
+    "hf_token",
+    "github_token",
+    "hf_fast_transfer",
+    "runpod_registry_id",
 )
 
 
@@ -284,6 +288,13 @@ class Settings:
         self.browser_mode = raw_browser_mode if raw_browser_mode in ("default", "app", "custom", "none") else "default"
         self.browser_executable = _env("BROWSER_EXECUTABLE", "").strip()
         self.browser_args = _env("BROWSER_ARGS", "").strip()
+        self.hf_token = os.getenv("HF_TOKEN", "").strip()
+        self.github_token = (os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or "").strip()
+        self.hf_fast_transfer = (
+            os.getenv("HF_HUB_ENABLE_HF_TRANSFER", "1").strip().lower()
+            not in ("0", "false", "no", "off")
+        )
+        self.runpod_registry_id = _env("RUNPOD_REGISTRY_ID", "").strip()
         self.favorite_workflows: list[str] = []
         self.favorites_only_default: bool = False
         self.lang: str = "en"
@@ -495,7 +506,17 @@ def save_overrides(data: dict):
             else:
                 current.pop(k, None)
                 SETTINGS.comfy_cloud_base_url = "https://cloud.comfy.org"
-        elif k in ("runpod_s3_endpoint", "runpod_s3_region", "runpod_s3_bucket", "runpod_s3_datacenter", "browser_executable", "browser_args") and isinstance(v, str):
+        elif k in (
+            "runpod_s3_endpoint",
+            "runpod_s3_region",
+            "runpod_s3_bucket",
+            "runpod_s3_datacenter",
+            "browser_executable",
+            "browser_args",
+            "hf_token",
+            "github_token",
+            "runpod_registry_id",
+        ) and isinstance(v, str):
             cleaned = v.strip()
             if cleaned:
                 current[k] = cleaned

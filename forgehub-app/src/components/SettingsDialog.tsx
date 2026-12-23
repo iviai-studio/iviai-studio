@@ -29,6 +29,7 @@ import type {
   GeminiModelOption,
   RemoteMediaCleanup,
   RunpodEndpoint,
+  RunpodRegistry,
   RunpodS3Mode,
   StorageCleanupSummary,
   TranslatorProvider,
@@ -226,6 +227,16 @@ export default function SettingsDialog({
   const [browserMode, setBrowserMode] = useState<BrowserLaunchMode>("default");
   const [browserExecutable, setBrowserExecutable] = useState("");
   const [browserArgs, setBrowserArgs] = useState("");
+  const [hfToken, setHfToken] = useState("");
+  const [hfTokenSet, setHfTokenSet] = useState(false);
+  const [clearHfToken, setClearHfToken] = useState(false);
+  const [githubToken, setGithubToken] = useState("");
+  const [githubTokenSet, setGithubTokenSet] = useState(false);
+  const [clearGithubToken, setClearGithubToken] = useState(false);
+  const [hfFastTransfer, setHfFastTransfer] = useState(true);
+  const [runpodRegistryId, setRunpodRegistryId] = useState("");
+  const [registries, setRegistries] = useState<RunpodRegistry[]>([]);
+  const [loadingRegistries, setLoadingRegistries] = useState(false);
   const [remoteEndpointKind, setRemoteEndpointKind] = useState<"serverless" | "pod" | "">("");
   const [, setRemoteEndpointName] = useState("");
   const [detectedEndpointId, setDetectedEndpointId] = useState("");
@@ -476,6 +487,14 @@ export default function SettingsDialog({
     setTranslatorGoogleCloudKey("");
     setTranslatorGeminiKey("");
     setTranslatorTestMsg(null);
+    setHfToken("");
+    setHfTokenSet(Boolean(s.hf_token_set));
+    setClearHfToken(false);
+    setGithubToken("");
+    setGithubTokenSet(Boolean(s.github_token_set));
+    setClearGithubToken(false);
+    setHfFastTransfer(s.hf_fast_transfer !== false);
+    setRunpodRegistryId(s.runpod_registry_id ?? "");
     const fhBridge = (window as unknown as { forgehub?: ForgehubBridge }).forgehub;
     if (fhBridge?.getSystemLocale) {
       fhBridge.getSystemLocale().then((loc: string) => setOsLocale(loc || "")).catch(() => {});
@@ -880,6 +899,24 @@ export default function SettingsDialog({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, cleanupOpen, cleanupRunning, onClose]);
 
+  const loadRegistries = useCallback(async () => {
+    setLoadingRegistries(true);
+    try {
+      const res = await client.getRunpodRegistries();
+      setRegistries(res.registries || []);
+    } catch {
+      setRegistries([]);
+    } finally {
+      setLoadingRegistries(false);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    if (open && activeSection === "runpod" && (keySet || apiKey)) {
+      void loadRegistries();
+    }
+  }, [open, activeSection, keySet, apiKey, loadRegistries]);
+
   if (!open) return null;
 
   const runpodDirty =
@@ -1021,8 +1058,20 @@ export default function SettingsDialog({
         browser_mode: browserMode,
         browser_executable: browserExecutable.trim(),
         browser_args: browserArgs.trim(),
+        hf_token: clearHfToken ? "" : hfToken.trim() || undefined,
+        github_token: clearGithubToken ? "" : githubToken.trim() || undefined,
+        hf_fast_transfer: hfFastTransfer,
+        runpod_registry_id: runpodRegistryId.trim(),
       });
       setKeySet(s.runpod_api_key_set);
+      setHfTokenSet(Boolean(s.hf_token_set));
+      setHfToken("");
+      setClearHfToken(false);
+      setGithubTokenSet(Boolean(s.github_token_set));
+      setGithubToken("");
+      setClearGithubToken(false);
+      setHfFastTransfer(s.hf_fast_transfer !== false);
+      setRunpodRegistryId(s.runpod_registry_id ?? "");
       setComfyCloudKeySet(Boolean(s.comfy_cloud_api_key_set));
       setLlmKeySet(s.chat_llm_key_set);
       setTranslatorGoogleCloudKeySet(Boolean(s.translator_google_cloud_key_set));
@@ -2020,6 +2069,163 @@ export default function SettingsDialog({
                   workersMsg={workersMsg}
                   workersErr={workersErr}
                 />
+
+                {/* Tokens & Aceleração de Download (Modelos / Docker) */}
+                <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 p-4">
+                  <div className="flex items-center justify-between border-b border-border pb-2.5">
+                    <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-md border border-accent/40 bg-accent/15 text-accent">
+                        <Zap size={11} />
+                      </span>
+                      Tokens &amp; Aceleração de Download (Modelos / Docker)
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted">
+                    Tokens dedicados (read-only) evitam rate-limit ao baixar modelos do Hugging Face, scripts/manifests do GitHub e imagens no Docker Hub. Injetados automaticamente ao criar Pods.
+                  </p>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label>Hugging Face Token (HF_TOKEN)</Label>
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={hfTokenSet && !clearHfToken ? "accent" : "muted"}>
+                            {hfTokenSet && !clearHfToken ? "Configurado" : "Não configurado"}
+                          </Badge>
+                          {(hfTokenSet || hfToken) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHfToken("");
+                                setClearHfToken(true);
+                              }}
+                              className="text-[10px] text-muted hover:text-text"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <TextInput
+                        type="password"
+                        value={hfToken}
+                        onChange={(e) => {
+                          setHfToken(e.target.value);
+                          setClearHfToken(false);
+                        }}
+                        placeholder={hfTokenSet && !clearHfToken ? "•••••••• (salvo)" : "hf_..."}
+                        className="w-full font-mono text-[11px]"
+                      />
+                      <a
+                        href="https://huggingface.co/settings/tokens"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block text-[10px] text-accent hover:underline"
+                      >
+                        Gerar token read-only no Hugging Face ↗
+                      </a>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label>GitHub Token (GITHUB_TOKEN)</Label>
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={githubTokenSet && !clearGithubToken ? "accent" : "muted"}>
+                            {githubTokenSet && !clearGithubToken ? "Configurado" : "Não configurado"}
+                          </Badge>
+                          {(githubTokenSet || githubToken) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGithubToken("");
+                                setClearGithubToken(true);
+                              }}
+                              className="text-[10px] text-muted hover:text-text"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <TextInput
+                        type="password"
+                        value={githubToken}
+                        onChange={(e) => {
+                          setGithubToken(e.target.value);
+                          setClearGithubToken(false);
+                        }}
+                        placeholder={githubTokenSet && !clearGithubToken ? "•••••••• (salvo)" : "ghp_... / github_pat_..."}
+                        className="w-full font-mono text-[11px]"
+                      />
+                      <a
+                        href="https://github.com/settings/tokens"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block text-[10px] text-accent hover:underline"
+                      >
+                        Gerar token read-only no GitHub ↗
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-panel/50 px-3 py-2">
+                    <div>
+                      <div className="text-[11px] font-medium text-text">
+                        Aceleração HF Transfer (<code className="text-[10px]">HF_HUB_ENABLE_HF_TRANSFER=1</code>)
+                      </div>
+                      <div className="text-[10px] text-muted">
+                        Ativa downloads paralelos em alta velocidade via Rust e desabilita Xet (<code className="text-[10px]">HF_HUB_DISABLE_XET=1</code>).
+                      </div>
+                    </div>
+                    <Toggle checked={hfFastTransfer} onChange={setHfFastTransfer} />
+                  </div>
+
+                  <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                    <div className="flex items-center justify-between">
+                      <Label>Avançado · Credencial de Registry RunPod (Docker Hub Pull)</Label>
+                      <button
+                        type="button"
+                        onClick={() => void loadRegistries()}
+                        disabled={loadingRegistries || !(keySet || apiKey)}
+                        className="flex items-center gap-1 text-[10px] text-accent hover:underline disabled:opacity-50"
+                      >
+                        <RefreshCw size={10} className={loadingRegistries ? "animate-spin" : ""} />
+                        Atualizar
+                      </button>
+                    </div>
+                    <div className="grid gap-2 md:grid-cols-[1fr_220px]">
+                      <Select
+                        value={runpodRegistryId}
+                        onChange={(e) => setRunpodRegistryId(e.target.value)}
+                      >
+                        <option value="">Nenhuma (pull anônimo no Docker Hub)</option>
+                        {registries.map((reg) => (
+                          <option key={reg.id} value={reg.id}>
+                            {reg.name} ({reg.id})
+                          </option>
+                        ))}
+                      </Select>
+                      <TextInput
+                        value={runpodRegistryId}
+                        onChange={(e) => setRunpodRegistryId(e.target.value)}
+                        placeholder="Registry ID (opcional)"
+                        className="font-mono text-[11px]"
+                      />
+                    </div>
+                    <div className="text-[10px] text-muted">
+                      Evita o limite de pull anônimo do Docker Hub ao iniciar Pods/Serverless. Cadastre sua credencial Docker Hub em{" "}
+                      <a
+                        href="https://console.runpod.io/user/settings"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-accent hover:underline"
+                      >
+                        RunPod Container Registry Auth ↗
+                      </a>
+                      .
+                    </div>
+                  </div>
+                </div>
 
                 {/* S3 Storage */}
                 <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 p-4">

@@ -720,6 +720,19 @@ export interface RunpodDockerTag {
   sizeBytes?: number | null;
 }
 
+export interface RunpodCpuTemplate {
+  id: string;
+  name: string;
+  image: string;
+  disk?: number;
+  official?: boolean;
+}
+
+export interface RunpodRegistry {
+  id: string;
+  name: string;
+}
+
 export interface RunpodDockerTagsResponse {
   repository: string;
   prefix: string;
@@ -803,6 +816,13 @@ export interface RunpodPopulateTask {
     downloaded?: number;
     skipped?: number;
     failed?: number;
+    failed_models?: string[];
+    current_file?: string | null;
+    resuming?: boolean;
+    file_pct?: number | null;
+    speed?: string | null;
+    eta?: string | null;
+    overall_pct?: number;
     error?: string | null;
   } | null;
   logs: string[];
@@ -904,6 +924,10 @@ export interface ForgeHubSettings {
   browser_mode?: BrowserLaunchMode;
   browser_executable?: string;
   browser_args?: string;
+  hf_token_set?: boolean;
+  github_token_set?: boolean;
+  hf_fast_transfer?: boolean;
+  runpod_registry_id?: string;
   data_dir?: string;
   default_data_dir?: string;
   configured_data_dir?: string;
@@ -1502,6 +1526,10 @@ export class ForgeHubClient {
       runpod_s3_access_secret?: string;
       translator_google_cloud_key?: string;
       translator_gemini_api_key?: string;
+      hf_token?: string;
+      github_token?: string;
+      hf_fast_transfer?: boolean;
+      runpod_registry_id?: string;
     }
   ): Promise<ForgeHubSettings> {
     const s = await this.request<ForgeHubSettings>("/settings", {
@@ -1898,6 +1926,15 @@ export class ForgeHubClient {
   async getRunpodDatacenters(force = false): Promise<{ dataCenters: RunpodDatacenterInfo[] }> {
     const qs = force ? "?force=true" : "";
     return this.request<{ dataCenters: RunpodDatacenterInfo[] }>(`/runpod/catalog/datacenters${qs}`);
+  }
+
+  async getRunpodCpuTemplates(force = false): Promise<{ templates: RunpodCpuTemplate[] }> {
+    const qs = force ? "?force=true" : "";
+    return this.request<{ templates: RunpodCpuTemplate[] }>(`/runpod/catalog/cpu-templates${qs}`);
+  }
+
+  async getRunpodRegistries(): Promise<{ registries: RunpodRegistry[] }> {
+    return this.request<{ registries: RunpodRegistry[] }>("/runpod/registries");
   }
 
   async startRunpodStoragePopulate(

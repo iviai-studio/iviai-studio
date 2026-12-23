@@ -705,7 +705,7 @@ async def free_pod_vram(
 
 def _parse_log_line(raw: str) -> str:
     s = raw.strip()
-    if not s or s.startswith(":"):
+    if not s or s.startswith(":") or s.startswith("id:") or s.startswith("event:") or s.startswith("retry:"):
         return ""
     if s.startswith("data:"):
         s = s[5:].strip()
@@ -1125,15 +1125,116 @@ async def delete_global_volume(volume_id: str, api_key: str | None = None) -> di
             return json.loads(body) if body else {"id": vid, "deleted": True}
 
 
+def _inject_download_acceleration_env(env: dict[str, Any] | None) -> dict[str, Any]:
+    """Inject configured HF/GitHub tokens and HF transfer acceleration flags into container env."""
+    out = {str(k): str(v) for k, v in (env or {}).items()}
+    hf_tok = (getattr(SETTINGS, "hf_token", "") or "").strip()
+    gh_tok = (getattr(SETTINGS, "github_token", "") or "").strip()
+    if hf_tok and not out.get("HF_TOKEN"):
+        out["HF_TOKEN"] = hf_tok
+    if gh_tok and not out.get("GITHUB_TOKEN"):
+        out["GITHUB_TOKEN"] = gh_tok
+    if getattr(SETTINGS, "hf_fast_transfer", True):
+        out.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "1")
+        out.setdefault("HF_HUB_DISABLE_XET", "1")
+    return out
+
+
+def _normalize_pod_create_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a Pod creation spec to RunPod REST API v2 (CreatePodRequest)."""
+    out = dict(spec)
+    # Strip legacy/internal fields not accepted by POST /v2/pods (unevaluatedProperties: false)
+    out.pop("maintenance", None)
+    image_name = out.pop("imageName", None)
+    if not out.get("image") and image_name:
+        out["image"] = str(image_name).strip()
+
+    compute_type = str(out.pop("computeType", "") or "").strip().upper()
+    cpu_flavor_ids = out.pop("cpuFlavorIds", None)
+    gpu_type_ids = out.pop("gpuTypeIds", None)
+    gpu_count = out.pop("gpuCount", None)
+    net_vol_id = out.pop("networkVolumeId", None)
+
+    if "cpu" not in out and (compute_type == "CPU" or cpu_flavor_ids):
+        cid = "cpu3c"
+        if isinstance(cpu_flavor_ids, list) and cpu_flavor_ids:
+            cid = str(cpu_flavor_ids[0]).strip() or cid
+        out["cpu"] = {"id": cid, "vcpuCount": 2}
+    elif isinstance(out.get("cpu"), dict):
+        cpu_obj = dict(out["cpu"])
+        cpu_obj["id"] = str(cpu_obj.get("id") or "cpu3c").strip()
+        vcpu = int(cpu_obj.get("vcpuCount") or 2)
+        cpu_obj["vcpuCount"] = max(2, vcpu)
+        out["cpu"] = cpu_obj
+
+    if "cpu" in out:
+        out.pop("gpu", None)
+    elif "gpu" not in out and gpu_type_ids:
+        gid = str(gpu_type_ids[0]).strip() if isinstance(gpu_type_ids, list) and gpu_type_ids else "NVIDIA RTX A6000"
+        out["gpu"] = {"id": gid, "count": max(1, int(gpu_count or 1))}
+
+    if "mounts" not in out and net_vol_id:
+        out["mounts"] = {
+            "network": [{"volumeId": str(net_vol_id).strip(), "path": "/runpod-volume"}],
+        }
+
+    reg_id = (getattr(SETTINGS, "runpod_registry_id", "") or "").strip()
+    if reg_id and not out.get("registry"):
+        out["registry"] = reg_id
+
+    accel_env = _inject_download_acceleration_env(out.get("env") if isinstance(out.get("env"), dict) else None)
+    if accel_env:
+        out["env"] = accel_env
+
+    return out
+
+
+def _normalize_serverless_create_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a Serverless endpoint spec to RunPod REST API v2 (CreateEndpointRequest)."""
+    out = dict(spec)
+    image_name = out.pop("imageName", None)
+    if not out.get("image") and image_name:
+        out["image"] = str(image_name).strip()
+
+    if isinstance(out.get("flashboot"), bool):
+        out["flashboot"] = "ON" if out["flashboot"] else "OFF"
+
+    if isinstance(out.get("cpu"), list):
+        norm_cpus: list[dict[str, Any]] = []
+        for item in out["cpu"]:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("id") or item.get("cpu_type_id") or "cpu3c").strip()
+            vcpu = int(item.get("vcpuCount") or item.get("vcpu_count") or 2)
+            norm_cpus.append({"id": cid, "vcpuCount": max(2, vcpu)})
+        if norm_cpus:
+            out["cpu"] = norm_cpus
+
+    net_vol_id = out.pop("networkVolumeId", None)
+    if net_vol_id and "mounts" not in out and "networkVolumes" not in out:
+        out["networkVolumes"] = [str(net_vol_id).strip()]
+
+    reg_id = (getattr(SETTINGS, "runpod_registry_id", "") or "").strip()
+    if reg_id and not out.get("registry"):
+        out["registry"] = reg_id
+
+    accel_env = _inject_download_acceleration_env(out.get("env") if isinstance(out.get("env"), dict) else None)
+    if accel_env:
+        out["env"] = accel_env
+
+    return out
+
+
 async def create_pod(spec: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
     key = (api_key or SETTINGS.runpod_api_key or "").strip()
     if not key:
         raise RuntimeError("RunPod API key not set")
+    payload = _normalize_pod_create_spec(spec)
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=25),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
     ) as session:
-        async with session.post("https://api.runpod.io/v2/pods", json=spec) as resp:
+        async with session.post("https://api.runpod.io/v2/pods", json=payload) as resp:
             body = await resp.text()
             if not resp.ok:
                 raise RuntimeError(f"Create pod HTTP {resp.status}: {body[:240]}")
@@ -1159,15 +1260,42 @@ async def terminate_pod(pod_id_or_url: str, api_key: str | None = None) -> dict[
             return json.loads(body) if body else {"podId": pod_id, "action": "terminate"}
 
 
-async def create_serverless_endpoint(spec: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
+async def list_runpod_registries(api_key: str | None = None) -> list[dict[str, Any]]:
+    """List RunPod container registry credentials (GET /v2/registries)."""
     key = (api_key or SETTINGS.runpod_api_key or "").strip()
     if not key:
         raise RuntimeError("RunPod API key not set")
     async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=15),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.get("https://api.runpod.io/v2/registries") as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Registries HTTP {resp.status}: {body[:240]}")
+            data = json.loads(body) if body else {}
+    items = data.get("registries") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+    out: list[dict[str, Any]] = []
+    for item in items or []:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        out.append({
+            "id": str(item["id"]).strip(),
+            "name": str(item.get("name") or item["id"]).strip(),
+        })
+    return out
+
+
+async def create_serverless_endpoint(spec: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+    payload = _normalize_serverless_create_spec(spec)
+    async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=25),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
     ) as session:
-        async with session.post("https://api.runpod.io/v2/serverless", json=spec) as resp:
+        async with session.post("https://api.runpod.io/v2/serverless", json=payload) as resp:
             body = await resp.text()
             if not resp.ok:
                 raise RuntimeError(f"Create serverless HTTP {resp.status}: {body[:240]}")
@@ -1225,6 +1353,8 @@ async def delete_serverless_endpoint(
 
 _DOCKER_TAGS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _DOCKER_TAGS_TTL = 300.0
+_CPU_TEMPLATES_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_CPU_TEMPLATES_TTL = 300.0
 _HARDWARE_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 _HARDWARE_TTL = 60.0
 _DATACENTERS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
@@ -1247,6 +1377,89 @@ _FALLBACK_CPU_FLAVORS = [
     {"id": "cpu5c", "group": "CPU5", "displayName": "CPU5 · Compute-Optimized (2 GB/vCPU · $0.035/vCPU·h)", "vcpuCount": 2, "ramGbPerVcpu": 2, "pricePerVcpu": 0.035},
     {"id": "cpu5g", "group": "CPU5", "displayName": "CPU5 · General Purpose (4 GB/vCPU · $0.046/vCPU·h)", "vcpuCount": 2, "ramGbPerVcpu": 4, "pricePerVcpu": 0.046},
 ]
+
+_FALLBACK_CPU_TEMPLATES = [
+    {
+        "id": "runpod-ubuntu-2404",
+        "name": "Ubuntu 24.04 (runpod/base)",
+        "image": "runpod/base:3.1.1-ubuntu2404",
+        "disk": 10,
+        "official": True,
+    },
+    {
+        "id": "runpod-ubuntu-2204",
+        "name": "Ubuntu 22.04 (runpod/base)",
+        "image": "runpod/base:1.0.2-ubuntu2204",
+        "disk": 10,
+        "official": True,
+    },
+]
+
+
+def _cpu_template_sort_key(tpl: dict[str, Any]) -> tuple[int, int, str]:
+    """Rank simplest, lightest official Ubuntu base images first."""
+    image = str(tpl.get("image") or "").lower()
+    name = str(tpl.get("name") or "").lower()
+    is_base_ubuntu = "runpod/base" in image and "ubuntu" in image
+    is_ubuntu = "ubuntu" in name or "ubuntu" in image
+    is_cuda = "cuda" in image or "pytorch" in image or "torch" in image
+    tier = 0 if (is_base_ubuntu and not is_cuda) else (1 if (is_ubuntu and not is_cuda) else (2 if not is_cuda else 3))
+    disk = int(tpl.get("disk") or 999)
+    return (tier, disk, name)
+
+
+async def list_runpod_cpu_templates(
+    api_key: str | None = None,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """Fetch official lightweight CPU Pod templates from RunPod REST v2 catalog."""
+    now = time.monotonic()
+    cached = _CPU_TEMPLATES_CACHE.get("official_cpu")
+    if not force and cached and (now - cached[0]) < _CPU_TEMPLATES_TTL:
+        return cached[1]
+
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        return list(_FALLBACK_CPU_TEMPLATES)
+
+    templates: list[dict[str, Any]] = []
+    try:
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=15),
+            headers={"Authorization": f"Bearer {key}"},
+        ) as session:
+            async with session.get(
+                "https://api.runpod.io/v2/catalog/templates",
+                params={"source": "official", "category": "CPU", "products": "POD", "limit": 50},
+            ) as resp:
+                if resp.ok:
+                    data = await resp.json(content_type=None)
+                    raw_list = data.get("templates") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                    for item in raw_list or []:
+                        if not isinstance(item, dict):
+                            continue
+                        if item.get("serverless"):
+                            continue
+                        image = str(item.get("image") or "").strip()
+                        if not image:
+                            continue
+                        templates.append({
+                            "id": str(item.get("id") or image),
+                            "name": str(item.get("name") or image),
+                            "image": image,
+                            "disk": int(item.get("disk") or 10),
+                            "official": bool(item.get("official", True)),
+                        })
+    except Exception:
+        templates = []
+
+    if not templates:
+        templates = list(_FALLBACK_CPU_TEMPLATES)
+    else:
+        templates.sort(key=_cpu_template_sort_key)
+
+    _CPU_TEMPLATES_CACHE["official_cpu"] = (now, templates)
+    return templates
 
 
 def _semver_sort_key(tag_name: str) -> tuple[int, ...]:
@@ -1516,6 +1729,13 @@ async def list_runpod_hardware(
             for cpu in _FALLBACK_CPU_FLAVORS
         ]
 
+    cpus.sort(
+        key=lambda c: (
+            c.get("pricePerHr") if c.get("pricePerHr") is not None else 9999.0,
+            c.get("displayName") or "",
+        )
+    )
+
     gpus.sort(
         key=lambda g: (
             -_STOCK_RANK.get(str(g.get("stockStatus") or "").lower(), 0),
@@ -1601,21 +1821,340 @@ _POPULATE_TASKS: dict[str, dict[str, Any]] = {}
 _POPULATE_BG: dict[str, asyncio.Task[Any]] = {}
 
 
+_IVIAI_SERVER_RAW_BASE = "https://raw.githubusercontent.com/iviai-studio/iviai-server/main"
+
+
+def _is_iviai_server_image(image: str) -> bool:
+    low = (image or "").strip().lower()
+    return "iviai-server" in low or "runpod-forgehub" in low
+
+
+def _build_generic_populate_script(
+    profiles_csv: str,
+    maintenance_opts: dict[str, Any] | None,
+) -> str:
+    """Build a self-contained bash command running update-models.sh on any Ubuntu CPU image."""
+    raw_profiles = [p.strip() for p in (profiles_csv or "core").split(",") if p.strip()]
+    expanded: list[str] = []
+    for p in raw_profiles:
+        if p == "qwen-all":
+            expanded.extend(["qwen21", "krea2", "pimpmypony"])
+        elif p not in expanded:
+            expanded.append(p)
+    if not expanded:
+        expanded = ["core"]
+
+    flags: list[str] = [f'--profiles "{",".join(expanded)}"']
+    if maintenance_opts:
+        if maintenance_opts.get("missing_only"):
+            flags.append("--missing-only")
+        if maintenance_opts.get("dry_run"):
+            flags.append("--dry-run")
+        if maintenance_opts.get("prune_models"):
+            flags.append("--prune-models")
+        if maintenance_opts.get("clean_cache"):
+            flags.append("--clean-cache")
+    else:
+        flags.append("--missing-only")
+    flags_str = " ".join(flags)
+
+    return (
+        "set -uo pipefail; "
+        "export DEBIAN_FRONTEND=noninteractive; "
+        "if ! command -v curl >/dev/null 2>&1; then "
+        "apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null; "
+        "fi; "
+        '_gh_get() { if [ -n "${GITHUB_TOKEN:-}" ]; then curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "$1" -o "$2"; else curl -fsSL "$1" -o "$2"; fi; }; '
+        "mkdir -p /tmp/iviai-pop; "
+        f'_gh_get "{_IVIAI_SERVER_RAW_BASE}/update-models.sh" "/tmp/iviai-pop/update-models.sh"; '
+        'chmod +x "/tmp/iviai-pop/update-models.sh"; '
+        'export VOL_ROOT="${VOL_ROOT:-/runpod-volume}"; '
+        f'if "/tmp/iviai-pop/update-models.sh" {flags_str}; then '
+        'echo "IVIAI_POPULATE_DONE:ok"; '
+        "else "
+        'echo "IVIAI_POPULATE_DONE:error"; exit 1; '
+        "fi"
+    )
+
+
+async def _fetch_pod_status_v2(pod_id: str, api_key: str) -> str:
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=10),
+        headers={"Authorization": f"Bearer {api_key}"},
+    ) as session:
+        async with session.get(f"https://api.runpod.io/v2/pods/{pod_id}") as resp:
+            if not resp.ok:
+                return ""
+            data = await resp.json(content_type=None)
+            if isinstance(data, dict):
+                return str(data.get("desiredStatus") or data.get("status") or "").upper()
+    return ""
+
+
+_ARIA2_PROG_RE = re.compile(
+    r"\((\d{1,3})%\).*?DL:([^\s\]]+)(?:.*?ETA:([^\s\]]+))?"
+)
+_STEP_RE = re.compile(r"\[(\d+)/(\d+)\]\s+(MISSING|RESUMING|OK|UPDATE|WARN)\s+(.+)")
+_FILE_TMP_RE = re.compile(r"FILE:\s+\S*/models/(.+?)(?:\.tmp)?\s*$")
+_TS_PREFIX_RE = re.compile(r"^\[\d{4}-\d{2}-\d{2}T[\d:.]+Z\]\s*")
+_NOISY_LOG_SUBSTRS = (
+    "Download Results:",
+    "Download Progress Summary",
+    "gid   |stat|avg speed",
+    "Status Legend:",
+    "(OK):download completed",
+    "------+----+-----------",
+    "================",
+    "----------------",
+)
+
+
+def _parse_populate_logs(lines: list[str], prev_prep: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Parse update-models.sh [IVIAI_EVENT] + fallback text + aria2c progress lines into structured telemetry."""
+    prev = prev_prep if isinstance(prev_prep, dict) else {}
+    total = int(prev.get("total") or 0)
+    downloaded = int(prev.get("downloaded") or 0)
+    skipped = int(prev.get("skipped") or 0)
+    failed = int(prev.get("failed") or 0)
+    failed_models: list[str] = list(prev.get("failed_models") or [])
+    seen_failed: set[str] = set(failed_models)
+    current_file: str | None = prev.get("current_file")
+    resuming = bool(prev.get("resuming"))
+    file_pct: int | None = prev.get("file_pct")
+    speed: str | None = prev.get("speed")
+    eta: str | None = prev.get("eta")
+    saw_events = False
+    fallback_dl = 0
+    fallback_skip = 0
+    fallback_max_done = 0
+    clean_logs: list[str] = []
+
+    for raw_line in lines:
+        line = str(raw_line or "").strip()
+        if not line or line.startswith(("id:", "event:", "retry:")):
+            continue
+        body = _TS_PREFIX_RE.sub("", line).strip()
+        if not body:
+            continue
+
+        if "[IVIAI_EVENT]" in body:
+            saw_events = True
+            json_part = body.split("[IVIAI_EVENT]", 1)[1].strip()
+            try:
+                ev = json.loads(json_part)
+            except Exception:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            kind = str(ev.get("event") or "")
+            if isinstance(ev.get("total"), int) and ev["total"] > 0:
+                total = ev["total"]
+            if isinstance(ev.get("downloaded"), int):
+                downloaded = max(downloaded, ev["downloaded"])
+            if isinstance(ev.get("skipped"), int):
+                skipped = max(skipped, ev["skipped"])
+            if isinstance(ev.get("failed"), int):
+                failed = max(failed, ev["failed"])
+            if kind == "downloading":
+                current_file = str(ev.get("file") or "") or None
+                resuming = bool(ev.get("resuming"))
+                file_pct = None
+                speed = None
+                eta = None
+            elif kind == "progress":
+                current_file = None
+                resuming = False
+                file_pct = None
+                speed = None
+                eta = None
+            elif kind == "fail":
+                fname = str(ev.get("file") or "unknown")
+                reason = str(ev.get("reason") or "Falha no download")
+                entry = f"{fname} — {reason}"
+                if entry not in seen_failed:
+                    seen_failed.add(entry)
+                    failed_models.append(entry)
+                current_file = None
+                resuming = False
+                file_pct = None
+                speed = None
+                eta = None
+            continue
+
+        # In-file aria2c progress line
+        m_aria = _ARIA2_PROG_RE.search(body)
+        if m_aria:
+            file_pct = min(100, max(0, int(m_aria.group(1))))
+            speed = m_aria.group(2)
+            eta = m_aria.group(3)
+            continue
+
+        # Fallback: FILE: /runpod-volume/models/<rel>.tmp
+        m_file = _FILE_TMP_RE.search(body)
+        if m_file:
+            current_file = m_file.group(1).strip()
+            continue
+
+        # Fallback step parsing (works with both old and new update-models.sh)
+        m_step = _STEP_RE.search(body)
+        if m_step:
+            idx = int(m_step.group(1))
+            tot = int(m_step.group(2))
+            verb = m_step.group(3)
+            rel_txt = m_step.group(4).split(" (", 1)[0].split(" — ", 1)[0].strip()
+            if tot > 0:
+                total = max(total, tot)
+            if not saw_events:
+                if verb in {"OK", "WARN"}:
+                    fallback_skip += 1
+                    fallback_max_done = max(fallback_max_done, idx)
+                    current_file = None
+                    file_pct = None
+                elif verb in {"MISSING", "RESUMING", "UPDATE"}:
+                    fallback_max_done = max(fallback_max_done, max(0, idx - 1))
+                    current_file = rel_txt or current_file
+                    resuming = verb == "RESUMING"
+                    file_pct = None
+                    speed = None
+                    eta = None
+
+        if not saw_events and body.startswith("DONE:"):
+            fallback_dl += 1
+            current_file = None
+            file_pct = None
+            speed = None
+            eta = None
+
+        if "FAILED:" in body:
+            after = body.split("FAILED:", 1)[1].strip()
+            if after and not any(after.split(" ")[0] in f for f in failed_models):
+                failed_models.append(after)
+                if failed < len(failed_models):
+                    failed = len(failed_models)
+
+        if any(noise in body for noise in _NOISY_LOG_SUBSTRS):
+            continue
+        if body.startswith("IVIAI_POPULATE_DONE:"):
+            continue
+        clean_logs.append(body)
+
+    if not saw_events:
+        downloaded = max(downloaded, fallback_dl)
+        inferred_skip = max(fallback_skip, max(0, fallback_max_done - downloaded - failed))
+        skipped = max(skipped, inferred_skip)
+
+    done = downloaded + skipped
+    overall_pct = 0
+    if total > 0:
+        frac = done + ((file_pct / 100.0) if (current_file and file_pct is not None) else 0.0)
+        overall_pct = min(100, max(0, int(round((frac / total) * 100))))
+
+    prep: dict[str, Any] | None = None
+    if total > 0 or failed > 0 or current_file:
+        prep = {
+            "total": total,
+            "downloaded": downloaded,
+            "skipped": skipped,
+            "failed": failed,
+            "failed_models": failed_models,
+            "current_file": current_file,
+            "resuming": resuming,
+            "file_pct": file_pct,
+            "speed": speed,
+            "eta": eta,
+            "overall_pct": overall_pct,
+        }
+
+    error_summary: str | None = None
+    if failed_models:
+        head = failed_models[0]
+        extra = f" (+{len(failed_models) - 1} outra(s))" if len(failed_models) > 1 else ""
+        error_summary = f"{len(failed_models)} falha(s): {head}{extra}"
+    elif failed > 0:
+        error_summary = f"{failed} falha(s) durante o download dos modelos."
+
+    return {
+        "prep": prep,
+        "error": error_summary,
+        "clean_logs": clean_logs[-40:],
+    }
+
+
 async def _monitor_populate_task(
     pod_id: str,
     api_key: str | None,
     auto_terminate: bool,
     maintenance_opts: dict[str, Any] | None = None,
+    is_generic_cpu: bool = False,
 ) -> None:
     pod_url = f"https://{pod_id}-8000.proxy.runpod.net"
     task_info = _POPULATE_TASKS[pod_id]
     deadline = time.monotonic() + 6 * 3600
     use_update_script = bool(maintenance_opts)
     triggered_update = False
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
     try:
         while time.monotonic() < deadline:
             await asyncio.sleep(5)
             try:
+                if is_generic_cpu:
+                    if not key:
+                        continue
+                    v2_lines = await _fetch_v2_log_snapshot(
+                        f"https://api.runpod.io/v2/pods/{pod_id}/logs",
+                        key,
+                        tail=200,
+                    )
+                    parsed = _parse_populate_logs(
+                        v2_lines,
+                        prev_prep=task_info.get("prep") if isinstance(task_info.get("prep"), dict) else None,
+                    )
+                    if parsed["clean_logs"]:
+                        task_info["logs"] = parsed["clean_logs"]
+                    elif v2_lines:
+                        task_info["logs"] = v2_lines[-15:]
+                    if parsed["prep"]:
+                        task_info["prep"] = parsed["prep"]
+                    if parsed["error"]:
+                        task_info["error"] = parsed["error"]
+                    if v2_lines and task_info["phase"] == "booting":
+                        task_info["phase"] = "populating"
+                    task_info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+                    joined = "\n".join(v2_lines)
+                    done_status: str | None = None
+                    if "IVIAI_POPULATE_DONE:ok" in joined:
+                        done_status = "completed"
+                    elif "IVIAI_POPULATE_DONE:error" in joined:
+                        prep_obj = task_info.get("prep") if isinstance(task_info.get("prep"), dict) else {}
+                        done_cnt = int(prep_obj.get("downloaded") or 0) + int(prep_obj.get("skipped") or 0)
+                        done_status = "partial" if done_cnt > 0 else "failed"
+                        if not task_info.get("error"):
+                            task_info["error"] = "Falha na carga dos modelos (verifique os logs)."
+                    else:
+                        pod_st = await _fetch_pod_status_v2(pod_id, key)
+                        if pod_st in {"EXITED", "TERMINATED"}:
+                            if "update-models.sh finished (rc=0)" in joined:
+                                done_status = "completed"
+                            else:
+                                prep_obj = task_info.get("prep") if isinstance(task_info.get("prep"), dict) else {}
+                                done_cnt = int(prep_obj.get("downloaded") or 0) + int(prep_obj.get("skipped") or 0)
+                                done_status = "partial" if done_cnt > 0 else "failed"
+                                if not task_info.get("error"):
+                                    task_info["error"] = "Pod encerrou com erro durante a carga (verifique os logs)."
+                    if done_status:
+                        if auto_terminate:
+                            task_info["phase"] = "terminating"
+                            try:
+                                await terminate_pod(pod_id, api_key)
+                                task_info["terminated"] = True
+                            except Exception as exc:
+                                prev_err = task_info.get("error")
+                                term_err = f"Auto-terminate failed: {exc}"
+                                task_info["error"] = f"{prev_err} | {term_err}" if prev_err else term_err
+                        task_info["phase"] = done_status
+                        return
+                    continue
+
                 if use_update_script and not triggered_update:
                     await get_pod_maintenance_status(pod_url, api_key=api_key)
                     await trigger_pod_model_update(pod_url, maintenance_opts or {}, api_key=api_key)
@@ -1705,20 +2244,38 @@ async def start_storage_populate(
     else:
         env["VOLUME_AUTOPOPULATE"] = "true"
 
-    pod_spec["env"] = env
-    pod_spec["computeType"] = "CPU"
+    pod_spec["env"] = _inject_download_acceleration_env(env)
+    if "cpu" not in pod_spec and not pod_spec.get("cpuFlavorIds"):
+        pod_spec["computeType"] = "CPU"
     pod_spec.pop("gpuTypeIds", None)
     pod_spec.pop("gpuCount", None)
+    pod_spec.pop("gpu", None)
+
+    image_ref = str(pod_spec.get("image") or pod_spec.get("imageName") or "").strip()
+    is_generic_cpu = bool(image_ref) and not _is_iviai_server_image(image_ref)
+    if is_generic_cpu and not pod_spec.get("cmd"):
+        bootstrap = _build_generic_populate_script(
+            env.get("MODEL_PROFILES") or "core",
+            maintenance_opts,
+        )
+        pod_spec["entrypoint"] = ["/bin/bash", "-lc"]
+        pod_spec["cmd"] = [bootstrap]
 
     created = await create_pod(pod_spec, api_key)
     pod_id = str(created.get("id") or "").strip()
     if not pod_id:
         raise RuntimeError(f"RunPod create_pod did not return an id: {created}")
 
+    net_vol_id = str(pod_spec.get("networkVolumeId") or "")
+    if not net_vol_id:
+        net_mounts = (pod_spec.get("mounts") or {}).get("network") if isinstance(pod_spec.get("mounts"), dict) else None
+        if isinstance(net_mounts, list) and net_mounts and isinstance(net_mounts[0], dict):
+            net_vol_id = str(net_mounts[0].get("volumeId") or "")
+
     info: dict[str, Any] = {
         "podId": pod_id,
         "podName": pod_spec.get("name") or pod_id,
-        "networkVolumeId": pod_spec.get("networkVolumeId") or "",
+        "networkVolumeId": net_vol_id,
         "profiles": env.get("MODEL_PROFILES") or "",
         "autoTerminate": auto_terminate,
         "phase": "booting",
@@ -1731,7 +2288,13 @@ async def start_storage_populate(
     }
     _POPULATE_TASKS[pod_id] = info
     _POPULATE_BG[pod_id] = asyncio.create_task(
-        _monitor_populate_task(pod_id, api_key, auto_terminate, maintenance_opts)
+        _monitor_populate_task(
+            pod_id,
+            api_key,
+            auto_terminate,
+            maintenance_opts,
+            is_generic_cpu=is_generic_cpu,
+        )
     )
     return info
 

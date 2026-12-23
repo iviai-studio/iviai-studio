@@ -431,6 +431,10 @@ async def get_settings():
         "browser_mode": SETTINGS.browser_mode,
         "browser_executable": SETTINGS.browser_executable,
         "browser_args": SETTINGS.browser_args,
+        "hf_token_set": bool(SETTINGS.hf_token),
+        "github_token_set": bool(SETTINGS.github_token),
+        "hf_fast_transfer": SETTINGS.hf_fast_transfer,
+        "runpod_registry_id": SETTINGS.runpod_registry_id,
         **get_data_dir_info(),
     }
 
@@ -1267,6 +1271,24 @@ async def runpod_catalog_datacenters(api_key: str = "", force: bool = False):
     from forgehub_backend.runpod_client import list_runpod_datacenters
     try:
         return {"dataCenters": await list_runpod_datacenters(api_key or None, force=force)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/catalog/cpu-templates")
+async def runpod_catalog_cpu_templates(api_key: str = "", force: bool = False):
+    from forgehub_backend.runpod_client import list_runpod_cpu_templates
+    try:
+        return {"templates": await list_runpod_cpu_templates(api_key or None, force=force)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/runpod/registries")
+async def runpod_registries(api_key: str = ""):
+    from forgehub_backend.runpod_client import list_runpod_registries
+    try:
+        return {"registries": await list_runpod_registries(api_key or None)}
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 

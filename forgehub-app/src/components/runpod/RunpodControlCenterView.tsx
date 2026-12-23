@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Cpu, Download, Globe, HardDrive, Pencil, Play, RefreshCw, RotateCw, Server, Square, Terminal, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Cpu, Download, Globe, HardDrive, Layers, Pencil, Play, RefreshCw, RotateCw, Server, Square, Terminal, Trash2 } from "lucide-react";
 import type {
   ForgeHubClient,
+  RunpodCpuTemplate,
   RunpodDatacenterInfo,
   RunpodEndpoint,
   RunpodGlobalVolume,
+  RunpodHardwareCpu,
   RunpodPlatformHealth,
   RunpodPopulateTask,
   RunpodServerlessWorker,
@@ -15,8 +17,11 @@ import { Badge, Button, TextInput } from "../ui";
 import CreateComputeModal, {
   CapacityBars,
   isHighPerfDc,
+  parseEstimateGb,
+  recommendedVolumeGb,
   volumePricePerGbMonth,
   type ComputePreset,
+  type ManifestProfile,
 } from "./CreateComputeModal";
 
 interface Props {
@@ -24,7 +29,7 @@ interface Props {
   activeEndpointId: string;
 }
 
-type SubTab = "compute" | "logs" | "volumes";
+type SubTab = "compute" | "create" | "logs" | "volumes";
 
 export default function RunpodControlCenterView({ client, activeEndpointId }: Props) {
   const t = useT();
@@ -40,18 +45,43 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
   const [err, setErr] = useState("");
   const [volCreateMode, setVolCreateMode] = useState<"regional" | "global">("regional");
   const [volName, setVolName] = useState("");
-  const [volSize, setVolSize] = useState("100");
+  const [volNameErr, setVolNameErr] = useState(false);
+  const [volSize, setVolSize] = useState("130");
   const [volDc, setVolDc] = useState("EU-RO-1");
+  const [volProfiles, setVolProfiles] = useState<string[]>(["core", "mmh3"]);
+  const [manifests, setManifests] = useState<ManifestProfile[]>([]);
+  const [cpuTemplates, setCpuTemplates] = useState<RunpodCpuTemplate[]>([]);
+  const [cpuFlavors, setCpuFlavors] = useState<RunpodHardwareCpu[]>([]);
   const [editingVolId, setEditingVolId] = useState<string | null>(null);
   const [editVolName, setEditVolName] = useState("");
   const [editVolSize, setEditVolSize] = useState("");
+  const [populatingVolId, setPopulatingVolId] = useState<string | null>(null);
+  const [popProfiles, setPopProfiles] = useState<string[]>(["core", "mmh3"]);
+  const [popAutoTerminate, setPopAutoTerminate] = useState(true);
+  const [popMissingOnly, setPopMissingOnly] = useState(true);
+  const [popDryRun, setPopDryRun] = useState(false);
+  const [popPruneModels, setPopPruneModels] = useState(false);
+  const [popCleanCache, setPopCleanCache] = useState(false);
+  const [popShowAdvanced, setPopShowAdvanced] = useState(false);
+  const [popCpuId, setPopCpuId] = useState("cpu3c");
+  const [popImage, setPopImage] = useState("runpod/base:3.1.1-ubuntu2404");
+  const [popStarting, setPopStarting] = useState(false);
   const [editingGlobalId, setEditingGlobalId] = useState<string | null>(null);
   const [editGlobalName, setEditGlobalName] = useState("");
   const [editingEpId, setEditingEpId] = useState<string | null>(null);
   const [editEpName, setEditEpName] = useState("");
-  const [createOpen, setCreateOpen] = useState(false);
   const [createPreset, setCreatePreset] = useState<ComputePreset>("pod_gpu");
   const [createVolumeId, setCreateVolumeId] = useState("");
+  const [createResetSignal, setCreateResetSignal] = useState(0);
+  const [returnToCreate, setReturnToCreate] = useState(false);
+  const [recentlyCreatedVol, setRecentlyCreatedVol] = useState<{
+    id: string;
+    name: string;
+    datacenter: string;
+    profiles: string[];
+  } | null>(null);
+  const [expandedTaskLogs, setExpandedTaskLogs] = useState<Record<string, boolean>>({});
+  const [dismissedTaskIds, setDismissedTaskIds] = useState<string[]>([]);
   const [logTargetId, setLogTargetId] = useState(activeEndpointId);
   const [svWorkers, setSvWorkers] = useState<RunpodServerlessWorker[]>([]);
   const [selectedWorkerId, setSelectedWorkerId] = useState("");
@@ -177,17 +207,31 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
     setLoading(true);
     setErr("");
     try {
-      const [epRes, volRes, gVolRes, dcRes, popRes] = await Promise.all([
+      const [epRes, volRes, gVolRes, dcRes, popRes, manRes, cpuTplRes, hwRes] = await Promise.all([
         client.getRunpodEndpoints({ includeStopped: true }),
         client.listRunpodVolumes().catch(() => ({ volumes: [] })),
         client.listRunpodGlobalVolumes().catch(() => ({ volumes: [] })),
         client.getRunpodDatacenters().catch(() => ({ dataCenters: [] })),
         client.getRunpodStoragePopulateStatus().catch(() => ({ tasks: [] })),
+        client.getRunpodManifests().catch(() => ({ profiles: [] })),
+        client.getRunpodCpuTemplates().catch(() => ({ templates: [] })),
+        client.getRunpodHardwareCatalog("pod", "", false).catch(() => null),
       ]);
       setEndpoints(epRes.endpoints);
       setVolumes(volRes.volumes);
       setGlobalVolumes(gVolRes.volumes);
       setDatacenters(dcRes.dataCenters);
+      if (manRes.profiles?.length) setManifests(manRes.profiles);
+      if (cpuTplRes.templates?.length) {
+        setCpuTemplates(cpuTplRes.templates);
+        setPopImage((prev) =>
+          cpuTplRes.templates.some((x) => x.image === prev) ? prev : cpuTplRes.templates[0].image,
+        );
+      }
+      if (hwRes?.cpus?.length) {
+        setCpuFlavors(hwRes.cpus);
+        setPopCpuId((prev) => (hwRes.cpus.some((c) => c.id === prev) ? prev : hwRes.cpus[0].id));
+      }
       setPopulateTasks(popRes.tasks);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -303,7 +347,12 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
   };
 
   const handleCreateVolume = async () => {
-    if (!volName.trim()) return;
+    if (!volName.trim()) {
+      setVolNameErr(true);
+      setErr("Informe o nome do volume antes de criar.");
+      return;
+    }
+    setVolNameErr(false);
     setErr("");
     setMsg("");
     try {
@@ -320,14 +369,85 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
         return;
       }
       const { tier } = volumePricePerGbMonth(selectedVolDcObj);
-      await client.createRunpodVolume({
-        name: volName.trim(),
+      const createdName = volName.trim();
+      const createdDc = volDc.trim().toUpperCase() || "EU-RO-1";
+      const created = (await client.createRunpodVolume({
+        name: createdName,
         size_gb: sizeNum,
-        datacenter_id: volDc.trim().toUpperCase() || "EU-RO-1",
+        datacenter_id: createdDc,
         storage_tier: tier,
-      });
+      })) as { id?: string };
       setVolName("");
-      setMsg("Volume created");
+      setMsg(`Volume "${createdName}" criado com sucesso.`);
+      await refreshAll();
+      if (created?.id) {
+        setRecentlyCreatedVol({
+          id: created.id,
+          name: createdName,
+          datacenter: createdDc,
+          profiles: volProfiles.length > 0 ? [...volProfiles] : ["core", "mmh3"],
+        });
+      } else if (returnToCreate) {
+        setReturnToCreate(false);
+        setTab("create");
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleStartVolumePopulate = async (
+    v: { id: string; name?: string; dataCenterId?: string; datacenter?: string },
+    profilesOverride?: string[],
+  ) => {
+    setPopStarting(true);
+    setErr("");
+    setMsg("");
+    try {
+      const dc = (v.dataCenterId || v.datacenter || "").toUpperCase();
+      const cpuObj = cpuFlavors.find((c) => c.id === popCpuId);
+      const targetProfiles = profilesOverride && profilesOverride.length > 0 ? profilesOverride : popProfiles;
+      const spec: Record<string, unknown> = {
+        name: `iviai-populate-${(v.name || v.id).slice(0, 24)}`,
+        image: popImage || "runpod/base:3.1.1-ubuntu2404",
+        ports: ["8000/http", "22/tcp"],
+        cpu: {
+          id: popCpuId || "cpu3c",
+          vcpuCount: Math.max(2, cpuObj?.vcpuCount ?? 2),
+        },
+        mounts: {
+          network: [{ volumeId: v.id, path: "/runpod-volume" }],
+        },
+        ...(dc ? { dataCenterIds: [dc] } : {}),
+        env: {
+          MODEL_PROFILES: targetProfiles.length > 0 ? targetProfiles.join(",") : "core",
+          VOLUME_READ_ONLY: "false",
+          VOLUME_AUTOPOPULATE: "true",
+        },
+        maintenance: {
+          missing_only: popMissingOnly,
+          dry_run: popDryRun,
+          prune_models: popPruneModels,
+          clean_cache: popCleanCache,
+        },
+      };
+      await client.startRunpodStoragePopulate(spec, popAutoTerminate);
+      setPopulatingVolId(null);
+      setMsg(`Carga iniciada para o volume "${v.name || v.id}".`);
+      await refreshAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPopStarting(false);
+    }
+  };
+
+  const handleQuickExpandVolume = async (v: RunpodVolume, targetGb: number) => {
+    setErr("");
+    setMsg("");
+    try {
+      await client.updateRunpodVolume(v.id, { size_gb: targetGb });
+      setMsg(`Volume "${v.name || v.id}" expandido para ${targetGb} GB.`);
       await refreshAll();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -450,7 +570,9 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
             onClick={() => {
               setCreatePreset("pod_gpu");
               setCreateVolumeId("");
-              setCreateOpen(true);
+              setReturnToCreate(false);
+              setCreateResetSignal((n) => n + 1);
+              setTab("create");
             }}
           >
             {t.runpodNewCompute}
@@ -467,59 +589,179 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
         </div>
       )}
 
-      {populateTasks.length > 0 && (
+      {populateTasks.filter((pt) => !dismissedTaskIds.includes(pt.podId)).length > 0 && (
         <div className="mx-5 mt-3 space-y-2">
-          {populateTasks.slice(0, 3).map((task) => {
-            const active = ["booting", "populating", "terminating"].includes(task.phase);
-            const total = task.prep?.total || 0;
-            const done = (task.prep?.downloaded || 0) + (task.prep?.skipped || 0);
-            const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-            return (
-              <div
-                key={task.podId}
-                className="space-y-1.5 rounded-xl border border-accent/30 bg-accent/5 p-3 text-[11px]"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Download size={13} className={active ? "animate-pulse text-accent" : "text-accent"} />
-                    <span className="font-semibold text-text">{t.runpodPopulateMonitorTitle}</span>
-                    <span className="font-mono text-[10px] text-muted">{task.podName}</span>
-                    <Badge tone={task.phase === "failed" ? "muted" : "accent"}>{task.phase}</Badge>
+          {populateTasks
+            .filter((pt) => !dismissedTaskIds.includes(pt.podId))
+            .slice(0, 3)
+            .map((task) => {
+              const active = ["booting", "populating", "terminating"].includes(task.phase);
+              const isFailed = task.phase === "failed";
+              const isPartial = task.phase === "partial";
+              const total = task.prep?.total || 0;
+              const dl = task.prep?.downloaded || 0;
+              const skip = task.prep?.skipped || 0;
+              const failCnt = task.prep?.failed || 0;
+              const done = dl + skip;
+              const pct =
+                typeof task.prep?.overall_pct === "number"
+                  ? task.prep.overall_pct
+                  : total > 0
+                    ? Math.min(100, Math.round((done / total) * 100))
+                    : 0;
+              const failedModels = task.prep?.failed_models || [];
+              const logsOpen = Boolean(expandedTaskLogs[task.podId]);
+              const cardCls = isFailed
+                ? "border-danger/40 bg-danger/10"
+                : isPartial
+                  ? "border-amber-500/40 bg-amber-500/10"
+                  : "border-accent/30 bg-accent/5";
+              const targetVol = volumes.find((v) => v.id === task.networkVolumeId) ?? null;
+
+              return (
+                <div
+                  key={task.podId}
+                  className={`space-y-2 rounded-xl border p-3 text-[11px] ${cardCls}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isFailed || isPartial ? (
+                        <AlertTriangle size={13} className={isFailed ? "text-danger" : "text-amber-300"} />
+                      ) : (
+                        <Download size={13} className={active ? "animate-pulse text-accent" : "text-accent"} />
+                      )}
+                      <span className="font-semibold text-text">{t.runpodPopulateMonitorTitle}</span>
+                      <span className="font-mono text-[10px] text-muted">{task.podName}</span>
+                      <Badge tone={isFailed || isPartial ? "muted" : "accent"}>{task.phase}</Badge>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {!active && (isFailed || isPartial) && targetVol && (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          disabled={popStarting}
+                          onClick={() =>
+                            void handleStartVolumePopulate(
+                              targetVol,
+                              (task.profiles || "core")
+                                .split(",")
+                                .map((p) => p.trim())
+                                .filter(Boolean),
+                            )
+                          }
+                        >
+                          <RotateCw size={11} /> Retomar faltantes
+                        </Button>
+                      )}
+                      {task.logs.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() =>
+                            setExpandedTaskLogs((prev) => ({
+                              ...prev,
+                              [task.podId]: !prev[task.podId],
+                            }))
+                          }
+                        >
+                          {logsOpen ? "Ocultar logs" : `Ver logs (${task.logs.length})`}
+                        </Button>
+                      )}
+                      {active ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="text-danger hover:bg-danger/10"
+                          onClick={() =>
+                            void client
+                              .cancelRunpodStoragePopulate(task.podId)
+                              .then(() => refreshAll())
+                              .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+                          }
+                        >
+                          {t.runpodPopulateCancelBtn}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() =>
+                            setDismissedTaskIds((prev) =>
+                              prev.includes(task.podId) ? prev : [...prev, task.podId],
+                            )
+                          }
+                        >
+                          Fechar
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  {active && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="text-danger hover:bg-danger/10"
-                      onClick={() =>
-                        void client
-                          .cancelRunpodStoragePopulate(task.podId)
-                          .then(() => refreshAll())
-                          .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
-                      }
-                    >
-                      {t.runpodPopulateCancelBtn}
-                    </Button>
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted">
+                    <span>
+                      Profiles: <span className="font-mono text-text">{task.profiles || "—"}</span>
+                    </span>
+                    {total > 0 && (
+                      <span>
+                        · <strong>{done}/{total}</strong> ({pct}%)
+                        {skip > 0 ? ` · ${skip} já existentes` : ""}
+                        {dl > 0 ? ` · ${dl} baixados` : ""}
+                        {failCnt > 0 ? ` · ${failCnt} falha(s)` : ""}
+                      </span>
+                    )}
+                  </div>
+
+                  {total > 0 && (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
+                      <div
+                        className={`h-full transition-all ${
+                          isFailed ? "bg-danger" : isPartial ? "bg-amber-400" : "bg-accent"
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
+
+                  {active && task.prep?.current_file && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted">
+                      <span className="truncate font-mono text-text">
+                        {task.prep.resuming ? "Retomando" : "Baixando"}: {task.prep.current_file}
+                      </span>
+                      <span className="shrink-0 font-mono text-accent">
+                        {task.prep.file_pct != null ? `${task.prep.file_pct}%` : ""}
+                        {task.prep.speed ? ` · ${task.prep.speed}/s` : ""}
+                        {task.prep.eta ? ` · ETA ${task.prep.eta}` : ""}
+                      </span>
+                    </div>
+                  )}
+
+                  {task.error && (
+                    <div className={`rounded-lg px-2.5 py-1.5 text-[10px] ${isFailed ? "bg-danger/15 text-danger" : "bg-amber-500/15 text-amber-200"}`}>
+                      <div className="font-semibold">{task.error}</div>
+                      {failedModels.length > 0 && (
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono text-[10px]">
+                          {failedModels.map((fm, idx) => (
+                            <li key={idx}>{fm}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
+                  {!logsOpen && task.logs.length > 0 && !task.prep?.current_file && (
+                    <div className="truncate font-mono text-[10px] text-faint">
+                      {task.logs[task.logs.length - 1]}
+                    </div>
+                  )}
+
+                  {logsOpen && task.logs.length > 0 && (
+                    <pre className="max-h-48 overflow-y-auto rounded-lg border border-border bg-bg p-2 font-mono text-[10px] leading-relaxed text-zinc-200">
+                      {task.logs.join("\n")}
+                    </pre>
                   )}
                 </div>
-                <div className="text-[10px] text-muted">
-                  Profiles: <span className="font-mono">{task.profiles || "—"}</span>
-                  {total > 0 ? ` · ${done}/${total} (${pct}%)` : ""}
-                  {task.error ? ` · ${task.error}` : ""}
-                </div>
-                {total > 0 && (
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
-                    <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
-                  </div>
-                )}
-                {task.logs.length > 0 && (
-                  <div className="truncate font-mono text-[10px] text-faint">
-                    {task.logs[task.logs.length - 1]}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+              );
+            })}
         </div>
       )}
 
@@ -814,8 +1056,122 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
           </div>
         )}
 
+        <CreateComputeModal
+          active={tab === "create"}
+          client={client}
+          volumes={volumes}
+          manifests={manifests}
+          initialPreset={createPreset}
+          externalVolumeId={createVolumeId}
+          resetSignal={createResetSignal}
+          onCancel={() => {
+            setReturnToCreate(false);
+            setTab("compute");
+          }}
+          onCreated={() => {
+            setReturnToCreate(false);
+            setTab("compute");
+            void refreshAll();
+          }}
+          onRequestCreateVolume={(profiles) => {
+            if (profiles.length > 0) setVolProfiles(profiles);
+            setVolCreateMode("regional");
+            setReturnToCreate(true);
+            setTab("volumes");
+          }}
+        />
+
         {tab === "volumes" && (
           <div className="space-y-5">
+            {returnToCreate && !recentlyCreatedVol && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 px-4 py-2.5 text-[11px] text-text">
+                <span>
+                  Criando volume para o novo Pod/Serverless — ao criar, você voltará automaticamente com os dados preenchidos preservados.
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setReturnToCreate(false);
+                    setTab("create");
+                  }}
+                >
+                  <ArrowLeft size={12} /> Voltar para Criar Compute
+                </Button>
+              </div>
+            )}
+
+            {recentlyCreatedVol && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-[11px] text-text">
+                <div className="space-y-0.5">
+                  <div className="font-semibold">
+                    Volume &ldquo;{recentlyCreatedVol.name}&rdquo; criado em {recentlyCreatedVol.datacenter}!
+                  </div>
+                  <div className="text-[10px] text-muted">
+                    Deseja popular os perfis selecionados (<span className="font-mono">{recentlyCreatedVol.profiles.join(", ")}</span>) agora usando um Pod CPU auto-terminável (<span className="font-mono">update-models.sh</span>)?
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {returnToCreate ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        disabled={popStarting}
+                        onClick={async () => {
+                          const target = recentlyCreatedVol;
+                          await handleStartVolumePopulate(
+                            { id: target.id, name: target.name, datacenter: target.datacenter },
+                            target.profiles,
+                          );
+                          setCreateVolumeId(target.id);
+                          setRecentlyCreatedVol(null);
+                          setReturnToCreate(false);
+                          setTab("create");
+                        }}
+                      >
+                        <Download size={12} /> Popular em background e voltar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => {
+                          setCreateVolumeId(recentlyCreatedVol.id);
+                          setRecentlyCreatedVol(null);
+                          setReturnToCreate(false);
+                          setTab("create");
+                        }}
+                      >
+                        Voltar sem popular
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => {
+                          setPopProfiles(recentlyCreatedVol.profiles);
+                          setPopulatingVolId(recentlyCreatedVol.id);
+                          setEditingVolId(null);
+                          setRecentlyCreatedVol(null);
+                        }}
+                      >
+                        <Download size={12} /> Popular agora
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setRecentlyCreatedVol(null)}
+                      >
+                        Agora não
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Create Volume Card (Regional or Global) */}
             <div className="space-y-3 rounded-xl border border-border bg-panel p-4">
               <div className="inline-flex rounded-lg border border-border bg-bg-elev p-0.5 text-[11px]">
@@ -845,9 +1201,12 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                     <div className="flex flex-wrap items-center gap-2">
                       <TextInput
                         value={volName}
-                        onChange={(e) => setVolName(e.target.value)}
+                        onChange={(e) => {
+                          setVolName(e.target.value);
+                          if (volNameErr && e.target.value.trim()) setVolNameErr(false);
+                        }}
                         placeholder={t.runpodVolumeNamePlaceholder}
-                        className="w-52"
+                        className={`w-52 ${volNameErr ? "border-danger ring-1 ring-danger/50" : ""}`}
                       />
                       <div className="flex flex-wrap items-center gap-1.5">
                         <TextInput
@@ -872,6 +1231,82 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                         })()}
                       </div>
                     </div>
+
+                    {/* Model profiles size estimator & auto-adjust */}
+                    {(() => {
+                      const availManifests =
+                        manifests.length > 0
+                          ? manifests
+                          : [
+                              { name: "core", estimate: "16.79 GiB (18.03 GB)" },
+                              { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
+                            ];
+                      const estGb = availManifests
+                        .filter((m) => volProfiles.includes(m.name))
+                        .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
+                      const recGb = recommendedVolumeGb(estGb);
+                      const curGb = parseInt(volSize, 10) || 0;
+                      const tooSmall = estGb > 0 && curGb < recGb;
+                      return (
+                        <div className="space-y-1.5 rounded-lg border border-border/70 bg-bg-elev/50 p-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                            <span className="flex items-center gap-1 font-medium text-muted">
+                              <Layers size={11} className="text-accent" />
+                              Dimensionar disco pelos perfis (MODEL_PROFILES)
+                            </span>
+                            <span className={tooSmall ? "font-semibold text-amber-300" : "text-muted"}>
+                              Estimado: ~{estGb.toFixed(1)} GB · Recomendado: {recGb} GB
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {availManifests.map((prof) => {
+                              const activeProf = volProfiles.includes(prof.name);
+                              return (
+                                <button
+                                  key={prof.name}
+                                  type="button"
+                                  onClick={() =>
+                                    setVolProfiles((prev) =>
+                                      prev.includes(prof.name)
+                                        ? prev.filter((p) => p !== prof.name)
+                                        : [...prev, prof.name],
+                                    )
+                                  }
+                                  className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
+                                    activeProf
+                                      ? "border-accent bg-accent/15 text-text"
+                                      : "border-border bg-panel text-muted hover:text-text"
+                                  }`}
+                                >
+                                  <span className="font-mono font-semibold">{prof.name}</span>
+                                  {prof.estimate && (
+                                    <span className="ml-1 text-[9px] text-faint">
+                                      {prof.estimate.split("(")[0].trim()}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {tooSmall && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                              <span className="flex items-center gap-1.5">
+                                <AlertTriangle size={12} className="shrink-0" />
+                                Disco de {curGb} GB pode estourar na carga (~{estGb.toFixed(1)} GB + margem para arquivos temporários).
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setVolSize(String(recGb))}
+                                className="rounded bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/30"
+                              >
+                                Ajustar para {recGb} GB
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     <div className="flex flex-wrap items-center gap-2">
                       <select
                         value={volDc}
@@ -927,9 +1362,12 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                   <div className="flex flex-wrap items-center gap-2">
                     <TextInput
                       value={volName}
-                      onChange={(e) => setVolName(e.target.value)}
+                      onChange={(e) => {
+                        setVolName(e.target.value);
+                        if (volNameErr && e.target.value.trim()) setVolNameErr(false);
+                      }}
                       placeholder={t.runpodGlobalVolumeNamePlaceholder}
-                      className="w-64"
+                      className={`w-64 ${volNameErr ? "border-danger ring-1 ring-danger/50" : ""}`}
                     />
                     <Button type="button" variant="primary" onClick={() => void handleCreateVolume()}>
                       + {t.runpodVolumeTypeGlobal}
@@ -954,6 +1392,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                     .filter((ep) => ep.networkVolumeId === v.id)
                     .map((ep) => ep.name || ep.id);
                   const isEditing = editingVolId === v.id;
+                  const isPopulating = populatingVolId === v.id;
                   return (
                     <div key={v.id} className="space-y-2 rounded-xl border border-border bg-panel p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -969,11 +1408,10 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                         <div className="flex items-center gap-1">
                           <Button
                             type="button"
-                            variant="ghost"
+                            variant={isPopulating ? "primary" : "ghost"}
                             onClick={() => {
-                              setCreatePreset("populate_storage");
-                              setCreateVolumeId(v.id);
-                              setCreateOpen(true);
+                              setPopulatingVolId(isPopulating ? null : v.id);
+                              setEditingVolId(null);
                             }}
                           >
                             <Download size={11} /> {t.runpodPopulateVolumeBtn}
@@ -1005,6 +1443,169 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                         {v.size != null ? ` · ~$${(v.size * rate).toFixed(2)}/mo` : ""}
                       </div>
                       <div className="font-mono text-[10px] text-faint">{v.id}</div>
+
+                      {isPopulating && (() => {
+                        const availManifests =
+                          manifests.length > 0
+                            ? manifests
+                            : [
+                                { name: "core", estimate: "16.79 GiB (18.03 GB)" },
+                                { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
+                              ];
+                        const estGb = availManifests
+                          .filter((m) => popProfiles.includes(m.name))
+                          .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
+                        const recGb = recommendedVolumeGb(estGb);
+                        const curGb = v.size ?? 0;
+                        const exceeds = curGb > 0 && estGb > curGb;
+                        const tight = curGb > 0 && !exceeds && curGb < recGb;
+                        return (
+                          <div className="space-y-2.5 rounded-lg border border-accent/40 bg-bg-elev p-3 text-[11px]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-text">
+                                Popular / Manter Storage (Pod CPU auto-terminável)
+                              </span>
+                              <span className={`font-mono text-[10px] ${exceeds ? "text-danger" : tight ? "text-amber-300" : "text-muted"}`}>
+                                ~{estGb.toFixed(1)} GB / {curGb || "?"} GB (rec. {recGb} GB)
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5">
+                              {availManifests.map((prof) => {
+                                const activeProf = popProfiles.includes(prof.name);
+                                return (
+                                  <button
+                                    key={prof.name}
+                                    type="button"
+                                    onClick={() =>
+                                      setPopProfiles((prev) =>
+                                        prev.includes(prof.name)
+                                          ? prev.filter((p) => p !== prof.name)
+                                          : [...prev, prof.name],
+                                      )
+                                    }
+                                    className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
+                                      activeProf
+                                        ? "border-accent bg-accent/15 text-text"
+                                        : "border-border bg-panel text-muted hover:text-text"
+                                    }`}
+                                  >
+                                    <span className="font-mono font-semibold">{prof.name}</span>
+                                    {prof.estimate && (
+                                      <span className="ml-1 text-[9px] text-faint">
+                                        {prof.estimate.split("(")[0].trim()}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {(exceeds || tight) && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                                <span className="flex items-center gap-1.5">
+                                  <AlertTriangle size={12} className="shrink-0" />
+                                  {exceeds
+                                    ? `O volume (${curGb} GB) é menor que os perfis (~${estGb.toFixed(1)} GB).`
+                                    : `Espaço justo (${curGb} GB vs recomendado ${recGb} GB com margem).`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleQuickExpandVolume(v, recGb)}
+                                  className="rounded bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/30"
+                                >
+                                  Expandir para {recGb} GB
+                                </button>
+                              </div>
+                            )}
+
+                            <div className="space-y-1.5 border-t border-border/60 pt-2">
+                              <label className="flex items-center gap-2 text-muted">
+                                <input
+                                  type="checkbox"
+                                  checked={popAutoTerminate}
+                                  onChange={(e) => setPopAutoTerminate(e.target.checked)}
+                                />
+                                <span>{t.runpodAutoTerminateLabel}</span>
+                              </label>
+                              <div className="flex flex-wrap items-center gap-3 text-[10px] text-muted">
+                                <label className="flex items-center gap-1">
+                                  <input type="checkbox" checked={popMissingOnly} onChange={(e) => setPopMissingOnly(e.target.checked)} />
+                                  <span className="font-mono">--missing-only</span>
+                                </label>
+                                <label className="flex items-center gap-1">
+                                  <input type="checkbox" checked={popDryRun} onChange={(e) => setPopDryRun(e.target.checked)} />
+                                  <span className="font-mono">--dry-run</span>
+                                </label>
+                                <label className="flex items-center gap-1">
+                                  <input type="checkbox" checked={popPruneModels} onChange={(e) => setPopPruneModels(e.target.checked)} />
+                                  <span className="font-mono">--prune-models</span>
+                                </label>
+                                <label className="flex items-center gap-1">
+                                  <input type="checkbox" checked={popCleanCache} onChange={(e) => setPopCleanCache(e.target.checked)} />
+                                  <span className="font-mono">--clean-cache</span>
+                                </label>
+                              </div>
+                            </div>
+
+                            <div className="border-t border-border/60 pt-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setPopShowAdvanced((s) => !s)}
+                                className="text-[10px] text-accent hover:underline"
+                              >
+                                {popShowAdvanced ? "Ocultar avançado (CPU / Imagem)" : "Avançado (CPU / Imagem leve padrão)"}
+                              </button>
+                              {popShowAdvanced && (
+                                <div className="mt-2 grid gap-2 md:grid-cols-2">
+                                  <select
+                                    value={popCpuId}
+                                    onChange={(e) => setPopCpuId(e.target.value)}
+                                    className="w-full rounded-lg border border-border bg-panel px-2 py-1 text-[10px] text-text outline-none"
+                                  >
+                                    {(cpuFlavors.length > 0
+                                      ? cpuFlavors
+                                      : [{ id: "cpu3c", displayName: "CPU3 · Compute-Optimized ($0.030/vCPU·h)" }]
+                                    ).map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {c.displayName}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <select
+                                    value={popImage}
+                                    onChange={(e) => setPopImage(e.target.value)}
+                                    className="w-full rounded-lg border border-border bg-panel px-2 py-1 font-mono text-[10px] text-text outline-none"
+                                  >
+                                    {(cpuTemplates.length > 0
+                                      ? cpuTemplates
+                                      : [{ id: "u24", name: "Ubuntu 24.04", image: "runpod/base:3.1.1-ubuntu2404" }]
+                                    ).map((tpl) => (
+                                      <option key={tpl.id} value={tpl.image}>
+                                        {tpl.name} · {tpl.image}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex justify-end gap-1.5">
+                              <Button type="button" variant="ghost" onClick={() => setPopulatingVolId(null)}>
+                                {t.cancel}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                disabled={popStarting}
+                                onClick={() => void handleStartVolumePopulate(v)}
+                              >
+                                {popStarting ? t.runpodCreatingAction : t.runpodStartPopulateAction}
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {isEditing && (
                         <div className="space-y-2 rounded-lg border border-border bg-bg-elev p-2.5 text-[11px]">
@@ -1116,18 +1717,6 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
           </div>
         )}
       </div>
-
-      <CreateComputeModal
-        open={createOpen}
-        client={client}
-        volumes={volumes}
-        datacenters={datacenters}
-        initialPreset={createPreset}
-        initialVolumeId={createVolumeId}
-        onClose={() => setCreateOpen(false)}
-        onCreated={() => void refreshAll()}
-        onVolumeCreated={() => void refreshAll()}
-      />
     </div>
   );
 }

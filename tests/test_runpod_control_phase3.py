@@ -307,3 +307,181 @@ def test_serverless_rename_and_delete_routes(monkeypatch):
         r_del = client.request("DELETE", "/runpod/serverless/ep_1", json={"confirm_name": "ep-renamed"})
         assert r_del.status_code == 200
         assert r_del.json()["deleted"] is True
+
+
+def test_v2_pod_normalization_cpu_templates_and_generic_populate(monkeypatch):
+    # Legacy v1 pod spec -> v2 CreatePodRequest
+    cpu_norm = runpod_client._normalize_pod_create_spec({
+        "name": "pop-cpu",
+        "imageName": "runpod/base:3.1.1-ubuntu2404",
+        "computeType": "CPU",
+        "cpuFlavorIds": ["cpu3c"],
+        "networkVolumeId": "vol_123",
+        "dataCenterIds": ["AP-IN-1"],
+        "maintenance": {"missing_only": True},
+    })
+    assert cpu_norm["image"] == "runpod/base:3.1.1-ubuntu2404"
+    assert cpu_norm["cpu"] == {"id": "cpu3c", "vcpuCount": 2}
+    assert cpu_norm["mounts"] == {"network": [{"volumeId": "vol_123", "path": "/runpod-volume"}]}
+    for legacy_key in ("imageName", "computeType", "cpuFlavorIds", "networkVolumeId", "maintenance", "gpu"):
+        assert legacy_key not in cpu_norm
+
+    gpu_norm = runpod_client._normalize_pod_create_spec({
+        "name": "gpu-1",
+        "imageName": "marcoscmonteiro/iviai-server:latest",
+        "gpuTypeIds": ["NVIDIA RTX A6000"],
+        "gpuCount": 2,
+        "networkVolumeId": "vol_456",
+    })
+    assert gpu_norm["image"] == "marcoscmonteiro/iviai-server:latest"
+    assert gpu_norm["gpu"] == {"id": "NVIDIA RTX A6000", "count": 2}
+    assert gpu_norm["mounts"] == {"network": [{"volumeId": "vol_456", "path": "/runpod-volume"}]}
+
+    sv_norm = runpod_client._normalize_serverless_create_spec({
+        "name": "sv-cpu",
+        "image": "marcoscmonteiro/iviai-server:latest",
+        "cpu": [{"cpu_type_id": "cpu3c", "vcpu_count": 4}],
+        "flashboot": True,
+        "networkVolumeId": "vol_789",
+    })
+    assert sv_norm["cpu"] == [{"id": "cpu3c", "vcpuCount": 4}]
+    assert sv_norm["flashboot"] == "ON"
+    assert sv_norm["networkVolumes"] == ["vol_789"]
+
+    async def fake_cpu_tpls(api_key=None, force=False):
+        return [
+            {"id": "u24", "name": "Ubuntu 24.04", "image": "runpod/base:3.1.1-ubuntu2404", "disk": 10, "official": True},
+        ]
+
+    captured_specs = []
+
+    async def fake_create_pod(spec, api_key=None):
+        captured_specs.append(runpod_client._normalize_pod_create_spec(spec))
+        return {"id": "pod_generic_1"}
+
+    monkeypatch.setattr(runpod_client, "list_runpod_cpu_templates", fake_cpu_tpls)
+    monkeypatch.setattr(runpod_client, "create_pod", fake_create_pod)
+
+    with TestClient(app) as client:
+        r_tpl = client.get("/runpod/catalog/cpu-templates")
+        assert r_tpl.status_code == 200
+        assert r_tpl.json()["templates"][0]["image"] == "runpod/base:3.1.1-ubuntu2404"
+
+        r_pop = client.post("/runpod/storage/populate", json={
+            "spec": {
+                "name": "iviai-populate-storage",
+                "image": "runpod/base:3.1.1-ubuntu2404",
+                "cpu": {"id": "cpu3c", "vcpuCount": 2},
+                "mounts": {"network": [{"volumeId": "vol_1", "path": "/runpod-volume"}]},
+                "env": {"MODEL_PROFILES": "core,mmh3"},
+            }
+        })
+        assert r_pop.status_code == 200
+        assert r_pop.json()["podId"] == "pod_generic_1"
+        assert captured_specs[-1]["entrypoint"] == ["/bin/bash", "-lc"]
+        assert "update-models.sh" in captured_specs[-1]["cmd"][0]
+        assert "--missing-only" in captured_specs[-1]["cmd"][0]
+        assert "IVIAI_POPULATE_DONE" in captured_specs[-1]["cmd"][0]
+
+
+def test_download_acceleration_settings_registries_and_env_injection(tmp_path, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "settings_file", tmp_path / "settings.json")
+    monkeypatch.setattr(cfg, "SETTINGS_FILE", tmp_path / "settings.json")
+
+    async def fake_registries(api_key=None):
+        return [{"id": "reg_dh1", "name": "dockerhub-main"}]
+
+    monkeypatch.setattr(runpod_client, "list_runpod_registries", fake_registries)
+
+    with TestClient(app) as client:
+        r_put = client.put("/settings", json={
+            "hf_token": "hf_secret_123",
+            "github_token": "ghp_secret_456",
+            "hf_fast_transfer": True,
+            "runpod_registry_id": "reg_dh1",
+        })
+        assert r_put.status_code == 200
+        body = r_put.json()
+        assert body["hf_token_set"] is True
+        assert body["github_token_set"] is True
+        assert body["hf_fast_transfer"] is True
+        assert body["runpod_registry_id"] == "reg_dh1"
+        assert "hf_secret_123" not in json.dumps(body)
+        assert "ghp_secret_456" not in json.dumps(body)
+
+        r_reg = client.get("/runpod/registries")
+        assert r_reg.status_code == 200
+        assert r_reg.json()["registries"] == [{"id": "reg_dh1", "name": "dockerhub-main"}]
+
+        pod_norm = runpod_client._normalize_pod_create_spec({
+            "name": "pop-accel",
+            "image": "runpod/base:3.1.1-ubuntu2404",
+            "cpu": {"id": "cpu3c", "vcpuCount": 2},
+        })
+        assert pod_norm["registry"] == "reg_dh1"
+        assert pod_norm["env"]["HF_TOKEN"] == "hf_secret_123"
+        assert pod_norm["env"]["GITHUB_TOKEN"] == "ghp_secret_456"
+        assert pod_norm["env"]["HF_HUB_ENABLE_HF_TRANSFER"] == "1"
+        assert pod_norm["env"]["HF_HUB_DISABLE_XET"] == "1"
+
+        # Cleanup tokens
+        r_clear = client.put("/settings", json={"hf_token": "", "github_token": "", "runpod_registry_id": ""})
+        assert r_clear.status_code == 200
+        assert r_clear.json()["hf_token_set"] is False
+        assert r_clear.json()["github_token_set"] is False
+        assert r_clear.json()["runpod_registry_id"] == ""
+
+
+def test_parse_populate_logs_resumed_progress_and_error_reasons():
+    lines = [
+        '[IVIAI_EVENT] {"event":"start","total":4,"profiles":"core,mmh3"}',
+        '[1/4] OK       vae/ae.safetensors (present)',
+        '[IVIAI_EVENT] {"event":"progress","index":1,"total":4,"downloaded":0,"skipped":1,"failed":0,"file":"vae/ae.safetensors"}',
+        '[2/4] OK       clip/t5.safetensors (present)',
+        '[IVIAI_EVENT] {"event":"progress","index":2,"total":4,"downloaded":0,"skipped":2,"failed":0,"file":"clip/t5.safetensors"}',
+        '[3/4] RESUMING diffusion_models/big.safetensors',
+        '[IVIAI_EVENT] {"event":"downloading","index":3,"total":4,"downloaded":0,"skipped":2,"failed":0,"file":"diffusion_models/big.safetensors","resuming":true}',
+        '[#abc123 7.5GiB/15GiB(50%) CN:16 DL:120MiB ETA:1m02s]',
+        'Download Results:',
+        'Status Legend:',
+        '[IVIAI_EVENT] {"event":"fail","index":3,"total":4,"downloaded":0,"skipped":2,"failed":1,"file":"diffusion_models/big.safetensors","reason":"Disco cheio no volume (No space left on device)"}',
+    ]
+    res = runpod_client._parse_populate_logs(lines)
+    prep = res["prep"]
+    assert prep is not None
+    assert prep["total"] == 4
+    assert prep["skipped"] == 2
+    assert prep["failed"] == 1
+    assert prep["overall_pct"] == 50  # 2 skipped out of 4
+    assert prep["failed_models"] == ["diffusion_models/big.safetensors — Disco cheio no volume (No space left on device)"]
+    assert "Disco cheio" in (res["error"] or "")
+    assert all("Download Results:" not in l for l in res["clean_logs"])
+
+    # In-flight resumed file progress (2 skipped + 50% of 3rd file = 2.5/4 -> 62% or 63%)
+    mid = runpod_client._parse_populate_logs(lines[:-1])
+    assert mid["prep"]["current_file"] == "diffusion_models/big.safetensors"
+    assert mid["prep"]["resuming"] is True
+    assert mid["prep"]["file_pct"] == 50
+    assert mid["prep"]["speed"] == "120MiB"
+    assert mid["prep"]["eta"] == "1m02s"
+    assert mid["prep"]["overall_pct"] in (62, 63)
+
+    # SSE id: filtering + fallback parsing when running older GitHub update-models.sh without [IVIAI_EVENT]
+    assert runpod_client._parse_log_line("id: 2026-12-23T23:33:29.231042101Z") == ""
+    assert runpod_client._parse_log_line("event: log") == ""
+    legacy_lines = [
+        "id: 2026-12-23T23:33:29.231042101Z",
+        "[2026-12-23T23:33:20.000Z] [11/22] MISSING  diffusion_models/Sulphur3.safetensors",
+        "[2026-12-23T23:33:29.231Z] *** Download Progress Summary as of Wed Dec 23 23:33:29 2026 ***",
+        "[2026-12-23T23:33:29.231Z] ================================================================================",
+        "[2026-12-23T23:33:29.231Z] FILE: /runpod-volume/models/diffusion_models/Sulphur3.safetensors.tmp",
+        "[2026-12-23T23:33:29.232Z] [#a1b2c3 5.0GiB/10GiB(50%) CN:16 DL:95MiB ETA:54s]",
+    ]
+    fb = runpod_client._parse_populate_logs(legacy_lines)
+    assert fb["prep"]["total"] == 22
+    assert fb["prep"]["skipped"] == 10
+    assert fb["prep"]["current_file"] == "diffusion_models/Sulphur3.safetensors"
+    assert fb["prep"]["file_pct"] == 50
+    assert fb["prep"]["overall_pct"] == 48  # (10 + 0.5) / 22 = 47.7% -> 48%
+    assert all("id:" not in l and "Download Progress Summary" not in l and "====" not in l for l in fb["clean_logs"])
