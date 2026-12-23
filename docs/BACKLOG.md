@@ -173,6 +173,17 @@ Self-contained pending items, technical debt, and next steps so any future promp
   - [ ] Pass resolved workflow Markdown doc into `ChatDrawer` / `/chat` prompt context when available.
   - [ ] Add `PUT /workflows/{workflow_id}/doc` (restricted to custom workflows) and an editor/preview tab in `WorkflowStudioView.tsx`.
 
+### [P2] MSIX Packaging & Microsoft Store Submission (`docs/MSIX_STORE_PLAN.md`)
+- **Type:** Feature
+- **Status:** Open
+- **Full Plan:** [`docs/MSIX_STORE_PLAN.md`](MSIX_STORE_PLAN.md)
+- **Context:** Legal notice UI (`SettingsDialog.tsx` `about` tab, Status Bar badge, `OnboardingWizard.tsx` footer) and TopMost `IFileOpenDialog` are complete. Remaining work covers Store-compliant build flags (`IVIAI_STORE_BUILD=1`: no runtime FFmpeg download, no GitHub self-updater), `packaging/msix/` (`AppxManifest.xml` with `runFullTrust` + Store PNG `Assets/`), `-Target msix` in `iviai-studio-build.ps1`, local WACK (`appcert.exe`) validation, and Partner Center submission (free app, BSL 1.1 custom license terms).
+- **Acceptance Criteria:**
+  - [ ] Implement `IVIAI_STORE_BUILD=1` behavior (bundled FFmpeg or disabled auto-download, hidden GitHub update check) and copy `LICENSE`/`NOTICE` into MSIX staging.
+  - [ ] Create `packaging/msix/AppxManifest.xml` and generate required PNG `Assets/` from the app icon.
+  - [ ] Add `-Target msix` (`--onedir` + `makeappx.exe` + optional `-SelfSign`) to `iviai-studio-build.ps1`.
+  - [ ] Validate local `.msix` install + WACK (`appcert.exe`) and submit to Microsoft Partner Center.
+
 ### [P2] Migrate GitHub Actions Release Workflow to Standalone PyInstaller Packaging (`.github/workflows/release.yml`)
 - **Type:** Improvement
 - **Status:** Open

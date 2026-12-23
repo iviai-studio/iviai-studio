@@ -496,3 +496,25 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Reduce `OnboardingWizard.tsx` to 2 steps (**1. Language** → **2. RunPod API key**). On saving the API key, close the wizard, switch directly to `appMode = "runpod"` (RunPod Control Center), and refresh the RunPod account balance; clicking *Skip* closes the wizard without switching modes.
 - **Alternatives Considered:** Keeping external console links in steps 3–5 alongside RunPod Control Center.
 - **Consequences:** Faster first-run experience that guides users immediately into IVIAI's native RunPod provisioning UI.
+
+---
+
+## ADR-042: Win32 COM `IFileOpenDialog` with `WS_EX_TOPMOST` Owner for Windows Folder Picking
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** When launched from the `--noconsole` System Tray executable, spawning `powershell.exe` with `FolderBrowserDialog` and no owner window caused Windows Foreground Lock to open the dialog behind the active browser window, and used the legacy tree-style picker.
+- **Decision:** Implement `_select_directory_win32_com` in `forgehub_backend/desktop_native.py` using native Win32 COM `IFileOpenDialog` (`FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR`) via `ctypes` on a dedicated STA thread, owned by an invisible `WS_EX_TOPMOST | WS_EX_TOOLWINDOW` window positioned at the center of `GetForegroundWindow()`, with a PowerShell `Form(TopMost=$true)` fallback.
+- **Alternatives Considered:** PowerShell-only `TopMost` owner (slower, legacy tree UI); custom React directory browser modal (`/system/list-dirs`).
+- **Consequences:** Instantaneous modern Windows 10/11 folder picker that reliably opens in front of the browser in standalone `--noconsole` builds with zero extra dependencies.
+
+---
+
+## ADR-043: Offline In-App Legal Notices via Vite `?raw` Imports & Settings `about` Tab
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** Complying with BSL 1.1 (*"conspicuously display this License on each original or modified copy"*) and preparing for Microsoft Store MSIX submission requires displaying `LICENSE` and `NOTICE` directly inside the distributed application without relying on external GitHub links.
+- **Decision:** Allow parent directory reads in `forgehub-app/vite.config.mts` (`server.fs.allow: [".."]`) and import `LICENSE?raw` and `NOTICE?raw` into `SettingsDialog.tsx` under a new `about` (*About & License*) tab (displaying copyright/homepage, upstream `ForgeHub` GitHub attribution, and full-text copyable tabs), linked from a Status Bar `v0.2.11 • BSL 1.1` button (`App.tsx`) and `OnboardingWizard.tsx` footer.
+- **Alternatives Considered:** Serving `LICENSE`/`NOTICE` via a backend HTTP endpoint with extra PyInstaller `--add-data` rules; linking only to GitHub.
+- **Consequences:** Single source of truth, works 100% offline in both browser and standalone builds, and satisfies in-app license visibility for Store review.
