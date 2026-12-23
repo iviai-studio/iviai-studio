@@ -1,9 +1,9 @@
 /**
  * One-time localStorage compatibility sync between legacy `forgehub.*` / `forgehub-*`
- * keys and `iviau.*` / `iviau-*` keys so existing users keep all preferences and
- * workflow drafts seamlessly across the IVIAU AI Studio rebrand.
+ * keys and `iviai.*` / `iviai-*` keys so existing users keep all preferences and
+ * workflow drafts seamlessly across the IVIAI Studio rebrand.
  */
-const MIGRATION_FLAG = "iviau.legacyStorageMigrated.v1";
+const MIGRATION_FLAG = "iviai.legacyStorageMigrated.v1";
 
 export function migrateLegacyLocalStorage(): void {
   try {
@@ -18,13 +18,13 @@ export function migrateLegacyLocalStorage(): void {
 
     for (const key of keys) {
       if (key.startsWith("forgehub.")) {
-        const nextKey = "iviau." + key.slice("forgehub.".length);
+        const nextKey = "iviai." + key.slice("forgehub.".length);
         if (window.localStorage.getItem(nextKey) === null) {
           const val = window.localStorage.getItem(key);
           if (val !== null) window.localStorage.setItem(nextKey, val);
         }
       } else if (key.startsWith("forgehub-")) {
-        const nextKey = "iviau-" + key.slice("forgehub-".length);
+        const nextKey = "iviai-" + key.slice("forgehub-".length);
         if (window.localStorage.getItem(nextKey) === null) {
           const val = window.localStorage.getItem(key);
           if (val !== null) window.localStorage.setItem(nextKey, val);

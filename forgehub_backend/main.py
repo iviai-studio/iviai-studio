@@ -1130,7 +1130,7 @@ async def runpod_pod_logs_stream(endpoint_id: str = ""):
 @app.get("/runpod/manifests")
 async def runpod_manifests():
     workspace_parent = Path(__file__).resolve().parent.parent.parent
-    manifests_dir = workspace_parent / "iviau-server" / "manifests"
+    manifests_dir = workspace_parent / "iviai-server" / "manifests"
     if not manifests_dir.is_dir():
         manifests_dir = workspace_parent / "runpod-forgehub" / "manifests"
     profiles: list[dict[str, Any]] = []

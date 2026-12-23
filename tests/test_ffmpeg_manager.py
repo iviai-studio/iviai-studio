@@ -18,12 +18,12 @@ def test_platform_asset_mapping():
 def test_env_override_takes_precedence(tmp_path: Path, monkeypatch):
     fake_bin = tmp_path / "custom-ffmpeg.exe"
     fake_bin.write_bytes(b"binary")
-    monkeypatch.setenv("IVIAU_FFMPEG_BIN", str(fake_bin))
+    monkeypatch.setenv("IVIAI_FFMPEG_BIN", str(fake_bin))
     assert ffmpeg_manager.get_ffmpeg_exe(auto_download=False) == str(fake_bin)
 
 
 def test_on_demand_download_extracts_and_caches(tmp_path: Path, monkeypatch):
-    monkeypatch.delenv("IVIAU_FFMPEG_BIN", raising=False)
+    monkeypatch.delenv("IVIAI_FFMPEG_BIN", raising=False)
     monkeypatch.delenv("FORGEHUB_FFMPEG_BIN", raising=False)
     monkeypatch.setattr(SETTINGS, "default_data_dir", tmp_path)
     monkeypatch.setattr(ffmpeg_manager.shutil, "which", lambda _name: None)

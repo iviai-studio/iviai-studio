@@ -1,7 +1,7 @@
 """On-demand FFmpeg binary locator and downloader.
 
 Locates FFmpeg in this order:
-1. Explicit env var override (`IVIAU_FFMPEG_BIN` / `FORGEHUB_FFMPEG_BIN`).
+1. Explicit env var override (`IVIAI_FFMPEG_BIN` / `FORGEHUB_FFMPEG_BIN`).
 2. System PATH (`shutil.which("ffmpeg")`) and common system install paths.
 3. Managed local cache under `SETTINGS.default_data_dir / "bin"`.
 4. Optional `imageio_ffmpeg` package if present in a dev environment.
@@ -80,7 +80,7 @@ def _ssl_context() -> ssl.SSLContext | None:
 
 
 def _auto_download_enabled() -> bool:
-    raw = os.getenv("IVIAU_FFMPEG_AUTO_DOWNLOAD", os.getenv("FORGEHUB_FFMPEG_AUTO_DOWNLOAD", "1"))
+    raw = os.getenv("IVIAI_FFMPEG_AUTO_DOWNLOAD", os.getenv("FORGEHUB_FFMPEG_AUTO_DOWNLOAD", "1"))
     return raw.strip().lower() not in ("0", "false", "no", "off")
 
 
@@ -103,7 +103,7 @@ def _download_ffmpeg(target: Path) -> bool:
 
     logger.info("FFmpeg not found locally; downloading on-demand from %s", url)
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "IVIAU-AI-Studio"})
+        req = urllib.request.Request(url, headers={"User-Agent": "IVIAI-Studio"})
         with urllib.request.urlopen(req, timeout=_DOWNLOAD_TIMEOUT_S, context=_ssl_context()) as resp:
             if getattr(resp, "status", 200) != 200:
                 raise RuntimeError(f"HTTP {resp.status} downloading {url}")
@@ -134,7 +134,7 @@ def _download_ffmpeg(target: Path) -> bool:
 
 def get_ffmpeg_exe(*, auto_download: bool = True) -> str:
     """Return path to an available FFmpeg executable, downloading on demand if needed."""
-    for env_key in ("IVIAU_FFMPEG_BIN", "FORGEHUB_FFMPEG_BIN"):
+    for env_key in ("IVIAI_FFMPEG_BIN", "FORGEHUB_FFMPEG_BIN"):
         override = os.getenv(env_key, "").strip()
         if override and Path(override).is_file():
             return override

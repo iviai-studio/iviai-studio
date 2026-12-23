@@ -46,7 +46,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: iviau-ai-studio-${{ matrix.os }}
+          name: iviai-studio-${{ matrix.os }}
           path: |
             forgehub-app/release/*.dmg
             forgehub-app/release/*.exe
@@ -65,7 +65,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: iviau-ai-studio-*
+          pattern: iviai-studio-*
           merge-multiple: true
           path: dist
 

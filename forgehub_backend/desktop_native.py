@@ -21,8 +21,8 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
-APP_VERSION = os.getenv("IVIAU_APP_VERSION", "0.2.11").strip() or "0.2.11"
-_RELEASES_API_URL = "https://api.github.com/repos/iviau-ai-studio/iviau-ai-studio/releases/latest"
+APP_VERSION = os.getenv("IVIAI_APP_VERSION", "0.2.11").strip() or "0.2.11"
+_RELEASES_API_URL = "https://api.github.com/repos/iviai-studio/iviai-studio/releases/latest"
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 
@@ -64,11 +64,11 @@ def _is_newer_version(latest: str, current: str) -> bool:
 
 
 def check_for_updates(current_version: str = APP_VERSION) -> dict[str, Any]:
-    """Check GitHub releases for a newer version of IVIAU AI Studio."""
+    """Check GitHub releases for a newer version of IVIAI Studio."""
     req = urllib.request.Request(
         _RELEASES_API_URL,
         headers={
-            "User-Agent": "IVIAU-AI-Studio",
+            "User-Agent": "IVIAI-Studio",
             "Accept": "application/vnd.github+json",
         },
     )

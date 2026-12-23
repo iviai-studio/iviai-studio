@@ -255,7 +255,7 @@ export default function App() {
   const [activeJobs, setActiveJobs] = useState<JobRecord[]>([]);
   const [zoomFactor, setZoomFactor] = useState<number>(() => {
     try {
-      const raw = Number(localStorage.getItem("iviau.uiZoom"));
+      const raw = Number(localStorage.getItem("iviai.uiZoom"));
       if (Number.isFinite(raw) && raw >= 0.5 && raw <= 2.0) return Math.round(raw * 100) / 100;
     } catch {
       /* ignore */
@@ -268,7 +268,7 @@ export default function App() {
     document.documentElement.style.zoom = next === 1 ? "" : String(next);
     setZoomFactor(next);
     try {
-      localStorage.setItem("iviau.uiZoom", String(next));
+      localStorage.setItem("iviai.uiZoom", String(next));
     } catch {
       /* ignore */
     }
@@ -290,7 +290,7 @@ export default function App() {
       if (cancelled || !Number.isFinite(next)) return;
       setZoomFactor(next);
       try {
-        localStorage.setItem("iviau.uiZoom", String(next));
+        localStorage.setItem("iviai.uiZoom", String(next));
       } catch {
         /* ignore */
       }

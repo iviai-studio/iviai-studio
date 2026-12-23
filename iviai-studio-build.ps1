@@ -54,16 +54,16 @@ function Get-StationArch {
     throw "Nao foi possivel detectar a arquitetura da estacao."
 }
 
-function Stop-RunningIviau {
+function Stop-RunningIviai {
     param([string]$Platform, [string]$ReleaseDir)
     if ($Platform -eq "win") {
         $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-            $_.ProcessName -like "IVIAU-AI-Studio*" -or
+            $_.ProcessName -like "IVIAI-Studio*" -or
             $_.ProcessName -like "forgehub-backend*" -or
             ($_.Path -and $ReleaseDir -and $_.Path.StartsWith($ReleaseDir, [System.StringComparison]::OrdinalIgnoreCase))
         }
         if ($procs) {
-            Write-Host "`nEncerrando instancias em execucao do IVIAU AI Studio..." -ForegroundColor Yellow
+            Write-Host "`nEncerrando instancias em execucao do IVIAI Studio..." -ForegroundColor Yellow
             foreach ($p in $procs) {
                 Write-Host ("  - Parando {0} (PID {1})" -f $p.ProcessName, $p.Id) -ForegroundColor DarkYellow
                 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
@@ -71,7 +71,7 @@ function Stop-RunningIviau {
             Start-Sleep -Milliseconds 600
         }
     } else {
-        & pkill -f "IVIAU-AI-Studio" 2>$null
+        & pkill -f "IVIAI-Studio" 2>$null
         & pkill -f "forgehub-backend" 2>$null
         Start-Sleep -Milliseconds 400
     }
@@ -106,12 +106,12 @@ if ($pyArch -ne $Arch) {
 }
 
 $ArtifactBaseName = if ($Target -eq "portable") {
-    "IVIAU-AI-Studio-$Version-$Arch-portable"
+    "IVIAI-Studio-$Version-$Arch-portable"
 } else {
-    "IVIAU-AI-Studio-$Version-$Arch"
+    "IVIAI-Studio-$Version-$Arch"
 }
 
-Write-Host "=== IVIAU AI Studio Standalone Build (Browser + System Tray) ===" -ForegroundColor Cyan
+Write-Host "=== IVIAI Studio Standalone Build (Browser + System Tray) ===" -ForegroundColor Cyan
 Write-Host "Versao     : $Version"
 Write-Host "Plataforma : $Platform"
 Write-Host "Arquitetura: $Arch"
@@ -134,7 +134,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 2. Empacotamento standalone (Python backend + frontend dist + assets)
-Stop-RunningIviau -Platform $Platform -ReleaseDir $ReleaseDir
+Stop-RunningIviai -Platform $Platform -ReleaseDir $ReleaseDir
 
 Write-Host "`n[2/2] Gerando executavel standalone ($Target / $Arch) com PyInstaller..." -ForegroundColor Yellow
 

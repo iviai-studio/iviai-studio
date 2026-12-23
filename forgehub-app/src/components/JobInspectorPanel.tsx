@@ -250,7 +250,7 @@ export default function JobInspectorPanel({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-accent-hover">
                 <Scissors size={12} />
-                {lookup?.project_filename || ".iviauproj.json"}
+                {lookup?.project_filename || ".iviaiproj.json"}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">

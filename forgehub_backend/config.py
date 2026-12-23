@@ -162,8 +162,8 @@ _SETTINGS_KEYS = (
 
 
 def _env(suffix: str, default: str = "") -> str:
-    """Read IVIAU_<suffix> first, falling back to legacy FORGEHUB_<suffix>."""
-    val = os.getenv(f"IVIAU_{suffix}")
+    """Read IVIAI_<suffix> first, falling back to legacy FORGEHUB_<suffix>."""
+    val = os.getenv(f"IVIAI_{suffix}")
     if val is not None:
         return val
     legacy = os.getenv(f"FORGEHUB_{suffix}")
@@ -226,7 +226,7 @@ class Settings:
         if not self.runpod_s3_endpoint and self.runpod_s3_datacenter and self.runpod_s3_mode in ("auto", "runpod_volume"):
             self.runpod_s3_endpoint = f"https://s3api-{self.runpod_s3_datacenter.lower()}.runpod.io/"
 
-        # Default/bootstrap data folder (%APPDATA%\IVIAU AI Studio under Electron, or data/ standalone).
+        # Default/bootstrap data folder (%APPDATA%\IVIAI Studio under Electron/standalone, or data/ dev).
         default_dir_env = _env("DEFAULT_DATA_DIR", "").strip()
         if default_dir_env:
             self.default_data_dir = _expand_user_path(default_dir_env).resolve()
@@ -300,7 +300,7 @@ class Settings:
         )
         self.wildcard_dirs = _env("WILDCARD_DIRS") or self._bundled_wildcard_dirs
         # Directory with the built frontend (index.html + assets). When set and
-        # valid, the backend serves the IVIAU AI Studio GUI at "/".
+        # valid, the backend serves the IVIAI Studio GUI at "/".
         self.frontend_dir = _env(
             "FRONTEND_DIR",
             str(Path(__file__).resolve().parent.parent / "forgehub-app" / "dist"),

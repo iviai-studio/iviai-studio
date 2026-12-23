@@ -176,7 +176,7 @@ Self-contained pending items, technical debt, and next steps so any future promp
 ### [P2] Migrate GitHub Actions Release Workflow to Standalone PyInstaller Packaging (`.github/workflows/release.yml`)
 - **Type:** Improvement
 - **Status:** Open
-- **Context:** Local Windows packaging (`iviau-ai-studio-build.ps1`) now builds a standalone `28.6 MB` browser + System Tray portable executable (without Electron, `numpy`, or `imageio-ffmpeg`), with optional `-Clean`, `-SkipFrontend`, `-Target portable|dir`, and automatic termination of running instances. `.github/workflows/release.yml` still runs the legacy Electron build matrix.
+- **Context:** Local Windows packaging (`iviai-studio-build.ps1`) now builds a standalone `28.6 MB` browser + System Tray portable executable (without Electron, `numpy`, or `imageio-ffmpeg`), with optional `-Clean`, `-SkipFrontend`, `-Target portable|dir`, and automatic termination of running instances. `.github/workflows/release.yml` still runs the legacy Electron build matrix.
 - **Acceptance Criteria:**
   - [ ] Update `.github/workflows/release.yml` to build standalone browser + System Tray executables across Windows, macOS, and Linux (or expose both standalone and legacy targets if needed).
   - [ ] Verify artifact naming and release upload step match `desktop_native.check_for_updates()` asset matching.

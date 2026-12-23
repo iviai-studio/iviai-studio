@@ -1,4 +1,4 @@
-"""Entry point for the PyInstaller-frozen IVIAU AI Studio executable."""
+"""Entry point for the PyInstaller-frozen IVIAI Studio executable."""
 
 import sys
 

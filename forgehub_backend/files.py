@@ -441,7 +441,7 @@ def probe_s3_connection(
 META_KEYWORD = "forgehub"
 _EMBEDDABLE_CONTAINER = (".mp4", ".mov", ".webm", ".mkv", ".mp3", ".wav", ".flac", ".ogg", ".m4a")
 _META_SUFFIX = ".meta.json"
-PROJECT_SUFFIX = ".iviauproj.json"
+PROJECT_SUFFIX = ".iviaiproj.json"
 LEGACY_PROJECT_SUFFIX = ".fhproj.json"
 _PROJECT_SUFFIXES = (PROJECT_SUFFIX, LEGACY_PROJECT_SUFFIX)
 

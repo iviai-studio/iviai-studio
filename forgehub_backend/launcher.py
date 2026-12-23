@@ -1,4 +1,4 @@
-"""Standalone desktop launcher for IVIAU AI Studio (local server + browser + system tray).
+"""Standalone desktop launcher for IVIAI Studio (local server + browser + system tray).
 
 Replaces the Electron shell by serving the built frontend directly from the
 local FastAPI backend, opening the user's configured browser (default, app
@@ -29,11 +29,11 @@ def default_user_data_dir() -> Path:
     """Return the platform-standard user data directory (matches Electron userData)."""
     if sys.platform.startswith("win"):
         base = Path(os.getenv("APPDATA") or Path.home())
-        return base / "IVIAU AI Studio"
+        return base / "IVIAI Studio"
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "IVIAU AI Studio"
+        return Path.home() / "Library" / "Application Support" / "IVIAI Studio"
     base = Path(os.getenv("XDG_CONFIG_HOME") or (Path.home() / ".config"))
-    return base / "iviau-ai-studio"
+    return base / "iviai-studio"
 
 
 def bundle_root_dir() -> Path:
@@ -62,7 +62,7 @@ def configure_frozen_environment(
 
     is_frozen = bool(getattr(sys, "frozen", False))
     user_data = default_user_data_dir()
-    log_path = user_data / "iviau-ai-studio.log"
+    log_path = user_data / "iviai-studio.log"
 
     if is_frozen:
         root = bundle_root_dir()
@@ -207,7 +207,7 @@ def open_studio_browser(
     executable: str = "",
     args: str = "",
 ) -> bool:
-    """Open IVIAU AI Studio in the configured browser."""
+    """Open IVIAI Studio in the configured browser."""
     cleaned_mode = (mode or "default").strip().lower()
     if cleaned_mode == "none":
         return False
@@ -260,7 +260,7 @@ def _load_tray_icon():
 
 
 def parse_launcher_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="IVIAU AI Studio standalone launcher")
+    parser = argparse.ArgumentParser(description="IVIAI Studio standalone launcher")
     parser.add_argument("--data-dir", dest="data_dir", default=None, help="Override data directory")
     parser.add_argument("--host", dest="host", default=None, help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", dest="port", type=int, default=None, help="Bind port (default: 8484)")
@@ -341,7 +341,7 @@ def run_standalone(argv: Sequence[str] | None = None) -> int:
 
     mode_init, _, _ = _resolve_browser_cfg()
     if mode_init != "none":
-        threading.Thread(target=_open_when_ready, daemon=True, name="iviau-browser-open").start()
+        threading.Thread(target=_open_when_ready, daemon=True, name="iviai-browser-open").start()
 
     use_tray = not args.no_tray and not is_headless_sidecar
     tray_module = None
@@ -356,7 +356,7 @@ def run_standalone(argv: Sequence[str] | None = None) -> int:
         server.run()
         return 0
 
-    server_thread = threading.Thread(target=server.run, daemon=True, name="iviau-uvicorn")
+    server_thread = threading.Thread(target=server.run, daemon=True, name="iviai-uvicorn")
     server_thread.start()
 
     def _on_open(_icon, _item):
@@ -383,13 +383,13 @@ def run_standalone(argv: Sequence[str] | None = None) -> int:
         icon.stop()
 
     menu = tray_module.Menu(
-        tray_module.MenuItem("Open IVIAU AI Studio", _on_open, default=True),
+        tray_module.MenuItem("Open IVIAI Studio", _on_open, default=True),
         tray_module.MenuItem("Open Data Folder", _on_open_data),
         tray_module.MenuItem("Open Logs", _on_open_logs),
         tray_module.Menu.SEPARATOR,
         tray_module.MenuItem("Quit", _on_quit),
     )
-    icon = tray_module.Icon("IVIAU AI Studio", _load_tray_icon(), "IVIAU AI Studio", menu)
+    icon = tray_module.Icon("IVIAI Studio", _load_tray_icon(), "IVIAI Studio", menu)
 
     try:
         icon.run()

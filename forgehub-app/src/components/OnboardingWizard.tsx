@@ -56,7 +56,7 @@ export default function OnboardingWizard({ client, onDone }: Props) {
           ))}
         </div>
 
-        <h2 className="mb-1 text-[15px] font-semibold">Welcome to IVIAU AI Studio</h2>
+        <h2 className="mb-1 text-[15px] font-semibold">Welcome to IVIAI Studio</h2>
         <p className="mb-4 text-[13px] text-muted">
           {steps[step].title} — step {step + 1}/{steps.length}
         </p>

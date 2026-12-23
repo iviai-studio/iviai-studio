@@ -249,10 +249,10 @@ export default function ModeSwitcher({
       aria-label="Workspace mode"
       className="relative z-50 flex h-full w-[52px] shrink-0 select-none flex-col items-center border-r border-border bg-bg-elev/90 py-2.5"
     >
-      <div title={`IVIAU AI Studio — ${t.tagline}`} className="flex items-center justify-center">
+      <div title={`IVIAI Studio — ${t.tagline}`} className="flex items-center justify-center">
         <img
           src="./logo.png"
-          alt="IVIAU AI Studio"
+          alt="IVIAI Studio"
           className="h-8 w-8 rounded-lg object-cover ring-1 ring-border-strong shadow-[0_0_16px_rgb(124_92_255/0.15)]"
         />
       </div>

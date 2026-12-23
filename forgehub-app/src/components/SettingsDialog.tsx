@@ -1533,7 +1533,7 @@ export default function SettingsDialog({
                       {t.appUpdatesSection}
                     </div>
                     <div className="text-[12px] font-medium text-text">
-                      IVIAU AI Studio{upd?.current ? ` v${upd.current}` : ""}
+                      IVIAI Studio{upd?.current ? ` v${upd.current}` : ""}
                     </div>
                   </div>
                   <span className="flex items-center gap-2 text-[11px]">

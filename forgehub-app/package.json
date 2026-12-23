@@ -2,9 +2,9 @@
   "name": "forgehub-app",
   "version": "0.2.11",
   "private": true,
-  "description": "IVIAU AI Studio — Desktop and web app for AI Image, Video and Audio workflows",
-  "author": "IVIAU AI Studio Contributors (derived from ForgeHub by huchukato)",
-  "homepage": "https://iviau.org",
+  "description": "IVIAI Studio — Desktop and web app for AI Image, Video and Audio workflows",
+  "author": "IVIAI Studio Contributors (derived from ForgeHub by huchukato)",
+  "homepage": "https://iviai.org",
   "main": "dist-electron/electron/main.js",
   "scripts": {
     "dev": "vite",
@@ -40,8 +40,8 @@
     "vite": "^5.4.10"
   },
   "build": {
-    "appId": "org.iviau.studio",
-    "productName": "IVIAU AI Studio",
+    "appId": "org.iviai.studio",
+    "productName": "IVIAI Studio",
     "directories": {
       "output": "release"
     },
@@ -79,7 +79,7 @@
     },
     "dmg": {
       "icon": "icons/logo.icns",
-      "artifactName": "IVIAU-AI-Studio-${version}-${arch}.dmg"
+      "artifactName": "IVIAI-Studio-${version}-${arch}.dmg"
     },
     "win": {
       "icon": "icons/icon.ico",
@@ -89,20 +89,20 @@
       ]
     },
     "nsis": {
-      "artifactName": "IVIAU-AI-Studio-Setup-${version}-${arch}.exe"
+      "artifactName": "IVIAI-Studio-Setup-${version}-${arch}.exe"
     },
     "portable": {
-      "artifactName": "IVIAU-AI-Studio-${version}-${arch}-portable.exe"
+      "artifactName": "IVIAI-Studio-${version}-${arch}-portable.exe"
     },
     "linux": {
       "icon": "icons/icon.png",
-      "executableName": "iviau-ai-studio",
-      "artifactName": "IVIAU-AI-Studio-${version}-${arch}.${ext}",
+      "executableName": "iviai-studio",
+      "artifactName": "IVIAI-Studio-${version}-${arch}.${ext}",
       "target": [
         "AppImage",
         "deb"
       ],
-      "maintainer": "IVIAU AI Studio <contact@iviau.org>"
+      "maintainer": "IVIAI Studio <contact@iviai.org>"
     }
   },
   "changelog": "## 0.2.4\n\n- Qwen Image 2.1 T2I: added ModelAttentionBackend (Qwen attention) and a detail LoRA (`elusarcas-qwen2-1-detailer-v1`, 0.7) to the chain; added Monitor/Run Timer/Label UI nodes; negative prompt populated from the wildcard; `char/favchar` → `char/rndmcharlb` (re-roll); `enhancement_style` \"Qwen Image T2I\" → \"QWEN › Txt2img\"; `style_tag` → \"None\"\n- Qwen Image 2.1 Edit: headswap recipe now renders a `prosheet` character reference sheet\n- Fixed the Qwen Image 2.1 T2I Style tag meta reference (stale enhancer id `544:484` → `544:549`)\n- Refreshed app icons\n- ForgerHub frontend: bumped version to 0.2.4\n\n## 0.2.3\n\n## 0.2.3\n\n- Updated MMH3 workflows: replaced turbo LoRA nodes with integrated turbo models\n- Fixed model references: `Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors` → `PRISM_DMAD_PDMD_int8.safetensors`, `minimax_h3_fl2va_pruned_int8_convrot.safetensors` → `10Eros_Max_h3_8stepTURBO_beta7_fix1-native_int8_protected_edges_HQ.safetensors`\n- Added LoRA style downloads to manifest: `h3-realism-people-t2v-i2v-r2v.safetensors` (realism) and `h3_character_swap.safetensors` (char_swap)\n- Pulito manifest `models-manifest.txt`: rimosse sezioni commentate non più attive\n- ForgerHub frontend: bumped version to 0.2.3\n\n## 0.2.2\n\n- Initial release with MMH3 integration, RunPod serverless support, ForgeHub GUI\n"
