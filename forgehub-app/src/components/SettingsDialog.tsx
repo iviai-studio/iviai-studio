@@ -1,8 +1,11 @@
 import {
   AlertTriangle,
+  Check,
   Cloud,
+  Copy,
   FolderOpen,
   HardDrive,
+  Info,
   Languages,
   MessageSquare,
   RefreshCw,
@@ -13,6 +16,9 @@ import {
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import licenseText from "../../../LICENSE?raw";
+import noticeText from "../../../NOTICE?raw";
+import appPackage from "../../package.json";
 import type {
   BrowserLaunchMode,
   DataDirSource,
@@ -40,7 +46,7 @@ import RunpodConcurrencyCard from "./settings/RunpodConcurrencyCard";
 import StorageCleanupModal from "./settings/StorageCleanupModal";
 import { Badge, Button, Label, Select, TextInput, Toggle } from "./ui";
 
-export type SettingsSection = "local" | "storage" | "runpod" | "comfy_cloud" | "llm";
+export type SettingsSection = "local" | "storage" | "about" | "runpod" | "comfy_cloud" | "llm";
 
 const LLM_SERVICES = [
   { id: "openrouter", label: "OpenRouter", url: "https://openrouter.ai/api/v1" },
@@ -293,6 +299,8 @@ export default function SettingsDialog({
   const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
   const [updChecking, setUpdChecking] = useState(false);
+  const [legalDocTab, setLegalDocTab] = useState<"license" | "notice">("license");
+  const [legalCopied, setLegalCopied] = useState(false);
 
   const selectSection = (sec: SettingsSection) => {
     userSwitchedTabRef.current = true;
@@ -927,6 +935,11 @@ export default function SettingsDialog({
           label: t.settingsTabStorage,
           icon: <FolderOpen size={14} />,
           dotTone: dataDirInfo?.fallback ? "warning" : null,
+        },
+        {
+          id: "about",
+          label: t.settingsTabAbout,
+          icon: <Info size={14} />,
         },
       ],
     },
@@ -1587,6 +1600,111 @@ export default function SettingsDialog({
                       {t.updateCheck}
                     </button>
                   </span>
+                </div>
+              </div>
+            )}
+
+            {activeSection === "about" && (
+              <div className="space-y-4">
+                <div className="space-y-2 rounded-xl border border-border bg-bg-elev/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                        {t.aboutSectionTitle}
+                      </div>
+                      <div className="mt-0.5 text-[14px] font-bold text-text">
+                        IVIAI Studio <span className="font-mono text-[12px] font-medium text-accent">v{appPackage.version}</span>
+                      </div>
+                    </div>
+                    <Badge tone="accent">BSL 1.1 → Apache 2.0</Badge>
+                  </div>
+                  <p className="text-[12px] text-muted leading-relaxed">
+                    {t.aboutLicenseSummary}
+                  </p>
+                  <div className="space-y-1 pt-1 text-[11px] text-faint">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span>© 2026 Marcos C. Monteiro / IVIAI Studio Contributors</span>
+                      <span>•</span>
+                      <a
+                        href={appPackage.homepage}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => {
+                          if (bridge?.openExternal) {
+                            e.preventDefault();
+                            bridge.openExternal(appPackage.homepage);
+                          }
+                        }}
+                        className="text-accent hover:underline"
+                      >
+                        {appPackage.homepage}
+                      </a>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span>{t.aboutDerivedFrom}</span>
+                      <span>•</span>
+                      <a
+                        href="https://github.com/huchukato/ForgeHub"
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => {
+                          if (bridge?.openExternal) {
+                            e.preventDefault();
+                            bridge.openExternal("https://github.com/huchukato/ForgeHub");
+                          }
+                        }}
+                        className="text-accent hover:underline"
+                      >
+                        https://github.com/huchukato/ForgeHub
+                      </a>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-border bg-bg-elev/40">
+                  <div className="flex items-center justify-between border-b border-border px-3 py-2">
+                    <div className="inline-flex rounded-lg border border-border bg-panel p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setLegalDocTab("license")}
+                        className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                          legalDocTab === "license"
+                            ? "bg-accent/20 text-accent-hover"
+                            : "text-muted hover:text-text"
+                        }`}
+                      >
+                        {t.aboutLicenseTab}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLegalDocTab("notice")}
+                        className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                          legalDocTab === "notice"
+                            ? "bg-accent/20 text-accent-hover"
+                            : "text-muted hover:text-text"
+                        }`}
+                      >
+                        {t.aboutNoticeTab}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const raw = legalDocTab === "license" ? licenseText : noticeText;
+                        navigator.clipboard?.writeText(raw).then(() => {
+                          setLegalCopied(true);
+                          setTimeout(() => setLegalCopied(false), 1800);
+                        }).catch(() => {});
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:border-border-strong hover:text-text"
+                    >
+                      {legalCopied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+                      <span>{legalCopied ? t.aboutCopied : t.aboutCopy}</span>
+                    </button>
+                  </div>
+                  <pre className="max-h-[340px] overflow-auto whitespace-pre-wrap break-words p-3.5 font-mono text-[11px] leading-relaxed text-muted select-text">
+                    {legalDocTab === "license" ? licenseText : noticeText}
+                  </pre>
                 </div>
               </div>
             )}

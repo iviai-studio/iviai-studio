@@ -33,6 +33,15 @@ export interface Translations {
   zoomIn: string;
   zoomOut: string;
   zoomReset: string;
+  settingsTabAbout: string;
+  aboutSectionTitle: string;
+  aboutDerivedFrom: string;
+  aboutLicenseSummary: string;
+  aboutLicenseTab: string;
+  aboutNoticeTab: string;
+  aboutCopy: string;
+  aboutCopied: string;
+  aboutStatusTitle: string;
   outputsHiddenNotice: string;
   filter_all: string;
   filter_image: string;
@@ -1150,6 +1159,15 @@ export const translations: Record<Language, Translations> = {
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     zoomReset: "Reset zoom (100%)",
+    settingsTabAbout: "About & License",
+    aboutSectionTitle: "License & Attribution",
+    aboutDerivedFrom: "Derived from ForgeHub (c) 2025 huchukato",
+    aboutLicenseSummary: "Distributed under Business Source License 1.1 (BSL 1.1), transitioning to Apache License 2.0 24 months after each version's first public release.",
+    aboutLicenseTab: "LICENSE (BSL 1.1)",
+    aboutNoticeTab: "NOTICE",
+    aboutCopy: "Copy",
+    aboutCopied: "Copied",
+    aboutStatusTitle: "View license and legal notices",
     outputsHiddenNotice: "Output media hidden",
     filter_all: "All",
     filter_image: "Images",
@@ -2243,6 +2261,15 @@ export const translations: Record<Language, Translations> = {
     zoomIn: "Ingrandisci",
     zoomOut: "Riduci",
     zoomReset: "Ripristina zoom (100%)",
+    settingsTabAbout: "Informazioni e Licenza",
+    aboutSectionTitle: "Licenza e Attribuzione",
+    aboutDerivedFrom: "Derivato da ForgeHub (c) 2025 huchukato",
+    aboutLicenseSummary: "Distribuito con Business Source License 1.1 (BSL 1.1), con transizione ad Apache License 2.0 dopo 24 mesi dal primo rilascio pubblico di ciascuna versione.",
+    aboutLicenseTab: "LICENSE (BSL 1.1)",
+    aboutNoticeTab: "NOTICE",
+    aboutCopy: "Copia",
+    aboutCopied: "Copiato",
+    aboutStatusTitle: "Visualizza licenza e note legali",
     outputsHiddenNotice: "Media output nascosti",
     filter_all: "Tutti",
     filter_image: "Immagini",
@@ -3336,6 +3363,15 @@ export const translations: Record<Language, Translations> = {
     zoomIn: "Acercar",
     zoomOut: "Alejar",
     zoomReset: "Restablecer zoom (100%)",
+    settingsTabAbout: "Acerca de y Licencia",
+    aboutSectionTitle: "Licencia y Atribución",
+    aboutDerivedFrom: "Derivado de ForgeHub (c) 2025 huchukato",
+    aboutLicenseSummary: "Distribuido bajo Business Source License 1.1 (BSL 1.1), con transición a Apache License 2.0 a los 24 meses del primer lanzamiento público de cada versión.",
+    aboutLicenseTab: "LICENSE (BSL 1.1)",
+    aboutNoticeTab: "NOTICE",
+    aboutCopy: "Copiar",
+    aboutCopied: "Copiado",
+    aboutStatusTitle: "Ver licencia y avisos legales",
     outputsHiddenNotice: "Medios de salida ocultos",
     filter_all: "Todo",
     filter_image: "Imágenes",
@@ -4429,6 +4465,15 @@ export const translations: Record<Language, Translations> = {
     zoomIn: "Aumentar zoom",
     zoomOut: "Diminuir zoom",
     zoomReset: "Restaurar zoom (100%)",
+    settingsTabAbout: "Sobre e Licença",
+    aboutSectionTitle: "Licença e Atribuição",
+    aboutDerivedFrom: "Derivado de ForgeHub (c) 2025 huchukato",
+    aboutLicenseSummary: "Distribuído sob Business Source License 1.1 (BSL 1.1), com transição para Apache License 2.0 após 24 meses do primeiro lançamento público de cada versão.",
+    aboutLicenseTab: "LICENSE (BSL 1.1)",
+    aboutNoticeTab: "NOTICE",
+    aboutCopy: "Copiar",
+    aboutCopied: "Copiado",
+    aboutStatusTitle: "Ver licença e notas legais",
     outputsHiddenNotice: "Mídias de saída ocultas",
     filter_all: "Tudo",
     filter_image: "Imagens",

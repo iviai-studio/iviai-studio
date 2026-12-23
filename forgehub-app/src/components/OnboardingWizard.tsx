@@ -127,6 +127,10 @@ export default function OnboardingWizard({ client, onDone }: Props) {
             </div>
           </div>
         )}
+
+        <div className="mt-5 border-t border-border/60 pt-3 text-center text-[10px] text-faint">
+          IVIAI Studio • Licensed under BSL 1.1 (Apache 2.0 after 24 months) • Derived from ForgeHub © 2025 huchukato
+        </div>
       </div>
     </div>
   );

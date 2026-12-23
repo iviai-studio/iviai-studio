@@ -66,6 +66,7 @@ import {
   type TrimDraft,
 } from "./components/editor/types";
 import { LangContext, Language, format, getStoredLang, storeLang, useT } from "./i18n";
+import appPackage from "../package.json";
 
 interface PendingImport {
   workflowId: string;
@@ -3901,6 +3902,19 @@ export default function App() {
               <Plus size={11} />
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsInitialSection("about");
+              setSettingsOpen(true);
+            }}
+            title={t.aboutStatusTitle}
+            className="hidden h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-faint transition-colors hover:bg-panel-hover hover:text-text sm:flex"
+          >
+            <span>v{appPackage.version}</span>
+            <span>•</span>
+            <span>BSL 1.1</span>
+          </button>
         </div>
       </footer>
       {continuePickModal && (
