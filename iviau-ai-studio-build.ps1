@@ -133,7 +133,8 @@ if (-not $SkipBackend) {
         "--paths", ".",
         "--collect-submodules", "uvicorn",
         "--collect-data", "certifi",
-        "--collect-binaries", "imageio_ffmpeg"
+        "--exclude-module", "numpy",
+        "--exclude-module", "imageio_ffmpeg"
     ) -WorkingDirectory $RepoRoot
 } else {
     Write-Host "`n[1/3] Empacotamento do backend ignorado (-SkipBackend)." -ForegroundColor DarkGray

@@ -11,6 +11,16 @@ contextBridge.exposeInMainWorld("forgehub", {
   revealFile: (filePath: string) => ipcRenderer.invoke("shell:reveal-file", filePath),
   openPath: (dirPath: string) => ipcRenderer.invoke("shell:open-path", dirPath),
   getSystemLocale: () => ipcRenderer.invoke("app:get-locale"),
+  getZoom: () => ipcRenderer.invoke("zoom:get"),
+  setZoom: (factor: number) => ipcRenderer.invoke("zoom:set", factor),
+  zoomIn: () => ipcRenderer.invoke("zoom:step", 0.1),
+  zoomOut: () => ipcRenderer.invoke("zoom:step", -0.1),
+  zoomReset: () => ipcRenderer.invoke("zoom:reset"),
+  onZoomChanged: (cb: (factor: number) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, factor: number) => cb(factor);
+    ipcRenderer.on("zoom-changed", listener);
+    return () => ipcRenderer.removeListener("zoom-changed", listener);
+  },
   zipBuild: (name: string, files: Array<{ name: string; path?: string; url?: string }>) =>
     ipcRenderer.invoke("zip:build", { name, files }),
 });

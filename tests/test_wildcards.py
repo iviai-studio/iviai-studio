@@ -38,6 +38,13 @@ def test_option_groups_and_weights():
     assert WildcardLoader.process("{5::a|0::b}", seed=1) == "a"
 
 
+def test_option_group_multi_select_without_replacement():
+    result = WildcardLoader.process("{2$$, $$10::alpha|10::beta|0::gamma}", seed=42)
+    parts = [p.strip() for p in result.split(",")]
+    assert len(parts) == 2
+    assert set(parts) == {"alpha", "beta"}
+
+
 def test_seed_reproducible_and_unknown_left_literal():
     assert WildcardLoader.process("__poses__", seed=7) == WildcardLoader.process("__poses__", seed=7)
     assert WildcardLoader.process("__does/not/exist__", seed=1) == "__does/not/exist__"

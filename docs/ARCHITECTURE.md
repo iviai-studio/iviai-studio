@@ -32,7 +32,9 @@ flowchart LR
 - **`models.py`**: `WorkflowParameter` (`role`, `targets`), `WorkflowMeta` (`schema_version`, `provider`, `comfy_cloud_url`, `remote_source_path`, `base_workflow_id`, `is_custom`, `send_comfy_org_key`, `remote_media_cleanup`, `doc_file`, `has_doc`), `WorkflowDocResponse`, `OutputFile` / `JobOutput` (`remote_deleted`), `JobRecord` (`provider`, `batch_wait_ms`, `delay_ms`, `execution_ms`, `download_ms`, `elapsed_ms`), `BatchRecord` (`provider`), `ExecuteRequest` (`audio`, `media_slots`).
 - **`config.py`**: `SETTINGS.comfy_cloud_api_key`, `SETTINGS.comfy_cloud_base_url`, `SETTINGS.comfy_cloud_send_partner_key`, `SETTINGS.comfy_cloud_remote_cleanup`, `custom_runpod_workflows_dir`, `custom_comfy_cloud_workflows_dir`.
 - **`job_store.py`**: SQLite persistence of `provider` on jobs/batches, `batch_wait_ms` and timing columns (`delay_ms`, `execution_ms`, `download_ms`, `elapsed_ms`) with idempotent historical normalization (`timing_breakdown_migrated_v1`), paginated/filtered `list_jobs()` (`date_from`, `date_to`, `provider`, `sort`), `get_jobs_timeline()` (sharing `_build_timeline_from_day_rows()` with `get_media_timeline()`), plus `_remote_cleanup` and `_remote_input_asset_ids` in `jobs.inputs_json`.
-- **`files.py`**: Authenticated output file downloads (`headers` passed to `aiohttp`).
+- **`files.py`**: Authenticated output file downloads (`headers` passed to `aiohttp`), media metadata probing, and FFmpeg/FFprobe resolution delegated to `ffmpeg_manager`.
+- **`ffmpeg_manager.py`**: On-demand FFmpeg/FFprobe locator & downloader (`get_ffmpeg_exe`, `get_ffprobe_exe`) resolving `IVIAU_FFMPEG_BIN`/`FORGEHUB_FFMPEG_BIN` → system `PATH` & common paths → `SETTINGS.default_data_dir / "bin"` → optional dev `imageio_ffmpeg` → gzipped static download from `eugeneware/ffmpeg-static` (`b6.1.1`) with thread lock, `certifi` SSL context, atomic replace, and 5-minute failure cooldown (`IVIAU_FFMPEG_AUTO_DOWNLOAD`).
+- **`wildcards.py`**: Wildcard loader and quantifier/option-group expander (`WildcardLoader`) powered by Python stdlib `random.Random` (no `numpy` dependency).
 
 ### Frontend (`forgehub-app/src/`)
 - **`components/studio/WorkflowStudioView.tsx`**: 3-column Studio UI (v2 only): Sources (`Custom`, `Clone RunPod`, `Comfy.org`, `Import JSON`), Form & Parameters (`.meta`) editor + Visual/JSON toggle + Validation/Auto-fix + explicit `role` selector + read-only `target` & ordered `targets` multi-image editor + 3-pane synchronized selection/auto-scroll + `useLayoutEffect` ↑/↓ card anchoring + before/after DnD insertion bar + snapshot `isDirty` / `Revert` / 3-option leave guard / Undo-Redo / `localStorage` recovery banner, and Live `<RecipeForm />` Preview.
@@ -55,6 +57,7 @@ flowchart LR
   - **Logs**: Target selector for any Pod or Serverless endpoint, Serverless worker health bar + active worker picker (`/runpod/serverless/{id}/workers`, `.../logs`, SSE `.../logs/stream`), Pod log fallback via RunPod REST v2 (`/v2/pods/{id}/logs`), auto-scroll, filter, clear, copy, download, and error/warning line highlighting.
   - **Volumes & Storage**: Regional **Network Volumes** (create with `min 10 GB`, `⚡ High-Perf` badge, live monthly cost estimate & datacenter GPU availability panel; inline **Extend / Rename** with irreversible warning; **Populate (CPU)** 1-click shortcut; **Delete** with in-use guard + name confirmation) and **Global Volumes** (`/runpod/global-volumes` list, create, rename, delete).
 - **`i18n.ts`**: Translations in `en`, `it`, `es`, `pt` (all keys MUST exist in all 4 locales; enforced by `.agents/rules/i18n-policy.md`).
+- **`electron/main.ts`, `electron/preload.ts`, `api.ts`, `App.tsx`**: Desktop zoom IPC (`zoom:get`, `zoom:set`, `zoom:step`, `zoom:reset`, `zoom-changed`) clamped to `0.5`–`2.0` (`0.1` step), `before-input-event` & `Ctrl/Cmd + Wheel` zoom shortcuts, `localStorage` persistence (`iviau.uiZoom`), Status Bar zoom controls (`-`, `100%`, `+`) shown only in Electron builds, and non-macOS (`process.platform !== "darwin"`) native menu bar removal with `F11`/`F12`/`Ctrl+Shift+I`/`F5`/`Ctrl+R` shortcuts.
 
 ### Tests (`tests/`)
 - `tests/test_comfy_cloud_p1.py` — Partner key, target-directed media patching, empty media pruning, remote asset cleanup + restart persistence.
@@ -68,6 +71,8 @@ flowchart LR
 - `tests/test_job_store.py` — Job CRUD, legacy output migration, `/outputs/{filename}/job` lookup, `/jobs` pagination/date/sort filters, and `/jobs/timeline`.
 - `tests/test_mmh3_twopass_workflow.py` — `MiniMaxH3-TwoPass-R2VA` and `MiniMaxH3-TwoPass-V2` schema v2 validation, sparse `media_slots`/`media_targets` alignment (FL2VA, R2VA, Hybrid), and transitive `_bypass_nodes` rewiring.
 - `tests/test_workflow_docs.py` — Sidecar `.md` discovery, `doc_file` resolution, language fallback, path-traversal guard, and `GET /workflows/{id}/doc` endpoint.
+- `tests/test_ffmpeg_manager.py` — FFmpeg resolution precedence, env override, managed cache, `IVIAU_FFMPEG_AUTO_DOWNLOAD` toggle, and platform asset mapping.
+- `tests/test_wildcards.py` — Wildcard expansion, seeded `random.Random` reproducibility, weighted sampling without replacement, and quantifier selection.
 
 ## Data Models & Storage
 
@@ -152,6 +157,8 @@ ForgeHub/
 | `COMFY_CLOUD_BASE_URL` | Comfy Cloud base URL (default `https://cloud.comfy.org`). | No |
 | `COMFY_CLOUD_SEND_PARTNER_KEY` | Global opt-in (`true`/`false`, default `false`) to send `extra_data.api_key_comfy_org` for Partner Nodes. | No |
 | `COMFY_CLOUD_REMOTE_CLEANUP` | Global remote asset cleanup policy (`off` \| `outputs` \| `all`, default `off`). | No |
+| `IVIAU_FFMPEG_BIN` / `FORGEHUB_FFMPEG_BIN` | Explicit path override to a local `ffmpeg` binary. | No |
+| `IVIAU_FFMPEG_AUTO_DOWNLOAD` / `FORGEHUB_FFMPEG_AUTO_DOWNLOAD` | Enable/disable on-demand static FFmpeg download into `default_data_dir/bin` (default `1`). | No |
 
 ### Verification Commands (Windows PowerShell 5.1)
 - Shell uses `;` (not `&&`). Always use `npm.cmd` (not `npm.ps1`).

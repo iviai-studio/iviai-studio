@@ -275,6 +275,12 @@ export interface ForgehubBridge {
   revealFile?: (filePath: string) => Promise<boolean>;
   openPath?: (dirPath: string) => Promise<boolean>;
   getSystemLocale?: () => Promise<string>;
+  getZoom?: () => Promise<number>;
+  setZoom?: (factor: number) => Promise<number>;
+  zoomIn?: () => Promise<number>;
+  zoomOut?: () => Promise<number>;
+  zoomReset?: () => Promise<number>;
+  onZoomChanged?: (cb: (factor: number) => void) => () => void;
   zipBuild?: (
     name: string,
     files: Array<{ name: string; path?: string; url?: string }>,

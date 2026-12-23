@@ -427,3 +427,47 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   3. Move model maintenance out of the Logs tab into Populate Storage, add a Pod/Serverless target + worker selector to Logs, and add safe **Extend / Rename / Delete** for Network Volumes, Global Volumes, Pods, and Serverless endpoints (in-use checks + `confirm_name` guards).
   4. Codify the 4-locale English-default i18n requirement in `.agents/rules/i18n-policy.md`.
 - **Consequences:** Eliminates GraphQL write/catalog key requirements, prevents accidental idle CPU Pod billing during model downloads, surfaces accurate regional GPU availability/pricing, and provides full RunPod resource lifecycle control inside ForgeHub.
+
+---
+
+## ADR-036: Native Electron `webContents.setZoomFactor` for Desktop UI Zoom
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** Desktop users needed adjustable UI scaling with keyboard/wheel shortcuts and persistent zoom across restarts, without distorting modal overlays, tooltips, or drag-and-drop coordinates.
+- **Decision:** Implement zoom in Electron (`forgehub-app/electron/main.ts` + `preload.ts`) using `webContents.setZoomFactor` (`0.5`–`2.0`, `0.1` step) via IPC (`zoom:get`, `zoom:set`, `zoom:step`, `zoom:reset`, `zoom-changed`), `before-input-event` shortcuts (`Ctrl/Cmd +`/`-`/`0`, including numpad), `Ctrl/Cmd + Wheel` in `App.tsx`, and `localStorage` persistence (`iviau.uiZoom`). Render compact `-` / `100%` / `+` Status Bar controls only when `window.forgehub?.setZoom` is present, keeping browser mode reliant on native browser zoom.
+- **Alternatives Considered:** CSS `zoom` or `transform: scale(...)` on the root container (breaks layout coordinate math for popovers, portals, and drag-and-drop); rendering custom zoom buttons in browser mode.
+- **Consequences:** Layout, portals, and pointer coordinates scale accurately in Electron; browser users retain standard browser zoom behavior without redundant UI controls.
+
+---
+
+## ADR-037: Hide Native Application Menu Bar Only on Windows and Linux
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** Windows and Linux desktop builds displayed an unused native Electron application menu bar above the custom UI header, wasting vertical space, whereas removing the menu bar on macOS breaks standard system Edit/clipboard and app menu behavior.
+- **Decision:** When `process.platform !== "darwin"`, configure `autoHideMenuBar: true`, `Menu.setApplicationMenu(null)`, and `win.setMenuBarVisibility(false)` in `forgehub-app/electron/main.ts`, and re-bind `F11` (fullscreen), `F12` / `Ctrl+Shift+I` (DevTools), and `F5`/`Ctrl+R` (reload in dev) via `before-input-event`. Keep the native menu bar untouched on macOS.
+- **Alternatives Considered:** Setting `Menu.setApplicationMenu(null)` unconditionally across all platforms.
+- **Consequences:** Reclaims vertical screen space on Windows/Linux with zero loss of developer/fullscreen shortcuts, while preserving native macOS menu bar ergonomics.
+
+---
+
+## ADR-038: Replace `numpy` with Python Stdlib `random.Random` in `wildcards.py`
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** `numpy` (`>=1.26.0`) added ~26.3 MB uncompressed to PyInstaller `backend-dist` bundles even though it was only imported in `forgehub_backend/wildcards.py` for seeded RNG (`default_rng`), weighted sampling without replacement, and integer range selection.
+- **Decision:** Replace `numpy` usage in `forgehub_backend/wildcards.py` with Python stdlib `random.Random` (implementing weighted sampling without replacement directly), drop `numpy>=1.26.0` from `pyproject.toml`, and add `--exclude-module numpy` to PyInstaller build scripts/spec.
+- **Alternatives Considered:** Keeping `numpy` bundled in desktop installers.
+- **Consequences:** Removes ~26.3 MB uncompressed from `backend-dist` and speeds up PyInstaller packaging with deterministic seeded wildcard behavior preserved (`tests/test_wildcards.py`).
+
+---
+
+## ADR-039: On-Demand Static FFmpeg Download Cached in `default_data_dir/bin`
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** Bundling `imageio-ffmpeg` in PyInstaller `backend-dist` added ~100.5 MB uncompressed to every desktop build, even though FFmpeg is only needed for local video editing, metadata probing, and thumbnail extraction.
+- **Decision:** Remove `imageio-ffmpeg` from `pyproject.toml` and PyInstaller builds (`--exclude-module imageio_ffmpeg`). Add `forgehub_backend/ffmpeg_manager.py` to resolve FFmpeg in order: `IVIAU_FFMPEG_BIN`/`FORGEHUB_FFMPEG_BIN` → system `PATH` & common paths → `SETTINGS.default_data_dir / "bin"` → optional dev `imageio_ffmpeg` → thread-safe on-demand download of static gzipped binaries from `eugeneware/ffmpeg-static` (`b6.1.1`) using `certifi` SSL context, atomic replace, and a 5-minute failure cooldown (toggleable via `IVIAU_FFMPEG_AUTO_DOWNLOAD=0`). Cache in `default_data_dir/bin` rather than a custom `data_dir` so binaries remain fast and executable even when media storage lives on a network share.
+- **Alternatives Considered:** Continuing to bundle `imageio-ffmpeg` in every installer; caching downloaded binaries inside user-configured `data_dir`; requiring manual user FFmpeg installation.
+- **Consequences:** Saves ~100.5 MB uncompressed in `backend-dist` while preserving zero-config out-of-the-box video editor and thumbnail support; first video operation without a system FFmpeg requires internet access (unless `IVIAU_FFMPEG_BIN` is set).

@@ -480,19 +480,9 @@ def _embed_png(path: Path, payload: str) -> bool:
 
 
 def _ffmpeg_bin() -> str:
-    """Locate ffmpeg: PATH first (dev), then common install paths (Electron apps
-    get a minimal PATH), then the imageio-ffmpeg bundled binary."""
-    exe = shutil.which("ffmpeg")
-    if exe:
-        return exe
-    for cand in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"):
-        if Path(cand).is_file():
-            return cand
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:
-        return "ffmpeg"
+    """Locate ffmpeg (PATH, system paths, managed on-demand cache, or download)."""
+    from forgehub_backend.ffmpeg_manager import get_ffmpeg_exe
+    return get_ffmpeg_exe(auto_download=True)
 
 
 def _embed_container(path: Path, payload: str) -> bool:
@@ -539,15 +529,8 @@ def _read_png_meta(path: Path) -> dict | None:
 
 
 def _ffprobe_bin() -> str:
-    exe = shutil.which("ffprobe")
-    if exe:
-        return exe
-    for cand in ("/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe", "/usr/bin/ffprobe"):
-        if Path(cand).is_file():
-            return cand
-    ff = _ffmpeg_bin()
-    sib = str(Path(ff).with_name("ffprobe"))
-    return sib if Path(sib).is_file() else "ffprobe"
+    from forgehub_backend.ffmpeg_manager import get_ffprobe_exe
+    return get_ffprobe_exe()
 
 
 def probe_media_tech_info(path: Path, media_type: str) -> dict[str, Any]:

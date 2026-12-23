@@ -1,0 +1,74 @@
+import gzip
+import io
+from pathlib import Path
+
+from forgehub_backend import ffmpeg_manager
+from forgehub_backend.config import SETTINGS
+
+
+def test_platform_asset_mapping():
+    assert ffmpeg_manager._platform_asset_name("win32", "AMD64") == "ffmpeg-win32-x64.gz"
+    assert ffmpeg_manager._platform_asset_name("win32", "ARM64") == "ffmpeg-win32-x64.gz"
+    assert ffmpeg_manager._platform_asset_name("darwin", "arm64") == "ffmpeg-darwin-arm64.gz"
+    assert ffmpeg_manager._platform_asset_name("darwin", "x86_64") == "ffmpeg-darwin-x64.gz"
+    assert ffmpeg_manager._platform_asset_name("linux", "x86_64") == "ffmpeg-linux-x64.gz"
+    assert ffmpeg_manager._platform_asset_name("linux", "aarch64") == "ffmpeg-linux-arm64.gz"
+
+
+def test_env_override_takes_precedence(tmp_path: Path, monkeypatch):
+    fake_bin = tmp_path / "custom-ffmpeg.exe"
+    fake_bin.write_bytes(b"binary")
+    monkeypatch.setenv("IVIAU_FFMPEG_BIN", str(fake_bin))
+    assert ffmpeg_manager.get_ffmpeg_exe(auto_download=False) == str(fake_bin)
+
+
+def test_on_demand_download_extracts_and_caches(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("IVIAU_FFMPEG_BIN", raising=False)
+    monkeypatch.delenv("FORGEHUB_FFMPEG_BIN", raising=False)
+    monkeypatch.setattr(SETTINGS, "default_data_dir", tmp_path)
+    monkeypatch.setattr(ffmpeg_manager.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(ffmpeg_manager, "_LAST_FAILURE_TS", 0.0)
+
+    # Prevent fallback to an already-installed imageio_ffmpeg in dev venvs
+    import builtins
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "imageio_ffmpeg":
+            raise ImportError("not installed")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+    payload = b"MZ" + (b"\x00" * (1024 * 1024 + 64))
+    gz_buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=gz_buf, mode="wb") as gz:
+        gz.write(payload)
+    gz_bytes = gz_buf.getvalue()
+
+    calls = {"count": 0}
+
+    class FakeResp(io.BytesIO):
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+    def fake_urlopen(_req, timeout=None, context=None):
+        calls["count"] += 1
+        return FakeResp(gz_bytes)
+
+    monkeypatch.setattr(ffmpeg_manager.urllib.request, "urlopen", fake_urlopen)
+
+    first = ffmpeg_manager.get_ffmpeg_exe(auto_download=True)
+    assert Path(first).is_file()
+    assert Path(first).read_bytes() == payload
+    assert calls["count"] == 1
+
+    # Second call uses cached binary without downloading again
+    second = ffmpeg_manager.get_ffmpeg_exe(auto_download=True)
+    assert second == first
+    assert calls["count"] == 1

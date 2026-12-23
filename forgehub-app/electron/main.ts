@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, shell } from "electron";
 import { zipSync } from "fflate";
 import { ChildProcess, spawn, spawnSync } from "child_process";
 import fs from "fs";
@@ -7,6 +7,24 @@ import path from "path";
 
 const isDev = process.env.NODE_ENV === "development";
 const BACKEND_URL = "http://127.0.0.1:8484";
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2.0;
+const ZOOM_STEP = 0.1;
+
+function clampZoom(factor: number): number {
+  if (!Number.isFinite(factor)) return 1.0;
+  const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, factor));
+  return Math.round(clamped * 100) / 100;
+}
+
+function applyZoom(targetWin: BrowserWindow, factor: number): number {
+  const next = clampZoom(factor);
+  if (!targetWin.isDestroyed() && !targetWin.webContents.isDestroyed()) {
+    targetWin.webContents.setZoomFactor(next);
+    targetWin.webContents.send("zoom-changed", next);
+  }
+  return next;
+}
 
 let backendProc: ChildProcess | null = null;
 let win: BrowserWindow | null = null;
@@ -209,6 +227,7 @@ function createWindow() {
     width: 1400,
     height: 900,
     icon,
+    autoHideMenuBar: process.platform !== "darwin",
     // NOTE: hiddenInset on macOS 26 makes the whole window swallow left-clicks
     // (movableByWindowBackground bug). Default chrome until upstream fix.
     // titleBarStyle: "hiddenInset",
@@ -217,6 +236,47 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+  if (process.platform !== "darwin") {
+    Menu.setApplicationMenu(null);
+    win.setMenuBarVisibility(false);
+  }
+  win.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown" || !win || win.isDestroyed()) return;
+    const accel = process.platform === "darwin" ? input.meta : input.control;
+    if (accel && !input.alt) {
+      if (input.key === "+" || input.key === "=" || input.code === "NumpadAdd") {
+        event.preventDefault();
+        applyZoom(win, win.webContents.getZoomFactor() + ZOOM_STEP);
+        return;
+      }
+      if (input.key === "-" || input.key === "_" || input.code === "NumpadSubtract") {
+        event.preventDefault();
+        applyZoom(win, win.webContents.getZoomFactor() - ZOOM_STEP);
+        return;
+      }
+      if (input.key === "0" || input.code === "Numpad0") {
+        event.preventDefault();
+        applyZoom(win, 1.0);
+        return;
+      }
+    }
+    if (process.platform !== "darwin") {
+      if (input.key === "F12" || (input.control && input.shift && input.key.toLowerCase() === "i")) {
+        event.preventDefault();
+        win.webContents.toggleDevTools();
+        return;
+      }
+      if (input.key === "F11") {
+        event.preventDefault();
+        win.setFullScreen(!win.isFullScreen());
+        return;
+      }
+      if (isDev && (input.key === "F5" || (input.control && input.key.toLowerCase() === "r"))) {
+        event.preventDefault();
+        win.webContents.reload();
+      }
+    }
   });
   win.on("closed", () => {
     win = null;
@@ -280,6 +340,20 @@ async function checkForUpdates() {
 
 ipcMain.handle("update:check", checkForUpdates);
 ipcMain.handle("app:get-locale", () => app.getLocale());
+ipcMain.handle("zoom:get", () =>
+  win && !win.isDestroyed() ? clampZoom(win.webContents.getZoomFactor()) : 1.0,
+);
+ipcMain.handle("zoom:set", (_e, factor: number) =>
+  win && !win.isDestroyed() ? applyZoom(win, Number(factor)) : 1.0,
+);
+ipcMain.handle("zoom:step", (_e, delta: number) =>
+  win && !win.isDestroyed()
+    ? applyZoom(win, win.webContents.getZoomFactor() + Number(delta))
+    : 1.0,
+);
+ipcMain.handle("zoom:reset", () =>
+  win && !win.isDestroyed() ? applyZoom(win, 1.0) : 1.0,
+);
 ipcMain.on("update:open", (_e, url) => {
   if (typeof url === "string" && url.startsWith("https://")) shell.openExternal(url);
 });

@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, Copy, Download, Eye, EyeOff, History, Images, Maximize2, Music, PanelLeftOpen, Play, RotateCcw, Scissors, Wrench, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, Copy, Download, Eye, EyeOff, History, Images, Maximize2, Minus, Music, PanelLeftOpen, Play, Plus, RotateCcw, Scissors, Wrench, X } from "lucide-react";
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountBalancesResponse,
@@ -253,6 +253,59 @@ export default function App() {
   const appliedWfIdRef = useRef<string>("");
 
   const [activeJobs, setActiveJobs] = useState<JobRecord[]>([]);
+  const [zoomFactor, setZoomFactor] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem("iviau.uiZoom"));
+      if (Number.isFinite(raw) && raw >= 0.5 && raw <= 2.0) return Math.round(raw * 100) / 100;
+    } catch {
+      /* ignore */
+    }
+    return 1.0;
+  });
+  const hasDesktopZoom = Boolean((window as { forgehub?: ForgehubBridge }).forgehub?.setZoom);
+
+  useEffect(() => {
+    const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
+    if (!bridge?.setZoom) return;
+    let cancelled = false;
+    bridge.setZoom(zoomFactor).then((applied) => {
+      if (!cancelled && Number.isFinite(applied)) setZoomFactor(applied);
+    }).catch(() => {});
+    const unsubscribe = bridge.onZoomChanged?.((next) => {
+      if (cancelled || !Number.isFinite(next)) return;
+      setZoomFactor(next);
+      try {
+        localStorage.setItem("iviau.uiZoom", String(next));
+      } catch {
+        /* ignore */
+      }
+    });
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.deltaY === 0) return;
+      e.preventDefault();
+      if (e.deltaY < 0) {
+        void bridge.zoomIn?.();
+      } else {
+        void bridge.zoomOut?.();
+      }
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+      window.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+
+  const handleDesktopZoomIn = useCallback(() => {
+    void (window as { forgehub?: ForgehubBridge }).forgehub?.zoomIn?.();
+  }, []);
+  const handleDesktopZoomOut = useCallback(() => {
+    void (window as { forgehub?: ForgehubBridge }).forgehub?.zoomOut?.();
+  }, []);
+  const handleDesktopZoomReset = useCallback(() => {
+    void (window as { forgehub?: ForgehubBridge }).forgehub?.zoomReset?.();
+  }, []);
   const [accountBalances, setAccountBalances] = useState<AccountBalancesResponse | null>(null);
   const [refreshingBalanceProvider, setRefreshingBalanceProvider] = useState<"all" | BalanceProvider | null>(null);
   const refreshBalances = useCallback(async (force = false, provider?: BalanceProvider) => {
@@ -3773,6 +3826,38 @@ export default function App() {
               <EyeOff size={11} />
               <span>{t.hideOutputs}</span>
             </button>
+          )}
+          {hasDesktopZoom && (
+            <div className="flex items-center rounded border border-border/60 bg-bg/60">
+              <button
+                type="button"
+                onClick={handleDesktopZoomOut}
+                disabled={zoomFactor <= 0.5}
+                title={t.zoomOut}
+                aria-label={t.zoomOut}
+                className="flex h-5 w-5 items-center justify-center rounded-l text-muted transition-colors hover:bg-panel-hover hover:text-ink disabled:opacity-40"
+              >
+                <Minus size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={handleDesktopZoomReset}
+                title={t.zoomReset}
+                className="flex h-5 min-w-[40px] items-center justify-center px-1 text-[10px] font-medium tabular-nums text-muted transition-colors hover:bg-panel-hover hover:text-ink"
+              >
+                {Math.round(zoomFactor * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={handleDesktopZoomIn}
+                disabled={zoomFactor >= 2.0}
+                title={t.zoomIn}
+                aria-label={t.zoomIn}
+                className="flex h-5 w-5 items-center justify-center rounded-r text-muted transition-colors hover:bg-panel-hover hover:text-ink disabled:opacity-40"
+              >
+                <Plus size={11} />
+              </button>
+            </div>
           )}
         </div>
       </footer>

@@ -172,3 +172,19 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Acceptance Criteria:**
   - [ ] Pass resolved workflow Markdown doc into `ChatDrawer` / `/chat` prompt context when available.
   - [ ] Add `PUT /workflows/{workflow_id}/doc` (restricted to custom workflows) and an editor/preview tab in `WorkflowStudioView.tsx`.
+
+### [P2] PyInstaller & Local Desktop Build Speed Optimizations (`iviau-ai-studio-build.ps1`, `.github/workflows/release.yml`, `package.json`)
+- **Type:** Improvement
+- **Status:** Open
+- **Context:** After removing `numpy` (~26.3 MB) and `imageio-ffmpeg` (~100.5 MB) from `backend-dist`, several build-time and packaging optimizations remain unimplemented, and a full `iviau-ai-studio-build.ps1` portable `.exe` build has not yet been run to measure the resulting `.exe` footprint.
+- **Acceptance Criteria:**
+  - [ ] Make PyInstaller `--clean` optional (`-CleanBackend` switch) in `iviau-ai-studio-build.ps1` so incremental local builds reuse the `backend-build` cache.
+  - [ ] Standardize `.github/workflows/release.yml` and `forgehub-app/package.json` (`backend:bundle`) on PyInstaller `--onedir` instead of `--onefile` to eliminate double-extraction overhead on app startup.
+  - [ ] Add an optional faster local packaging mode (e.g., `-Target dir` / configurable `electron-builder` compression level) in `iviau-ai-studio-build.ps1`, and run a full portable `.exe` rebuild to record the new final artifact size.
+
+### [P3] Evaluate Tauri vs Electron if Sub-80 MB Portable Footprint Is Required
+- **Type:** Improvement
+- **Status:** Open
+- **Context:** Desktop packaging currently uses Electron + PyInstaller `--onedir`. If future distribution goals require a portable executable smaller than ~80 MB beyond Python dependency trimming, a shell migration to Tauri could be evaluated.
+- **Acceptance Criteria:**
+  - [ ] Benchmark the Electron portable `.exe` size after `numpy` and `imageio-ffmpeg` removal, and assess Tauri WebView parity/IPC migration cost before committing to a rewrite.

@@ -30,6 +30,9 @@ export interface Translations {
   outputsTitle: string;
   hideOutputs: string;
   showOutputs: string;
+  zoomIn: string;
+  zoomOut: string;
+  zoomReset: string;
   outputsHiddenNotice: string;
   filter_all: string;
   filter_image: string;
@@ -1144,6 +1147,9 @@ export const translations: Record<Language, Translations> = {
     outputsTitle: "Outputs",
     hideOutputs: "Hide outputs",
     showOutputs: "Show outputs",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    zoomReset: "Reset zoom (100%)",
     outputsHiddenNotice: "Output media hidden",
     filter_all: "All",
     filter_image: "Images",
@@ -2234,6 +2240,9 @@ export const translations: Record<Language, Translations> = {
     outputsTitle: "Output",
     hideOutputs: "Nascondi output",
     showOutputs: "Mostra output",
+    zoomIn: "Ingrandisci",
+    zoomOut: "Riduci",
+    zoomReset: "Ripristina zoom (100%)",
     outputsHiddenNotice: "Media output nascosti",
     filter_all: "Tutti",
     filter_image: "Immagini",
@@ -3324,6 +3333,9 @@ export const translations: Record<Language, Translations> = {
     outputsTitle: "Salidas",
     hideOutputs: "Ocultar salidas",
     showOutputs: "Mostrar salidas",
+    zoomIn: "Acercar",
+    zoomOut: "Alejar",
+    zoomReset: "Restablecer zoom (100%)",
     outputsHiddenNotice: "Medios de salida ocultos",
     filter_all: "Todo",
     filter_image: "Imágenes",
@@ -4414,6 +4426,9 @@ export const translations: Record<Language, Translations> = {
     outputsTitle: "Saídas",
     hideOutputs: "Ocultar saídas",
     showOutputs: "Mostrar saídas",
+    zoomIn: "Aumentar zoom",
+    zoomOut: "Diminuir zoom",
+    zoomReset: "Restaurar zoom (100%)",
     outputsHiddenNotice: "Mídias de saída ocultas",
     filter_all: "Tudo",
     filter_image: "Imagens",

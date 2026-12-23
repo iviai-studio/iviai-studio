@@ -12,13 +12,13 @@ wildcard trees (pmp/act/amzn -> __pmp/act/amzn__) and plain .txt lists.
 import fnmatch
 import math
 import os
+import random
 import re
 import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import numpy as np
 import yaml
 
 from forgehub_backend.config import SETTINGS
@@ -233,7 +233,7 @@ class WildcardLoader:
             return ""
         cls.load()
         text = cls._remove_comments(text)
-        random_gen = np.random.default_rng(seed)
+        random_gen = random.Random(seed)
         for _ in range(100):
             original = text
             text = cls.QUANTIFIER_RE.sub(
@@ -419,7 +419,7 @@ class WildcardLoader:
         return [key for key in keys if key.startswith(f"{pattern}/")]
 
     @classmethod
-    def _replace_wildcards(cls, text: str, random_gen: np.random.Generator,
+    def _replace_wildcards(cls, text: str, random_gen: random.Random,
                            usage: Optional[Dict[str, Dict[str, int]]], factor: float) -> Tuple[str, int]:
         replacements = 0
         for match in list(cls.WILDCARD_RE.finditer(text)):
@@ -434,7 +434,7 @@ class WildcardLoader:
         return text, replacements
 
     @classmethod
-    def _process_option_group(cls, match: re.Match, random_gen: np.random.Generator,
+    def _process_option_group(cls, match: re.Match, random_gen: random.Random,
                               usage: Optional[Dict[str, Dict[str, int]]], factor: float) -> str:
         options = match.group(1).split("|")
         select_range = None
@@ -461,22 +461,41 @@ class WildcardLoader:
         return separator.join(selected)
 
     @classmethod
-    def _choose(cls, options: List[str], key: str, random_gen: np.random.Generator,
+    def _choose(cls, options: List[str], key: str, random_gen: random.Random,
                 usage: Optional[Dict[str, Dict[str, int]]], factor: float) -> str:
         return cls._choose_many(options, key, 1, random_gen, usage, factor)[0]
 
     @classmethod
-    def _choose_many(cls, options: List[str], key: str, count: int, random_gen: np.random.Generator,
+    def _choose_many(cls, options: List[str], key: str, count: int, random_gen: random.Random,
                      usage: Optional[Dict[str, Dict[str, int]]], factor: float) -> List[str]:
         weights, clean = cls._parse_probabilities(options)
         if usage is not None and factor < 1.0:
             counts = usage.get(key, {})
             weights = [weight * factor ** counts.get(value.strip(), 0) for weight, value in zip(weights, clean)]
-        total = sum(weights)
-        probabilities = None if total <= 0 else np.asarray(weights, dtype=float) / total
         count = min(count, len(clean))
-        indices = np.atleast_1d(random_gen.choice(len(clean), size=count, replace=False, p=probabilities))
-        selected = [clean[int(index)] for index in indices]
+        pool = list(zip(clean, weights))
+        selected: List[str] = []
+        for _ in range(count):
+            pos_total = sum(w for _, w in pool if w > 0)
+            if pos_total > 0:
+                target = random_gen.uniform(0.0, pos_total)
+                acc = 0.0
+                last_pos = 0
+                chosen_idx = 0
+                for idx, (_, w) in enumerate(pool):
+                    if w <= 0:
+                        continue
+                    last_pos = idx
+                    acc += w
+                    if target <= acc:
+                        chosen_idx = idx
+                        break
+                else:
+                    chosen_idx = last_pos
+            else:
+                chosen_idx = random_gen.randrange(len(pool))
+            val, _ = pool.pop(chosen_idx)
+            selected.append(val)
         if usage is not None:
             bucket = usage.setdefault(key, {})
             for value in selected:
@@ -515,13 +534,13 @@ class WildcardLoader:
 
     @staticmethod
     def _select_count(select_range: Tuple[int, int], option_count: int,
-                      random_gen: np.random.Generator) -> int:
+                      random_gen: random.Random) -> int:
         low, high = sorted(select_range)
         low = min(max(0, low), option_count)
         high = min(max(0, high), option_count)
         if low >= high:
             return low
-        return int(random_gen.integers(low, high + 1))
+        return random_gen.randint(low, high)
 
     @staticmethod
     def _key_normalize(text: str) -> str:

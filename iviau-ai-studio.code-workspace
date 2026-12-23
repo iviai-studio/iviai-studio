@@ -1,10 +1,10 @@
 {
 	"folders": [
 		{
-			"path": "../runpod-forgehub"
+			"path": "./"
 		},
 		{
-			"path": "./"
+			"path": "../iviau-server"
 		}
 	],
 	"settings": {}

@@ -82,7 +82,7 @@ iviau-ai-studio.bat stop                     :: stop the background server
 Local desktop packaging:
 
 ```powershell
-.\forgehub-build.ps1 -Target portable
+.\iviau-ai-studio-build.ps1 -Target portable
 ```
 
 ---
@@ -94,6 +94,8 @@ Both `IVIAU_*` (preferred) and legacy `FORGEHUB_*` variables are supported seaml
 - `IVIAU_HOST` / `IVIAU_PORT` (fallback: `FORGEHUB_HOST` / `FORGEHUB_PORT`) — backend bind (default `0.0.0.0:8484`)
 - `IVIAU_DATA_DIR` (fallback: `FORGEHUB_DATA_DIR`) — custom data directory for settings, SQLite DB, and outputs
 - `IVIAU_WILDCARD_DIRS` (fallback: `FORGEHUB_WILDCARD_DIRS`) — override bundled wildcard directories
+- `IVIAU_FFMPEG_BIN` (fallback: `FORGEHUB_FFMPEG_BIN`) — explicit path to a local `ffmpeg` binary
+- `IVIAU_FFMPEG_AUTO_DOWNLOAD` (fallback: `FORGEHUB_FFMPEG_AUTO_DOWNLOAD`, default `1`) — set to `0` to disable on-demand static FFmpeg download into `<default_data_dir>/bin`
 - `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID`, `COMFY_CLOUD_API_KEY` — cloud provider credentials
 
 ---
