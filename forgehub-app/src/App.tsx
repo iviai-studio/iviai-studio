@@ -262,11 +262,26 @@ export default function App() {
     }
     return 1.0;
   });
-  const hasDesktopZoom = Boolean((window as { forgehub?: ForgehubBridge }).forgehub?.setZoom);
+
+  const applyBrowserZoom = useCallback((factor: number) => {
+    const next = Math.round(Math.min(2.0, Math.max(0.5, factor)) * 100) / 100;
+    document.documentElement.style.zoom = next === 1 ? "" : String(next);
+    setZoomFactor(next);
+    try {
+      localStorage.setItem("iviau.uiZoom", String(next));
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   useEffect(() => {
     const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
-    if (!bridge?.setZoom) return;
+    if (!bridge?.setZoom) {
+      document.documentElement.style.zoom = zoomFactor === 1 ? "" : String(zoomFactor);
+      return () => {
+        document.documentElement.style.zoom = "";
+      };
+    }
     let cancelled = false;
     bridge.setZoom(zoomFactor).then((applied) => {
       if (!cancelled && Number.isFinite(applied)) setZoomFactor(applied);
@@ -297,15 +312,30 @@ export default function App() {
     };
   }, []);
 
-  const handleDesktopZoomIn = useCallback(() => {
-    void (window as { forgehub?: ForgehubBridge }).forgehub?.zoomIn?.();
-  }, []);
-  const handleDesktopZoomOut = useCallback(() => {
-    void (window as { forgehub?: ForgehubBridge }).forgehub?.zoomOut?.();
-  }, []);
-  const handleDesktopZoomReset = useCallback(() => {
-    void (window as { forgehub?: ForgehubBridge }).forgehub?.zoomReset?.();
-  }, []);
+  const handleUiZoomIn = useCallback(() => {
+    const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
+    if (bridge?.zoomIn) {
+      void bridge.zoomIn();
+    } else {
+      applyBrowserZoom(zoomFactor + 0.1);
+    }
+  }, [applyBrowserZoom, zoomFactor]);
+  const handleUiZoomOut = useCallback(() => {
+    const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
+    if (bridge?.zoomOut) {
+      void bridge.zoomOut();
+    } else {
+      applyBrowserZoom(zoomFactor - 0.1);
+    }
+  }, [applyBrowserZoom, zoomFactor]);
+  const handleUiZoomReset = useCallback(() => {
+    const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
+    if (bridge?.zoomReset) {
+      void bridge.zoomReset();
+    } else {
+      applyBrowserZoom(1.0);
+    }
+  }, [applyBrowserZoom]);
   const [accountBalances, setAccountBalances] = useState<AccountBalancesResponse | null>(null);
   const [refreshingBalanceProvider, setRefreshingBalanceProvider] = useState<"all" | BalanceProvider | null>(null);
   const refreshBalances = useCallback(async (force = false, provider?: BalanceProvider) => {
@@ -3827,38 +3857,36 @@ export default function App() {
               <span>{t.hideOutputs}</span>
             </button>
           )}
-          {hasDesktopZoom && (
-            <div className="flex items-center rounded border border-border/60 bg-bg/60">
-              <button
-                type="button"
-                onClick={handleDesktopZoomOut}
-                disabled={zoomFactor <= 0.5}
-                title={t.zoomOut}
-                aria-label={t.zoomOut}
-                className="flex h-5 w-5 items-center justify-center rounded-l text-muted transition-colors hover:bg-panel-hover hover:text-ink disabled:opacity-40"
-              >
-                <Minus size={11} />
-              </button>
-              <button
-                type="button"
-                onClick={handleDesktopZoomReset}
-                title={t.zoomReset}
-                className="flex h-5 min-w-[40px] items-center justify-center px-1 text-[10px] font-medium tabular-nums text-muted transition-colors hover:bg-panel-hover hover:text-ink"
-              >
-                {Math.round(zoomFactor * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={handleDesktopZoomIn}
-                disabled={zoomFactor >= 2.0}
-                title={t.zoomIn}
-                aria-label={t.zoomIn}
-                className="flex h-5 w-5 items-center justify-center rounded-r text-muted transition-colors hover:bg-panel-hover hover:text-ink disabled:opacity-40"
-              >
-                <Plus size={11} />
-              </button>
-            </div>
-          )}
+          <div className="flex items-center rounded border border-border/60 bg-bg/60">
+            <button
+              type="button"
+              onClick={handleUiZoomOut}
+              disabled={zoomFactor <= 0.5}
+              title={t.zoomOut}
+              aria-label={t.zoomOut}
+              className="flex h-5 w-5 items-center justify-center rounded-l text-muted transition-colors hover:bg-panel-hover hover:text-ink disabled:opacity-40"
+            >
+              <Minus size={11} />
+            </button>
+            <button
+              type="button"
+              onClick={handleUiZoomReset}
+              title={t.zoomReset}
+              className="flex h-5 min-w-[40px] items-center justify-center px-1 text-[10px] font-medium tabular-nums text-muted transition-colors hover:bg-panel-hover hover:text-ink"
+            >
+              {Math.round(zoomFactor * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={handleUiZoomIn}
+              disabled={zoomFactor >= 2.0}
+              title={t.zoomIn}
+              aria-label={t.zoomIn}
+              className="flex h-5 w-5 items-center justify-center rounded-r text-muted transition-colors hover:bg-panel-hover hover:text-ink disabled:opacity-40"
+            >
+              <Plus size={11} />
+            </button>
+          </div>
         </div>
       </footer>
       {continuePickModal && (
