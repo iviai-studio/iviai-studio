@@ -428,6 +428,9 @@ async def get_settings():
         "translator_gemini_api_key_set": bool(SETTINGS.translator_gemini_api_key),
         "translator_gemini_model": SETTINGS.translator_gemini_model,
         "translator_gcloud_monthly_chars": _get_translator_gcloud_chars(),
+        "browser_mode": SETTINGS.browser_mode,
+        "browser_executable": SETTINGS.browser_executable,
+        "browser_args": SETTINGS.browser_args,
         **get_data_dir_info(),
     }
 
@@ -3842,6 +3845,33 @@ async def open_outputs_dir_route(
     if body and body.open_on_host:
         revealed = await asyncio.to_thread(reveal_path_on_host, outputs_dir, is_dir=True)
     return RevealOutputResponse(path=str(outputs_dir), revealed=revealed)
+
+
+@app.get("/system/update-check")
+async def system_update_check(request: Request):
+    from forgehub_backend.desktop_native import check_for_updates, require_local_request
+
+    require_local_request(request)
+    return await asyncio.to_thread(check_for_updates)
+
+
+@app.post("/system/select-directory")
+async def system_select_directory(request: Request, body: dict | None = None):
+    from forgehub_backend.desktop_native import require_local_request, select_directory_native
+
+    require_local_request(request)
+    default_path = str((body or {}).get("default_path") or "").strip() or None
+    return await asyncio.to_thread(select_directory_native, default_path)
+
+
+@app.post("/system/open-path")
+async def system_open_path(request: Request, body: dict | None = None):
+    from forgehub_backend.desktop_native import open_path_native, require_local_request
+
+    require_local_request(request)
+    target = str((body or {}).get("path") or "").strip()
+    ok = await asyncio.to_thread(open_path_native, target)
+    return {"ok": ok}
 
 
 @app.post("/outputs/{filename}/rename")

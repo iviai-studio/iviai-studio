@@ -1185,10 +1185,13 @@ export default function App() {
 
   const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
   useEffect(() => {
-    bridge?.checkForUpdates?.()
+    const check = bridge?.checkForUpdates
+      ? bridge.checkForUpdates()
+      : client.checkForUpdates();
+    check
       .then((i) => { if (!i.upToDate && !i.error) setUpdate(i); })
       .catch(() => {});
-  }, []);
+  }, [client]);
 
   // Two-note completion chime — Web Audio, no asset needed.
   const playDone = useCallback(() => {
@@ -3701,7 +3704,18 @@ export default function App() {
         />
       )}
 
-      {onboarding && <OnboardingWizard client={client} onDone={() => setOnboarding(false)} />}
+      {onboarding && (
+        <OnboardingWizard
+          client={client}
+          onDone={(opts) => {
+            setOnboarding(false);
+            if (opts?.openRunpodCenter) {
+              setAppMode("runpod");
+              void refreshBalances(true, "runpod");
+            }
+          }}
+        />
+      )}
 
       <SettingsDialog
         client={client}

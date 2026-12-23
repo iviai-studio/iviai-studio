@@ -75,8 +75,9 @@ export default function ExportMediaModal({
   if (!open) return null;
 
   async function pickFolder() {
-    if (!bridge?.selectDirectory) return;
-    const res = await bridge.selectDirectory(destDir || undefined);
+    const res = bridge?.selectDirectory
+      ? await bridge.selectDirectory(destDir || undefined)
+      : await client.selectDirectory(destDir || undefined);
     if (!res.canceled && res.path) {
       setDestDir(res.path);
       try {
@@ -232,16 +233,14 @@ export default function ExportMediaModal({
                 placeholder={t.exportDestPlaceholder}
                 className="min-w-0 flex-1 rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 font-mono text-[11px] text-text outline-none placeholder:text-faint focus:border-accent/60"
               />
-              {bridge?.selectDirectory && (
-                <button
-                  type="button"
-                  disabled={running}
-                  onClick={() => void pickFolder()}
-                  className="shrink-0 rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 text-[11px] font-medium text-text transition-colors hover:border-accent/50 hover:text-accent-hover disabled:opacity-40"
-                >
-                  {t.exportBrowse}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => void pickFolder()}
+                className="shrink-0 rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 text-[11px] font-medium text-text transition-colors hover:border-accent/50 hover:text-accent-hover disabled:opacity-40"
+              >
+                {t.exportBrowse}
+              </button>
             </div>
           </div>
 
@@ -310,16 +309,20 @@ export default function ExportMediaModal({
                   {result.errors.slice(0, 3).join("; ")}
                 </div>
               )}
-              {bridge?.openPath && (
-                <button
-                  type="button"
-                  onClick={() => void bridge.openPath?.(result.destination_dir)}
-                  className="inline-flex items-center gap-1 rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25"
-                >
-                  <FolderOpen size={11} />
-                  <span>{t.exportOpenDest}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (bridge?.openPath) {
+                    void bridge.openPath(result.destination_dir);
+                  } else {
+                    void client.openPath(result.destination_dir);
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25"
+              >
+                <FolderOpen size={11} />
+                <span>{t.exportOpenDest}</span>
+              </button>
             </div>
           )}
         </div>

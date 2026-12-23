@@ -471,3 +471,28 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Remove `imageio-ffmpeg` from `pyproject.toml` and PyInstaller builds (`--exclude-module imageio_ffmpeg`). Add `forgehub_backend/ffmpeg_manager.py` to resolve FFmpeg in order: `IVIAU_FFMPEG_BIN`/`FORGEHUB_FFMPEG_BIN` → system `PATH` & common paths → `SETTINGS.default_data_dir / "bin"` → optional dev `imageio_ffmpeg` → thread-safe on-demand download of static gzipped binaries from `eugeneware/ffmpeg-static` (`b6.1.1`) using `certifi` SSL context, atomic replace, and a 5-minute failure cooldown (toggleable via `IVIAU_FFMPEG_AUTO_DOWNLOAD=0`). Cache in `default_data_dir/bin` rather than a custom `data_dir` so binaries remain fast and executable even when media storage lives on a network share.
 - **Alternatives Considered:** Continuing to bundle `imageio-ffmpeg` in every installer; caching downloaded binaries inside user-configured `data_dir`; requiring manual user FFmpeg installation.
 - **Consequences:** Saves ~100.5 MB uncompressed in `backend-dist` while preserving zero-config out-of-the-box video editor and thumbnail support; first video operation without a system FFmpeg requires internet access (unless `IVIAU_FFMPEG_BIN` is set).
+
+---
+
+## ADR-040: Standalone Browser + System Tray Executable Replacing Bundled Electron
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** Even after removing `numpy` (~26.3 MB) and `imageio-ffmpeg` (~100.5 MB), bundling Electron (Chromium + Node.js) kept the Windows portable executable near ~90–100 MB and slowed local packaging via `electron-builder`. Meanwhile, the FastAPI backend already served the built frontend (`StaticFiles`), and desktop workstations always have one or more browsers installed (often with user-preferred profiles or incognito workflows).
+- **Decision:** Package IVIAU AI Studio as a standalone PyInstaller executable (`packaging/backend_entry.py` → `forgehub_backend/launcher.py`, `iviau-ai-studio-build.ps1`) that bundles Python backend + `frontend/dist` + `workflows`/`wildcards`/`docs`/`icons` without Electron:
+  1. Replace remaining Electron-only IPC helpers with loopback-only endpoints (`forgehub_backend/desktop_native.py`: `GET /system/update-check`, `POST /system/select-directory`, `POST /system/open-path`) protected by `require_local_request` (loopback IP + `Origin` validation) and wire browser fallbacks in the frontend (alongside browser CSS `zoom` for Status Bar zoom controls).
+  2. Manage server lifecycle via a lightweight `pystray` (49 KB) System Tray icon (*Open IVIAU AI Studio*, *Open Data Folder*, *Open Logs*, *Quit*), `--noconsole` log redirection, and single-instance detection (`127.0.0.1:8484/wildcards`).
+  3. Support configurable browser launching (`browser_mode`: `default`, `app` via Chromium `--app={url}`, `custom` executable + CLI args with `{url}` placeholder, or `none`) in `settings.json`, UI Settings, env vars, and CLI flags.
+- **Alternatives Considered:** Keeping Electron; migrating the desktop shell to Tauri (Rust).
+- **Consequences:** Shrinks the portable Windows `.exe` from **148.8 MB** to **28.6 MB** (~80.8% reduction), cuts clean build time to ~44s (~34s incremental with `-SkipFrontend`), lowers RAM usage, and enables custom browser profiles/incognito/app-mode launches while keeping legacy Electron sidecar mode backward-compatible (`FORGEHUB_FRONTEND_DIR=""`).
+
+---
+
+## ADR-041: Streamlined 2-Step Onboarding Wizard Redirecting to RunPod Control Center
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** The original 5-step `OnboardingWizard` walked new users through external RunPod web console instructions (creating a Network Volume, deploying Serverless workers from RunPod Hub, and manually attaching volumes), which became obsolete once the unified **RunPod Control Center** (`RunpodControlCenterView.tsx`) gained full volume, pod, and serverless provisioning inside IVIAU.
+- **Decision:** Reduce `OnboardingWizard.tsx` to 2 steps (**1. Language** → **2. RunPod API key**). On saving the API key, close the wizard, switch directly to `appMode = "runpod"` (RunPod Control Center), and refresh the RunPod account balance; clicking *Skip* closes the wizard without switching modes.
+- **Alternatives Considered:** Keeping external console links in steps 3–5 alongside RunPod Control Center.
+- **Consequences:** Faster first-run experience that guides users immediately into IVIAU's native RunPod provisioning UI.

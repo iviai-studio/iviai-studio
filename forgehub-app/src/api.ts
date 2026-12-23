@@ -862,6 +862,8 @@ export interface DescribeImageResponse {
   endpoint_id: string;
 }
 
+export type BrowserLaunchMode = "default" | "app" | "custom" | "none";
+
 export interface ForgeHubSettings {
   runpod_endpoint_id: string;
   runpod_api_key_set: boolean;
@@ -899,6 +901,9 @@ export interface ForgeHubSettings {
   translator_gemini_api_key_set?: boolean;
   translator_gemini_model?: string;
   translator_gcloud_monthly_chars?: number;
+  browser_mode?: BrowserLaunchMode;
+  browser_executable?: string;
+  browser_args?: string;
   data_dir?: string;
   default_data_dir?: string;
   configured_data_dir?: string;
@@ -2287,6 +2292,27 @@ export class ForgeHubClient {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ open_on_host: openOnHost }),
     });
+  }
+
+  async checkForUpdates(): Promise<UpdateInfo> {
+    return this.request<UpdateInfo>("/system/update-check");
+  }
+
+  async selectDirectory(defaultPath?: string): Promise<{ canceled: boolean; path?: string }> {
+    return this.request<{ canceled: boolean; path?: string }>("/system/select-directory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ default_path: defaultPath ?? "" }),
+    });
+  }
+
+  async openPath(targetPath: string): Promise<boolean> {
+    const res = await this.request<{ ok: boolean }>("/system/open-path", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: targetPath }),
+    });
+    return Boolean(res.ok);
   }
 
   async renameOutput(

@@ -155,6 +155,9 @@ _SETTINGS_KEYS = (
     "translator_google_cloud_key",
     "translator_gemini_api_key",
     "translator_gemini_model",
+    "browser_mode",
+    "browser_executable",
+    "browser_args",
 )
 
 
@@ -277,6 +280,10 @@ class Settings:
         self.translator_google_cloud_key = _env("TRANSLATOR_GOOGLE_CLOUD_KEY", "").strip()
         self.translator_gemini_api_key = _env("TRANSLATOR_GEMINI_API_KEY", "").strip()
         self.translator_gemini_model = _env("TRANSLATOR_GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        raw_browser_mode = _env("BROWSER_MODE", "default").strip().lower()
+        self.browser_mode = raw_browser_mode if raw_browser_mode in ("default", "app", "custom", "none") else "default"
+        self.browser_executable = _env("BROWSER_EXECUTABLE", "").strip()
+        self.browser_args = _env("BROWSER_ARGS", "").strip()
         self.favorite_workflows: list[str] = []
         self.favorites_only_default: bool = False
         self.lang: str = "en"
@@ -444,6 +451,12 @@ def apply_overrides(data: dict):
             val = str(value).strip().lower()
             if val in ("auto", "runpod_volume", "cloudflare_r2", "off"):
                 setattr(SETTINGS, key, val)
+        elif key == "browser_mode":
+            val = str(value).strip().lower()
+            if val in ("default", "app", "custom", "none"):
+                setattr(SETTINGS, key, val)
+        elif key in ("browser_executable", "browser_args"):
+            setattr(SETTINGS, key, str(value).strip())
         elif key in ("runpod_s3_endpoint", "runpod_s3_region", "runpod_s3_bucket", "runpod_s3_datacenter"):
             setattr(SETTINGS, key, str(value).strip())
         else:
@@ -482,7 +495,7 @@ def save_overrides(data: dict):
             else:
                 current.pop(k, None)
                 SETTINGS.comfy_cloud_base_url = "https://cloud.comfy.org"
-        elif k in ("runpod_s3_endpoint", "runpod_s3_region", "runpod_s3_bucket", "runpod_s3_datacenter") and isinstance(v, str):
+        elif k in ("runpod_s3_endpoint", "runpod_s3_region", "runpod_s3_bucket", "runpod_s3_datacenter", "browser_executable", "browser_args") and isinstance(v, str):
             cleaned = v.strip()
             if cleaned:
                 current[k] = cleaned

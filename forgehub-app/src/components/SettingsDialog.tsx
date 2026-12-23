@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  BrowserLaunchMode,
   DataDirSource,
   EnhancerEngine,
   ForgeHubClient,
@@ -75,6 +76,9 @@ interface SavedSnapshot {
   s3Bucket: string;
   s3Datacenter: string;
   batchConcurrency: number;
+  browserMode: BrowserLaunchMode;
+  browserExecutable: string;
+  browserArgs: string;
 }
 
 interface Props {
@@ -213,6 +217,9 @@ export default function SettingsDialog({
 
   const [batchConcurrency, setBatchConcurrency] = useState(1);
   const [batchConcurrencyInput, setBatchConcurrencyInput] = useState("1");
+  const [browserMode, setBrowserMode] = useState<BrowserLaunchMode>("default");
+  const [browserExecutable, setBrowserExecutable] = useState("");
+  const [browserArgs, setBrowserArgs] = useState("");
   const [remoteEndpointKind, setRemoteEndpointKind] = useState<"serverless" | "pod" | "">("");
   const [, setRemoteEndpointName] = useState("");
   const [detectedEndpointId, setDetectedEndpointId] = useState("");
@@ -252,6 +259,9 @@ export default function SettingsDialog({
     s3Bucket: "",
     s3Datacenter: "",
     batchConcurrency: 1,
+    browserMode: "default",
+    browserExecutable: "",
+    browserArgs: "",
   });
 
   const [dataDirInfo, setDataDirInfo] = useState<{
@@ -476,6 +486,15 @@ export default function SettingsDialog({
     const loadedConc = clampConcurrency(Number(s.batch_concurrency ?? 1) || 1);
     setBatchConcurrency(loadedConc);
     setBatchConcurrencyInput(String(loadedConc));
+    const loadedBrowserMode: BrowserLaunchMode =
+      s.browser_mode === "app" || s.browser_mode === "custom" || s.browser_mode === "none"
+        ? s.browser_mode
+        : "default";
+    const loadedBrowserExec = s.browser_executable ?? "";
+    const loadedBrowserArgs = s.browser_args ?? "";
+    setBrowserMode(loadedBrowserMode);
+    setBrowserExecutable(loadedBrowserExec);
+    setBrowserArgs(loadedBrowserArgs);
     setS3AccessId("");
     setS3AccessSecret("");
     setEndpoints([]);
@@ -499,6 +518,9 @@ export default function SettingsDialog({
       s3Bucket: s.runpod_s3_bucket,
       s3Datacenter: s.runpod_s3_datacenter,
       batchConcurrency: loadedConc,
+      browserMode: loadedBrowserMode,
+      browserExecutable: loadedBrowserExec,
+      browserArgs: loadedBrowserArgs,
     });
 
     const trimmedEp = (s.runpod_endpoint_id || "").trim();
@@ -876,7 +898,12 @@ export default function SettingsDialog({
     enhancerSendImages !== savedSnapshot.enhancerSendImages ||
     Boolean(llmKey);
 
-  const hasPendingBackendChanges = runpodDirty || comfyCloudDirty || llmDirty;
+  const localDirty =
+    browserMode !== savedSnapshot.browserMode ||
+    browserExecutable.trim() !== savedSnapshot.browserExecutable ||
+    browserArgs.trim() !== savedSnapshot.browserArgs;
+
+  const hasPendingBackendChanges = runpodDirty || comfyCloudDirty || llmDirty || localDirty;
 
   const navGroups: Array<{
     title: string;
@@ -978,6 +1005,9 @@ export default function SettingsDialog({
         runpod_s3_bucket: s3Bucket,
         runpod_s3_datacenter: s3Datacenter,
         batch_concurrency: safeConc,
+        browser_mode: browserMode,
+        browser_executable: browserExecutable.trim(),
+        browser_args: browserArgs.trim(),
       });
       setKeySet(s.runpod_api_key_set);
       setComfyCloudKeySet(Boolean(s.comfy_cloud_api_key_set));
@@ -1007,6 +1037,15 @@ export default function SettingsDialog({
           ? s.comfy_cloud_remote_cleanup
           : "off";
       setComfyCloudRemoteCleanup(savedRemoteCleanup);
+      const savedBrowserMode: BrowserLaunchMode =
+        s.browser_mode === "app" || s.browser_mode === "custom" || s.browser_mode === "none"
+          ? s.browser_mode
+          : "default";
+      const savedBrowserExec = s.browser_executable ?? "";
+      const savedBrowserArgs = s.browser_args ?? "";
+      setBrowserMode(savedBrowserMode);
+      setBrowserExecutable(savedBrowserExec);
+      setBrowserArgs(savedBrowserArgs);
       setSavedSnapshot({
         endpointId: s.runpod_endpoint_id,
         comfyCloudBaseUrl: savedComfyUrl,
@@ -1023,6 +1062,9 @@ export default function SettingsDialog({
         s3Bucket: s.runpod_s3_bucket,
         s3Datacenter: s.runpod_s3_datacenter,
         batchConcurrency: clampConcurrency(Number(s.batch_concurrency ?? safeConc)),
+        browserMode: savedBrowserMode,
+        browserExecutable: savedBrowserExec,
+        browserArgs: savedBrowserArgs,
       });
       onSaved(s.runpod_endpoint_id, s);
       onClose();
@@ -1426,60 +1468,126 @@ export default function SettingsDialog({
                   </div>
                 </div>
 
-                {bridge?.checkForUpdates && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elev/40 px-4 py-3">
-                    <div>
-                      <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-                        {t.appUpdatesSection}
+                <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 px-4 py-3">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                      Browser Launcher
+                    </div>
+                    <div className="text-[11px] text-faint">
+                      Controls which browser opens when starting the standalone executable.
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {(
+                      [
+                        { id: "default", label: "System default" },
+                        { id: "app", label: "App window" },
+                        { id: "custom", label: "Custom" },
+                        { id: "none", label: "Headless" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setBrowserMode(opt.id)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                          browserMode === opt.id
+                            ? "border-accent/60 bg-accent/15 text-accent-hover"
+                            : "border-border bg-panel text-muted hover:text-text"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {browserMode === "custom" && (
+                    <div className="space-y-2.5 pt-1">
+                      <div>
+                        <Label>Browser executable</Label>
+                        <TextInput
+                          value={browserExecutable}
+                          onChange={(e) => setBrowserExecutable(e.target.value)}
+                          placeholder="C:\Program Files\Google\Chrome\Application\chrome.exe"
+                          className="font-mono text-[12px]"
+                        />
                       </div>
-                      <div className="text-[12px] font-medium text-text">
-                        ForgeHub{upd?.current ? ` v${upd.current}` : ""}
+                      <div>
+                        <Label>Command-line arguments</Label>
+                        <TextInput
+                          value={browserArgs}
+                          onChange={(e) => setBrowserArgs(e.target.value)}
+                          placeholder='--profile-directory="Profile 2" --incognito {url}'
+                          className="font-mono text-[12px]"
+                        />
+                        <div className="mt-1 text-[10px] text-faint">
+                          Use <code className="text-muted">{"{url}"}</code> where the studio URL should be inserted (appended automatically if omitted).
+                        </div>
                       </div>
                     </div>
-                    <span className="flex items-center gap-2 text-[11px]">
-                      {upd?.error && (
-                        <span className="text-danger" title={upd.error}>
-                          {t.updateFailed}
-                          {upd.error !== "failed" ? ` (${upd.error})` : ""}
-                        </span>
-                      )}
-                      {upd?.noReleases && (
-                        <span className="text-muted">{format(t.updateNoReleases, upd.current)}</span>
-                      )}
-                      {upd?.upToDate && !upd?.noReleases && (
-                        <span className="text-muted">{format(t.updateUpToDate, upd.current)}</span>
-                      )}
-                      {upd && !upd.upToDate && !upd.noReleases && !upd.error && (
-                        <button
-                          type="button"
-                          onClick={() => bridge.openExternal?.(upd.downloadUrl ?? upd.releaseUrl ?? "")}
-                          className="font-semibold text-accent hover:underline"
-                        >
-                          v{upd.latest} → {t.updateDownload}
-                        </button>
-                      )}
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elev/40 px-4 py-3">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                      {t.appUpdatesSection}
+                    </div>
+                    <div className="text-[12px] font-medium text-text">
+                      IVIAU AI Studio{upd?.current ? ` v${upd.current}` : ""}
+                    </div>
+                  </div>
+                  <span className="flex items-center gap-2 text-[11px]">
+                    {upd?.error && (
+                      <span className="text-danger" title={upd.error}>
+                        {t.updateFailed}
+                        {upd.error !== "failed" ? ` (${upd.error})` : ""}
+                      </span>
+                    )}
+                    {upd?.noReleases && (
+                      <span className="text-muted">{format(t.updateNoReleases, upd.current)}</span>
+                    )}
+                    {upd?.upToDate && !upd?.noReleases && (
+                      <span className="text-muted">{format(t.updateUpToDate, upd.current)}</span>
+                    )}
+                    {upd && !upd.upToDate && !upd.noReleases && !upd.error && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          setUpdChecking(true);
-                          setUpd(null);
-                          try {
-                            setUpd(await bridge.checkForUpdates!());
-                          } catch {
-                            setUpd({ error: "failed" });
-                          } finally {
-                            setUpdChecking(false);
-                          }
+                        onClick={() => {
+                          const url = upd.downloadUrl ?? upd.releaseUrl ?? "";
+                          if (!url) return;
+                          if (bridge?.openExternal) bridge.openExternal(url);
+                          else window.open(url, "_blank", "noopener,noreferrer");
                         }}
-                        disabled={updChecking}
-                        className="flex items-center gap-1 font-semibold text-accent hover:underline disabled:opacity-50"
+                        className="font-semibold text-accent hover:underline"
                       >
-                        <RefreshCw size={10} className={updChecking ? "animate-spin" : ""} />
-                        {t.updateCheck}
+                        v{upd.latest} → {t.updateDownload}
                       </button>
-                    </span>
-                  </div>
-                )}
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setUpdChecking(true);
+                        setUpd(null);
+                        try {
+                          setUpd(
+                            bridge?.checkForUpdates
+                              ? await bridge.checkForUpdates()
+                              : await client.checkForUpdates()
+                          );
+                        } catch {
+                          setUpd({ error: "failed" });
+                        } finally {
+                          setUpdChecking(false);
+                        }
+                      }}
+                      disabled={updChecking}
+                      className="flex items-center gap-1 font-semibold text-accent hover:underline disabled:opacity-50"
+                      >
+                      <RefreshCw size={10} className={updChecking ? "animate-spin" : ""} />
+                      {t.updateCheck}
+                    </button>
+                  </span>
+                </div>
               </div>
             )}
 
@@ -1553,22 +1661,20 @@ export default function SettingsDialog({
                           placeholder={t.dataDirPlaceholder}
                           className="font-mono text-[12px]"
                         />
-                        {bridge?.selectDirectory && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            disabled={switchingDir}
-                            onClick={async () => {
-                              const res = await bridge.selectDirectory!(
-                                dataDirInput || dataDirInfo.active
-                              );
-                              if (!res.canceled && res.path) setDataDirInput(res.path);
-                            }}
-                            className="shrink-0 px-3 py-1.5 text-[12px]"
-                          >
-                            {t.dataDirBrowse}
-                          </Button>
-                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={switchingDir}
+                          onClick={async () => {
+                            const res = bridge?.selectDirectory
+                              ? await bridge.selectDirectory(dataDirInput || dataDirInfo.active)
+                              : await client.selectDirectory(dataDirInput || dataDirInfo.active);
+                            if (!res.canceled && res.path) setDataDirInput(res.path);
+                          }}
+                          className="shrink-0 px-3 py-1.5 text-[12px]"
+                        >
+                          {t.dataDirBrowse}
+                        </Button>
                       </div>
                     </div>
 
