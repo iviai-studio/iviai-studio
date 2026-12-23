@@ -158,17 +158,28 @@ _SETTINGS_KEYS = (
 )
 
 
+def _env(suffix: str, default: str = "") -> str:
+    """Read IVIAU_<suffix> first, falling back to legacy FORGEHUB_<suffix>."""
+    val = os.getenv(f"IVIAU_{suffix}")
+    if val is not None:
+        return val
+    legacy = os.getenv(f"FORGEHUB_{suffix}")
+    if legacy is not None:
+        return legacy
+    return default
+
+
 class Settings:
     def __init__(self):
-        self.app_host = os.getenv("FORGEHUB_HOST", "0.0.0.0")
-        self.app_port = int(os.getenv("FORGEHUB_PORT", "8484"))
-        self.workflow_dir = Path(os.getenv("FORGEHUB_WORKFLOW_DIR", "/workspace/workflows"))
+        self.app_host = _env("HOST", "0.0.0.0")
+        self.app_port = int(_env("PORT", "8484"))
+        self.workflow_dir = Path(_env("WORKFLOW_DIR", "/workspace/workflows"))
         self.base_workflow_dir = self.workflow_dir
-        self.max_upload_mb = int(os.getenv("FORGEHUB_MAX_UPLOAD_MB", "256"))
-        self.max_chat_images = int(os.getenv("FORGEHUB_MAX_CHAT_IMAGES", "3"))
-        self.max_image_pixels = int(os.getenv("FORGEHUB_MAX_IMAGE_PIXELS", "1024"))
-        self.cors_origins = [origin.strip() for origin in os.getenv("FORGEHUB_CORS_ORIGINS", "*").split(",") if origin.strip()]
-        self.log_level = os.getenv("FORGEHUB_LOG_LEVEL", "INFO").upper()
+        self.max_upload_mb = int(_env("MAX_UPLOAD_MB", "256"))
+        self.max_chat_images = int(_env("MAX_CHAT_IMAGES", "3"))
+        self.max_image_pixels = int(_env("MAX_IMAGE_PIXELS", "1024"))
+        self.cors_origins = [origin.strip() for origin in _env("CORS_ORIGINS", "*").split(",") if origin.strip()]
+        self.log_level = _env("LOG_LEVEL", "INFO").upper()
         # Jobs run on a RunPod serverless endpoint or a Pod exposing the same /run + /status API.
         self.runpod_api_key = os.getenv("RUNPOD_API_KEY", "")
         self.runpod_endpoint_id = os.getenv("RUNPOD_ENDPOINT_ID", "")
@@ -186,9 +197,9 @@ class Settings:
         self.comfy_cloud_remote_cleanup = raw_cleanup if raw_cleanup in ("off", "outputs", "all") else "off"
         self.runpod_poll_interval = float(os.getenv("RUNPOD_POLL_INTERVAL", "5"))
         self.runpod_job_timeout = int(os.getenv("RUNPOD_JOB_TIMEOUT", "1800"))
-        self.max_concurrent_downloads = max(1, int(os.getenv("FORGEHUB_MAX_CONCURRENT_DOWNLOADS", "3")))
-        self.max_outputs_limit = max(50, int(os.getenv("FORGEHUB_MAX_OUTPUTS_LIMIT", "500")))
-        self.batch_concurrency = max(1, min(50, int(os.getenv("FORGEHUB_BATCH_CONCURRENCY", "1"))))
+        self.max_concurrent_downloads = max(1, int(_env("MAX_CONCURRENT_DOWNLOADS", "3")))
+        self.max_outputs_limit = max(50, int(_env("MAX_OUTPUTS_LIMIT", "500")))
+        self.batch_concurrency = max(1, min(50, int(_env("BATCH_CONCURRENCY", "1"))))
         # Optional S3-compatible offload for large outputs (job outputs over
         # ~10MB come back as presigned URLs instead of base64 — RunPod drops
         # results over ~20MB). Points at the endpoint's network volume S3 API.
@@ -212,17 +223,17 @@ class Settings:
         if not self.runpod_s3_endpoint and self.runpod_s3_datacenter and self.runpod_s3_mode in ("auto", "runpod_volume"):
             self.runpod_s3_endpoint = f"https://s3api-{self.runpod_s3_datacenter.lower()}.runpod.io/"
 
-        # Default/bootstrap data folder (%APPDATA%\ForgeHub under Electron, or data/ standalone).
-        default_dir_env = (os.getenv("FORGEHUB_DEFAULT_DATA_DIR") or "").strip()
+        # Default/bootstrap data folder (%APPDATA%\IVIAU AI Studio under Electron, or data/ standalone).
+        default_dir_env = _env("DEFAULT_DATA_DIR", "").strip()
         if default_dir_env:
             self.default_data_dir = _expand_user_path(default_dir_env).resolve()
             self.bootstrap_settings_file = self.default_data_dir / "settings.json"
             self.default_storage_dir = self.default_data_dir / "storage"
         else:
-            env_settings = os.getenv("FORGEHUB_SETTINGS_FILE", "data/settings.json")
+            env_settings = _env("SETTINGS_FILE", "data/settings.json")
             self.bootstrap_settings_file = _expand_user_path(env_settings).resolve()
             self.default_data_dir = self.bootstrap_settings_file.parent.resolve()
-            env_storage = (os.getenv("FORGEHUB_STORAGE_DIR") or "").strip()
+            env_storage = _env("STORAGE_DIR", "").strip()
             self.default_storage_dir = (
                 _expand_user_path(env_storage).resolve()
                 if env_storage
@@ -234,8 +245,8 @@ class Settings:
         self.data_dir = self.default_data_dir
         self.storage_dir = self.default_storage_dir
         self.settings_file = self.bootstrap_settings_file
-        self.cli_data_dir = (os.getenv("FORGEHUB_CLI_DATA_DIR") or "").strip()
-        self.env_data_dir = (os.getenv("FORGEHUB_DATA_DIR") or "").strip()
+        self.cli_data_dir = _env("CLI_DATA_DIR", "").strip()
+        self.env_data_dir = _env("DATA_DIR", "").strip()
         self.configured_data_dir = ""
         self.data_dir_source = "default"
         self.data_dir_fallback = False
@@ -246,26 +257,26 @@ class Settings:
         # Optional chat/prompt-assist endpoint. In serverless mode there is no
         # persistent ComfyUI, so chat is disabled unless this points somewhere
         # (e.g. a running pod exposing /qwenvl/chat).
-        self.chat_base_url = os.getenv("FORGEHUB_CHAT_BASE_URL", "")
+        self.chat_base_url = _env("CHAT_BASE_URL", "")
         # Alternative: any OpenAI-compatible /v1 endpoint (Ollama :11434/v1,
         # llama.cpp server :8080/v1, OpenRouter...). Takes precedence over
         # chat_base_url when set — no ComfyUI/QwenVL-Mod needed.
-        self.chat_llm_url = os.getenv("FORGEHUB_CHAT_LLM_URL", "").rstrip("/")
-        self.chat_llm_model = os.getenv("FORGEHUB_CHAT_LLM_MODEL", "openrouter/free")
-        self.chat_llm_key = os.getenv("FORGEHUB_CHAT_LLM_KEY", "")
-        raw_default_engine = os.getenv("FORGEHUB_ENHANCER_DEFAULT_ENGINE", "qwenvl").strip().lower()
+        self.chat_llm_url = _env("CHAT_LLM_URL", "").rstrip("/")
+        self.chat_llm_model = _env("CHAT_LLM_MODEL", "openrouter/free")
+        self.chat_llm_key = _env("CHAT_LLM_KEY", "")
+        raw_default_engine = _env("ENHANCER_DEFAULT_ENGINE", "qwenvl").strip().lower()
         self.enhancer_default_engine = raw_default_engine if raw_default_engine in ("qwenvl", "prompt_assist") else "qwenvl"
-        self.enhancer_send_images = os.getenv("FORGEHUB_ENHANCER_SEND_IMAGES", "true").strip().lower() not in ("0", "false", "no", "off")
-        self.translator_native_lang = os.getenv("FORGEHUB_TRANSLATOR_NATIVE_LANG", "auto").strip() or "auto"
-        raw_t_provider = os.getenv("FORGEHUB_TRANSLATOR_PROVIDER", "google_free").strip().lower()
+        self.enhancer_send_images = _env("ENHANCER_SEND_IMAGES", "true").strip().lower() not in ("0", "false", "no", "off")
+        self.translator_native_lang = _env("TRANSLATOR_NATIVE_LANG", "auto").strip() or "auto"
+        raw_t_provider = _env("TRANSLATOR_PROVIDER", "google_free").strip().lower()
         self.translator_provider = (
             raw_t_provider
             if raw_t_provider in ("google_free", "google_cloud", "gemini", "llm")
             else "google_free"
         )
-        self.translator_google_cloud_key = os.getenv("FORGEHUB_TRANSLATOR_GOOGLE_CLOUD_KEY", "").strip()
-        self.translator_gemini_api_key = os.getenv("FORGEHUB_TRANSLATOR_GEMINI_API_KEY", "").strip()
-        self.translator_gemini_model = os.getenv("FORGEHUB_TRANSLATOR_GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        self.translator_google_cloud_key = _env("TRANSLATOR_GOOGLE_CLOUD_KEY", "").strip()
+        self.translator_gemini_api_key = _env("TRANSLATOR_GEMINI_API_KEY", "").strip()
+        self.translator_gemini_model = _env("TRANSLATOR_GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
         self.favorite_workflows: list[str] = []
         self.favorites_only_default: bool = False
         self.lang: str = "en"
@@ -277,14 +288,14 @@ class Settings:
         self.last_workflow_id: str = ""
         # TagForge wildcard directories for prompt expansion
         # done server-side before the job reaches ComfyUI/RunPod.
-        self._bundled_wildcard_dirs = os.getenv("FORGEHUB_BUNDLED_WILDCARDS") or (
+        self._bundled_wildcard_dirs = _env("BUNDLED_WILDCARDS") or (
             "wildcards" if Path("wildcards").is_dir() else ""
         )
-        self.wildcard_dirs = os.getenv("FORGEHUB_WILDCARD_DIRS") or self._bundled_wildcard_dirs
+        self.wildcard_dirs = _env("WILDCARD_DIRS") or self._bundled_wildcard_dirs
         # Directory with the built frontend (index.html + assets). When set and
-        # valid, the backend serves the ForgeHub GUI at "/".
-        self.frontend_dir = os.getenv(
-            "FORGEHUB_FRONTEND_DIR",
+        # valid, the backend serves the IVIAU AI Studio GUI at "/".
+        self.frontend_dir = _env(
+            "FRONTEND_DIR",
             str(Path(__file__).resolve().parent.parent / "forgehub-app" / "dist"),
         )
 
@@ -518,8 +529,8 @@ def resolve_and_load_data_dir(cli_data_dir: str | None = None) -> dict[str, Any]
     if cli_data_dir is not None:
         SETTINGS.cli_data_dir = cli_data_dir.strip()
     else:
-        SETTINGS.cli_data_dir = (os.getenv("FORGEHUB_CLI_DATA_DIR") or "").strip()
-    SETTINGS.env_data_dir = (os.getenv("FORGEHUB_DATA_DIR") or "").strip()
+        SETTINGS.cli_data_dir = _env("CLI_DATA_DIR", "").strip()
+    SETTINGS.env_data_dir = _env("DATA_DIR", "").strip()
     SETTINGS.configured_data_dir = read_bootstrap_data_dir()
 
     raw_candidate = ""

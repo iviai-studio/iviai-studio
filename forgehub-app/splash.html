@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>ForgeHub</title>
+  <title>IVIAU AI Studio</title>
   <style>
     :root {
-      --bg: #0b0812;
-      --violet: #8b5cf6;
-      --magenta: #d946ef;
+      --bg: #0b0f1b;
+      --cyan: #2ce5df;
+      --violet: #9d63f5;
+      --coral: #fd8785;
       --text: #cfc9e0;
     }
     * { margin: 0; box-sizing: border-box; }
@@ -20,15 +21,20 @@
       align-items: center;
       justify-content: center;
       flex-direction: column;
-      gap: 28px;
+      gap: 20px;
       user-select: none;
       -webkit-app-region: drag;
     }
+    .logo {
+      width: 148px;
+      height: 148px;
+      object-fit: contain;
+    }
     .title {
-      font-size: 34px;
+      font-size: 24px;
       font-weight: 700;
-      letter-spacing: 0.12em;
-      background: linear-gradient(90deg, var(--violet), var(--magenta));
+      letter-spacing: 0.14em;
+      background: linear-gradient(90deg, var(--cyan), var(--violet), var(--coral));
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
@@ -37,7 +43,7 @@
       width: 300px;
       height: 4px;
       border-radius: 999px;
-      background: rgba(139, 92, 246, 0.15);
+      background: rgba(157, 99, 245, 0.18);
       overflow: hidden;
       position: relative;
     }
@@ -48,7 +54,7 @@
       width: 40%;
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, var(--violet), var(--magenta));
+      background: linear-gradient(90deg, var(--cyan), var(--violet), var(--coral));
       animation: slide 1.2s ease-in-out infinite;
     }
     @keyframes slide {
@@ -57,12 +63,13 @@
     }
     .status {
       font-size: 13px;
-      color: rgba(207, 201, 224, 0.65);
+      color: rgba(207, 201, 224, 0.7);
     }
   </style>
 </head>
 <body>
-  <div class="title">FORGEHUB</div>
+  <img class="logo" src="./icons/icon.png" alt="IVIAU AI Studio" />
+  <div class="title">IVIAU AI STUDIO</div>
   <div class="bar"></div>
   <div class="status" id="status">Starting backend…</div>
   <script>

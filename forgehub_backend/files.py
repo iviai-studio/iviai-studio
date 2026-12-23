@@ -441,11 +441,13 @@ def probe_s3_connection(
 META_KEYWORD = "forgehub"
 _EMBEDDABLE_CONTAINER = (".mp4", ".mov", ".webm", ".mkv", ".mp3", ".wav", ".flac", ".ogg", ".m4a")
 _META_SUFFIX = ".meta.json"
-PROJECT_SUFFIX = ".fhproj.json"
+PROJECT_SUFFIX = ".iviauproj.json"
+LEGACY_PROJECT_SUFFIX = ".fhproj.json"
+_PROJECT_SUFFIXES = (PROJECT_SUFFIX, LEGACY_PROJECT_SUFFIX)
 
 
 def is_sidecar_filename(name: str) -> bool:
-    return name.endswith((_META_SUFFIX, PROJECT_SUFFIX))
+    return name.endswith((_META_SUFFIX, *_PROJECT_SUFFIXES))
 
 
 def project_path_for(video_path: Path) -> Path:
@@ -453,12 +455,13 @@ def project_path_for(video_path: Path) -> Path:
 
 
 def find_project_path_for(video_path: Path) -> Path | None:
-    stem_cand = project_path_for(video_path)
-    if stem_cand.is_file():
-        return stem_cand
-    full_cand = video_path.parent / f"{video_path.name}{PROJECT_SUFFIX}"
-    if full_cand.is_file():
-        return full_cand
+    for suffix in _PROJECT_SUFFIXES:
+        stem_cand = video_path.parent / f"{video_path.stem}{suffix}"
+        if stem_cand.is_file():
+            return stem_cand
+        full_cand = video_path.parent / f"{video_path.name}{suffix}"
+        if full_cand.is_file():
+            return full_cand
     return None
 
 

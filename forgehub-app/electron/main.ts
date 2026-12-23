@@ -143,7 +143,7 @@ async function startBackend(): Promise<void> {
       const cfg = await fetchBackendConfig();
       if (cfg?.data_dir && normalizePathForCompare(cfg.data_dir) !== normalizePathForCompare(cliDataDir)) {
         const msg = `Backend already running with data_dir '${cfg.data_dir}' (ignoring --data-dir '${cliDataDir}')`;
-        console.warn(`[ForgeHub] ${msg}`);
+        console.warn(`[IVIAU AI Studio] ${msg}`);
         backendStatus(msg);
         return;
       }
@@ -239,9 +239,9 @@ function createWindow() {
 async function checkForUpdates() {
   const current = app.getVersion();
   try {
-    const res = await fetch("https://api.github.com/repos/marcoscmonteiro/ForgeHub/releases/latest", {
+    const res = await fetch("https://api.github.com/repos/iviau-ai-studio/iviau-ai-studio/releases/latest", {
       headers: {
-        "User-Agent": "ForgeHub",
+        "User-Agent": "IVIAU-AI-Studio",
         Accept: "application/vnd.github+json",
       },
       signal: AbortSignal.timeout(10_000),
@@ -332,7 +332,7 @@ ipcMain.handle("zip:build", async (_e, args?: { name?: string; files?: Array<{ n
     }
     const zip = zipSync(entries, { level: 6 });
     const res = await dialog.showSaveDialog({
-      defaultPath: args?.name || "forgehub-outputs.zip",
+      defaultPath: args?.name || "iviau-outputs.zip",
       filters: [{ name: "Zip", extensions: ["zip"] }],
     });
     if (res.canceled || !res.filePath) return { ok: false, canceled: true };

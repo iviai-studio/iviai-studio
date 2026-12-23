@@ -111,14 +111,14 @@ export default function CreateComputeModal({
   const [populateMode, setPopulateMode] = useState(false);
   const [autoPopulate, setAutoPopulate] = useState(false);
   const [autoTerminate, setAutoTerminate] = useState(true);
-  const [name, setName] = useState("forgehub-gpu-pod");
+  const [name, setName] = useState("iviau-gpu-pod");
 
   // Docker Hub tags
   const [dockerTags, setDockerTags] = useState<RunpodDockerTag[]>([]);
   const [loadingTags, setLoadingTags] = useState(false);
   const [useCustomImage, setUseCustomImage] = useState(false);
-  const [selectedImage, setSelectedImage] = useState("marcoscmonteiro/runpod-forgehub:runpod-forgehub-v1.8.1");
-  const [customImage, setCustomImage] = useState("marcoscmonteiro/runpod-forgehub:latest");
+  const [selectedImage, setSelectedImage] = useState("marcoscmonteiro/iviau-server:latest");
+  const [customImage, setCustomImage] = useState("marcoscmonteiro/iviau-server:latest");
 
   // Volumes + inline creation
   const [selectedVolumeId, setSelectedVolumeId] = useState("");
@@ -170,21 +170,21 @@ export default function CreateComputeModal({
       setPopulateMode(true);
       setAutoPopulate(true);
       setAutoTerminate(true);
-      setName("forgehub-populate-storage");
+      setName("iviau-populate-storage");
       setReadOnly(false);
     } else if (preset === "pod_cpu") {
       setServiceType("pod");
       setComputeMode("cpu");
       setPopulateMode(false);
       setAutoPopulate(false);
-      setName("forgehub-cpu-maintenance");
+      setName("iviau-cpu-maintenance");
       setReadOnly(false);
     } else if (preset === "serverless") {
       setServiceType("serverless");
       setComputeMode("gpu");
       setPopulateMode(false);
       setAutoPopulate(false);
-      setName("forgehub-serverless");
+      setName("iviau-serverless");
       setReadOnly(true);
       setWorkersMin("0");
       setWorkersMax("2");
@@ -195,7 +195,7 @@ export default function CreateComputeModal({
       setComputeMode("gpu");
       setPopulateMode(false);
       setAutoPopulate(false);
-      setName("forgehub-gpu-pod");
+      setName("iviau-gpu-pod");
       setReadOnly(true);
     }
   }, []);
@@ -386,10 +386,10 @@ export default function CreateComputeModal({
           name:
             name.trim() ||
             (populateMode
-              ? "forgehub-populate-storage"
+              ? "iviau-populate-storage"
               : computeMode === "cpu"
-                ? "forgehub-cpu-maintenance"
-                : "forgehub-gpu-pod"),
+                ? "iviau-cpu-maintenance"
+                : "iviau-gpu-pod"),
           imageName: effectiveImage,
           ports: ports.length > 0 ? ports : ["8000/http", "8188/http", "22/tcp"],
           env,
@@ -418,7 +418,7 @@ export default function CreateComputeModal({
         }
       } else {
         const spec: Record<string, unknown> = {
-          name: name.trim() || "forgehub-serverless",
+          name: name.trim() || "iviau-serverless",
           image: effectiveImage,
           type: "QUEUE",
           workers: {
@@ -580,7 +580,7 @@ export default function CreateComputeModal({
                   value={customImage}
                   onChange={(e) => setCustomImage(e.target.value)}
                   className="w-full font-mono text-[11px]"
-                  placeholder="marcoscmonteiro/runpod-forgehub:..."
+                  placeholder="marcoscmonteiro/iviau-server:..."
                 />
               ) : (
                 <select

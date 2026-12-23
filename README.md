@@ -1,181 +1,105 @@
-# ForgeHub
+# IVIAU AI Studio
 
-![ForgeHub](img/banner.jpeg)
+<p align="center">
+  <img src="img/banner.png" alt="IVIAU AI Studio" width="760" />
+</p>
 
-[![Release](https://img.shields.io/github/v/release/huchukato/ForgeHub)](https://github.com/huchukato/ForgeHub/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/huchukato/ForgeHub/total)](https://github.com/huchukato/ForgeHub/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue)](#-download-desktop-app)
-[![Runpod](https://img.shields.io/badge/Runpod-Serverless-6931D8)](https://runpod.io)
-[![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20React%20%2B%20Electron-009688)](#-frontend)
+[![Website](https://img.shields.io/badge/website-iviau.org-2ce5df)](https://iviau.org)
+[![Release](https://img.shields.io/github/v/release/iviau-ai-studio/iviau-ai-studio)](https://github.com/iviau-ai-studio/iviau-ai-studio/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](#-download-desktop-app)
+[![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20React%20%2B%20Electron-9d63f5)](#-quick-start-from-source)
+[![License](https://img.shields.io/badge/license-BSL%201.1%20%E2%86%92%20Apache%202.0-orange)](LICENSE)
 
-A desktop/web app for orchestrating ComfyUI workflows on **Runpod Serverless** endpoints and **RunPod Pods** — wildcard prompts, QwenVL prompt enhancer, drag-and-drop media uploads, autonomous job/batch queue, persistent submission history and paginated output gallery. Backend bundled: nothing else to install.
+**IVIAU AI Studio** (*Image, Video and Audio AI Studio*) is a desktop and web application for orchestrating **ComfyUI** workflows across **RunPod Serverless**, **RunPod Pods**, **RunPod Public Endpoints**, and **Comfy Cloud** — with autonomous job/batch queues, live SSE previews, a built-in RunPod Control Center, FTS5 media library, local timeline video editor, wildcard prompt expansion, QwenVL prompt enhancer, and bidirectional prompt translator.
 
-Companion to the workers: [runpod-qwen21](https://github.com/huchukato/runpod-qwen21) (Qwen Image 2.1 T2I/Edit + Pony) · [runpod-minimax-h3](https://github.com/huchukato/runpod-minimax-h3) (MiniMax H3 video+audio) · [runpod-ltx-25](https://github.com/huchukato/runpod-ltx-25) (LTX 2.5 video+audio: I2VA/T2VA, FL2VA, pose loops, Director). Both video workers also ship **RelayVSR x2** — one-step video upscaling for any input clip.
+Companion server repositories:
+- **[iviau-server](https://github.com/iviau-ai-studio/iviau-server)** — V2-only multi-model ComfyUI server (`ghcr.io/iviau-ai-studio/iviau-server` · `marcoscmonteiro/iviau-server`)
+- **[iviau-server-base](https://github.com/iviau-ai-studio/iviau-server-base)** — Clean CUDA 13.0 + PyTorch 2.10 + ComfyUI base image
 
-It also ships built-in **RunPod Cloud** workflows — [RunPod Public Endpoints](https://docs.runpod.io/public-endpoints/reference) that run with just your API key, no endpoint to deploy, billed per use:
+---
 
-| Workflow | What it does | Price |
-| --- | --- | --- |
-| Nano Banana 2 Edit | Multi-image editing (up to 14 refs), up to 4K | $0.0875–0.175/img |
-| Z-Image Turbo T2I | Fast 6B text-to-image | $0.005/img |
-| Flux Schnell T2I | FLUX draft generation | $0.0024/MP |
-| Flux Dev T2I | FLUX flagship quality | $0.02/MP |
-| Seedream 4.0 T2I | ByteDance text-to-image | $0.027/img |
-| Chatterbox Turbo TTS | Text-to-speech, 20 voices + voice clone | $0.001/s |
-| Minimax Speech 02 HD | HD TTS with emotion control | $0.05/1K chars |
+## Screenshots
 
-Prompt assist (Settings → LLM service) can also run on RunPod LLMs — **Qwen3 32B** and **Moonshot Kimi** — reusing the same API key.
+<!-- SCREENSHOT: Main Workspace & Live Preview -->
+> *[Placeholder — Add screenshot of the Main Workspace & Live Preview]*
 
-## ✨ Fork enhancements & fixes
+<!-- SCREENSHOT: RunPod Control Center -->
+> *[Placeholder — Add screenshot of the RunPod Control Center]*
 
-Improvements and bug fixes added on top of upstream (`origin/main`):
+<!-- SCREENSHOT: Media Library & Local Video Editor -->
+> *[Placeholder — Add screenshot of the Media Library & Video Editor]*
 
-- **RunPod Pod URL support** — Connect directly to running RunPod Pods (`https://<pod-id>-8000.proxy.runpod.net` or `http://...`) alongside Serverless endpoints, with automatic Pod discovery in **Settings → Detect from account** (`[Pod]` / `[Serverless]` labels).
-- **Autonomous background JobManager & safe concurrent downloads** — Job polling and output downloads run autonomously in backend background tasks and are persisted in SQLite (`data/storage/jobs.db`, WAL mode), surviving browser refreshes, tab closures, workflow switches, and backend restarts. Large HTTP and SigV4-signed RunPod S3 outputs stream directly to disk in 256 KB chunks via hidden temp files, use atomic collision-free filenames across parallel workers, deduplicate concurrent polls (single-flight), cap concurrent downloads (`FORGEHUB_MAX_CONCURRENT_DOWNLOADS`), support cooperative mid-stream cancellation, and preserve active jobs when updating settings (`PUT /settings`).
-- **Per-job progress bar & unified submission history** — `ActiveJobsBar` shows each running job individually (`queued` / `generating` / `downloading` with byte/% progress, elapsed time, summed cost, and individual cancel). `JobsHistoryDrawer` records all submissions (succeeded, failed, and cancelled) with execution time, download size, error details, call parameters, clickable image/video thumbnails opening in the Lightbox, one-time migration of legacy outputs, and one-click **Import to form** (restoring workflow, raw wildcards, and existing input media). The Prompt card's quick *History* popover is unified on the same store.
-- **Repeatable batch execution (`1–500` runs)** — Compact repeat selector next to **Execute** (with clear button, dark-themed steppers, and auto-reset to `1` on reload/model switch) powered by a persistent backend batch runner. Features configurable max concurrency (`Batch concurrency`, default `1`, adjustable `1–10` in Settings), fresh per-iteration wildcard expansion, a 5-consecutive-failure circuit breaker, restart resume, configurable large-batch confirmation threshold (default `20`, `0 = never ask`), and **Stop pending** (halts remaining runs while letting in-flight jobs finish or be cancelled individually).
-- **Server-side outputs pagination & dual gallery modes** — Removed the 200-item output cap via `GET /outputs?limit=&offset=&kind=` with server-side media-type filtering (`all` / `image` / `video` / `audio`) and accurate Hero filmstrip `+N` totals. Choose between **Continuous list** *(default, Load more)* and **Paged** (`Prev` / `Page X / Y` / `Next`) modes with configurable page sizes (`40`, `100`, `200`, `500`) in Settings.
-- **Per-workflow draft persistence & UI controls** — Switching between models or reloading preserves each workflow's form parameters, uploaded image slots, and prompt traces in `localStorage` (`Reset defaults` restores only the active workflow). Added a persisted **Hide / Show outputs** privacy toggle across the Hero panel, Gallery, Lightbox, and Job History.
-- **Windows lifecycle launcher** — Added `forgehub.bat` (`start`, `restart`, `stop`, `status`, `logs`, `--build`, `--fg`, `--open`) for background server management on Windows.
-- **Key fixes** — Fixed `QwenImage21-T2I-Wildcards.meta.json` enhancer presets (`"QWEN › Txt2img"` and `"PONY › Natural Language"`) to match `QwenVL_Unified_PromptEnhancer`; fixed video and image thumbnails in both panels with Windows-safe concurrent generation, `0s` seek fallback for short videos, and a shared `OutputThumb` component.
+---
 
-## 📥 Download (desktop app)
+## Key Features
 
-Get the latest build from [Releases](https://github.com/huchukato/ForgeHub/releases/latest) — the backend is bundled, nothing else to install:
+- **Multi-Backend Execution:** Run V2 API workflows on **RunPod Serverless**, **RunPod Pods**, **RunPod Public Endpoints**, and **Comfy Cloud** (`cloud.comfy.org`).
+- **RunPod Control Center:** Provision and manage GPU Pods, CPU maintenance Pods, Serverless endpoints, live logs, S3/R2 offload, and Global/Network Volume model lifecycle.
+- **Autonomous Job & Batch Runner:** SQLite-persisted (`WAL` mode) background polling, streaming downloads (HTTP + SigV4 S3 + Cloudflare R2), repeatable batches (`1–500` runs) with configurable concurrency and circuit breaker, and unified submission history.
+- **Live Preview & Workflow Studio:** Real-time SSE preview frames with ETA/cost metrics, proactive preflight checks, V1→V2 workflow importer/transpiler, and interactive workflow guides.
+- **Media Library & Local Video Editor:** Paginated gallery, FTS5 search, tags, collections, A/B compare, privacy toggle, and a timeline video editor (`.iviauproj.json`, backward-compatible with `.fhproj.json`) with trim, speed/reverse/boomerang, xfade transitions, and lossless frame capture.
+- **Prompt Tooling:** Server-side wildcard expansion, QwenVL image descriptor & enhancer, OpenAI-compatible LLM prompt assist, and bidirectional prompt translator.
+
+---
+
+## Download (Desktop App)
+
+Get the latest build from [Releases](https://github.com/iviau-ai-studio/iviau-ai-studio/releases/latest) — the Python backend is bundled, nothing else to install:
 
 | Platform | File |
 | --- | --- |
-| macOS (Apple Silicon) | `ForgeHub-*-arm64.dmg` |
-| Windows | `ForgeHub.Setup.*.exe` |
-| Linux | `ForgeHub-*.AppImage` · `forgehub-app_*_amd64.deb` |
+| Windows | `IVIAU-AI-Studio-Setup-*-x64.exe` · `IVIAU-AI-Studio-*-x64-portable.exe` |
+| macOS (Apple Silicon) | `IVIAU-AI-Studio-*-arm64.dmg` |
+| Linux | `IVIAU-AI-Studio-*-x64.AppImage` · `IVIAU-AI-Studio-*-x64.deb` |
 
-Unsigned builds — how to open them:
+---
 
-- **macOS**: run `xattr -dr com.apple.quarantine /Applications/ForgeHub.app` (or right-click → Open), or install [Sentinel](https://github.com/alienator88/Sentinel-App) — `brew install --cask sentinel` — and drop the app on "Allow unsigned app to launch".
-- **Windows**: click "More info → Run anyway".
-
-Then set your Runpod API key in **Settings** — "Detect from account" lists your endpoints automatically.
-
-## ⚡ Quick start (from source)
+## Quick Start (From Source)
 
 **macOS / Linux**
 
 ```bash
-git clone https://github.com/huchukato/ForgeHub.git && cd ForgeHub
+git clone https://github.com/iviau-ai-studio/iviau-ai-studio.git && cd iviau-ai-studio
 ./start.sh
 ```
 
 **Windows**
 
 ```bat
-git clone https://github.com/huchukato/ForgeHub.git && cd ForgeHub
+git clone https://github.com/iviau-ai-studio/iviau-ai-studio.git && cd iviau-ai-studio
 start.bat
 ```
 
-For background service management on Windows, you can also use `forgehub.bat`:
+Background service management on Windows:
 
 ```bat
-forgehub.bat restart --build --open   :: stop, rebuild frontend, start in background and open browser
-forgehub.bat status                   :: check running PID and URL
-forgehub.bat logs                     :: tail backend logs
-forgehub.bat stop                     :: stop the background server
+iviau-ai-studio.bat restart --build --open   :: stop, rebuild frontend, start in background and open browser
+iviau-ai-studio.bat status                   :: check running PID and URL
+iviau-ai-studio.bat logs                     :: tail backend logs
+iviau-ai-studio.bat stop                     :: stop the background server
 ```
 
-The script handles everything: installs **uv** if missing, creates `.venv` and installs the backend (`pip install -e .`), runs `npm install` + frontend build, then starts on **http://127.0.0.1:8484**. On first run it copies `.env.example` → `.env`: fill it in (Runpod API key + endpoint id) and relaunch.
+Local desktop packaging:
 
-Options: `./start.sh --build` forces a frontend rebuild · `./start.sh --dev` starts backend + Vite dev server (:5173, hot reload).
-
-Prerequisites: only **Node.js** (for the frontend build) — everything else is handled by uv.
-
-## ☁️ Execution
-
-Jobs run on a RunPod Serverless endpoint or a compatible RunPod Pod URL: `/run` → autonomous backend `/status` polling → streamed HTTP / SigV4 S3 or base64 output saved atomically to `data/storage/outputs` and served from `/outputs/`. Active jobs, batches, and submission history are persisted in `data/storage/jobs.db`, so refreshes, closing the browser, or restarting the backend do not lose in-flight work. Set your API key + endpoint/Pod URL in Settings (or `.env`) — "Detect from account" lists both Serverless endpoints and running Pods automatically.
-
-Wildcard expansion (`__pmp/…__`, `__mmh3/…__`, `__ltx/…__`) and runtime selects happen backend-side (re-expanded per iteration in repeatable batches) — the `wildcards/` directory is bundled; override with `FORGEHUB_WILDCARD_DIRS` (colon-separated).
-
-The active jobs bar shows per-job phases (`queued`, `generating`, `downloading` with progress), batch progress, elapsed time, summed estimated cost (`~$X.XXX`), and individual cancellation.
-
-## 🔧 Environment variables
-
-- `FORGEHUB_HOST` / `FORGEHUB_PORT` — backend bind (default `0.0.0.0:8484`)
-- `RUNPOD_API_KEY` / `RUNPOD_ENDPOINT_ID` — serverless endpoint ID or direct Pod URL (`https://<pod-id>-8000.proxy.runpod.net`)
-- `RUNPOD_S3_ACCESS_ID` / `RUNPOD_S3_ACCESS_SECRET` / `RUNPOD_S3_BUCKET` / `RUNPOD_S3_DATACENTER` — optional RunPod network volume S3 offload (downloaded via SigV4) for large outputs
-- `FORGEHUB_STORAGE_DIR` — output/upload storage and `jobs.db` location (default `data/storage`)
-- `FORGEHUB_WILDCARD_DIRS` — wildcard dirs (default `./wildcards`)
-- `FORGEHUB_NO_WORKFLOW_SYNC` — set to `1` to disable automatic upstream workflow sync and use local `workflows/` edits directly
-- `FORGEHUB_MAX_CONCURRENT_DOWNLOADS` — max simultaneous output downloads/remuxes (default `3`)
-- `FORGEHUB_MAX_OUTPUTS_LIMIT` — max page size accepted by `GET /outputs` (default `500`)
-- `FORGEHUB_BATCH_CONCURRENCY` — default max concurrent jobs per batch (`1–10`, default `1`; also editable in Settings)
-- `FORGEHUB_CHAT_LLM_URL` / `FORGEHUB_CHAT_LLM_MODEL` / `FORGEHUB_CHAT_LLM_KEY` — optional prompt assist (OpenAI-compatible)
-- `FORGEHUB_CHAT_BASE_URL` — optional QwenVL-Mod `/qwenvl/chat` endpoint
-- `FORGEHUB_FRONTEND_DIR` — frontend dist served from `/`
-- `COMFY_CLOUD_API_KEY` — API key for Comfy Cloud (`cloud.comfy.org` v1 & v2)
-- `COMFY_CLOUD_BASE_URL` — Comfy Cloud base URL (default `https://cloud.comfy.org`)
-- `COMFY_CLOUD_SEND_PARTNER_KEY` — global opt-in (`true`/`false`, default `false`) to send `extra_data.api_key_comfy_org` for Partner Nodes
-- `COMFY_CLOUD_REMOTE_CLEANUP` — remote asset cleanup policy (`off` | `outputs` | `all`, default `off`)
-
-See `.env.example` for the full set.
-
-## 🖥️ Frontend
-
-```bash
-cd forgehub-app
-npm run dev            # Vite dev server
-npm run build          # production build (served by the backend)
-npm run electron:dev   # Electron desktop in dev
-npm run electron:build # dmg/exe via electron-builder
+```powershell
+.\forgehub-build.ps1 -Target portable
 ```
 
-The packaged desktop app spawns its own bundled backend on `127.0.0.1:8484` — nothing to configure. In `electron:dev` it loads the Vite dev server, so start the backend too (e.g. `./start.sh`).
+---
 
-## 🧩 Workflows
+## Environment Variables
 
-JSON files in ComfyUI **API format** (`Export API`), with an optional `.meta.json` for metadata/parameters:
+Both `IVIAU_*` (preferred) and legacy `FORGEHUB_*` variables are supported seamlessly:
 
-```json
-{
-  "id": "pony-txt2img",
-  "name": "Pony XL Txt2Img",
-  "category": "image",
-  "description": "Generate images with Pony Diffusion XL",
-  "tags": ["pony", "sdxl"],
-  "parameters": [],
-  "outputs": ["image"]
-}
-```
+- `IVIAU_HOST` / `IVIAU_PORT` (fallback: `FORGEHUB_HOST` / `FORGEHUB_PORT`) — backend bind (default `0.0.0.0:8484`)
+- `IVIAU_DATA_DIR` (fallback: `FORGEHUB_DATA_DIR`) — custom data directory for settings, SQLite DB, and outputs
+- `IVIAU_WILDCARD_DIRS` (fallback: `FORGEHUB_WILDCARD_DIRS`) — override bundled wildcard directories
+- `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID`, `COMFY_CLOUD_API_KEY` — cloud provider credentials
 
-Categories: free-form — use model names so the sidebar groups sensibly (e.g. `LTX 2.5`, `MiniMax H3`, `Qwen Image 2.1`, `Pony`, `RunPod Cloud`). Groups are collapsible in the sidebar.
+---
 
-### RunPod Public Endpoints
+## License & Attribution
 
-A meta can point at any [RunPod Public Endpoint](https://docs.runpod.io/public-endpoints/reference) — no dedicated endpoint, no ComfyUI graph, per-use billing on your RunPod account:
+**IVIAU AI Studio** is distributed under the **[Business Source License 1.1 (BSL 1.1)](LICENSE)** (automatically transitioning to **Apache License 2.0** 24 months after the first public release of each version).
 
-```json
-{
-  "id": "nanobanana2-edit",
-  "name": "Nano Banana 2 Edit",
-  "category": "RunPod Cloud",
-  "endpoint_id": "google-nano-banana-2-edit",
-  "public_endpoint": true,
-  "outputs": ["image"],
-  "parameters": [
-    { "key": "prompt", "label": "Edit instruction", "type": "text", "target": "job" },
-    { "key": "images", "type": "images", "target": "job", "max": 14 },
-    { "key": "resolution", "type": "select", "target": "job",
-      "default": "1k", "options": ["1k", "2k", "4k"] }
-  ]
-}
-```
-
-- `public_endpoint: true` — the workflow `.json` is just `{}`; every `target: "job"` parameter is sent 1:1 in the job `input`, empty values are dropped, and `images` go base64.
-- The job output is normalized from the endpoint's shape (`output.result`, `output.image_url`, `output.audio_url` — URL or base64) and `output.cost` is shown as the real job price.
-- Bundled PE workflows: **Nano Banana 2 Edit**, **Z-Image Turbo**, **Flux Schnell**, **Flux Dev**, **Seedream 4.0** (image), **Chatterbox Turbo**, **Minimax Speech 02 HD** (audio).
-- Chat/prompt-assist can also run on RunPod LLMs — Settings → Prompt Assist → *RunPod · Qwen3 32B* or *RunPod · Moonshot Kimi* reuses your RunPod API key automatically.
-
-## 📚 Documentation
-
-- [Technical Architecture](docs/ARCHITECTURE.md) — system overview, module map, HTTP routes, `.meta.json` v2 schema, Comfy Cloud & RunPod contracts, architectural invariants, and verification commands *(primary handoff doc)*.
-- [Development Backlog](docs/BACKLOG.md) — self-contained open items (`P1`–`P3`), pending verifications, and recent deliverables *(primary handoff doc)*.
-- [Business & Domain](docs/BUSINESS.md) — product overview, core business rules (`BR-001`–`BR-009`), user flows, and domain glossary.
-- [Decision Log](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-012`) and field findings from `cloud.comfy.org`.
-- [Changelog](CHANGELOG.md) — release history and unreleased `feat/workflow-studio` changes.
+IVIAU AI Studio is an independent project derived from **[ForgeHub](https://github.com/huchukato/ForgeHub)** (`© 2025 huchukato`). Full attribution and trademark details are documented in [NOTICE](NOTICE).

@@ -1255,11 +1255,11 @@ def _semver_sort_key(tag_name: str) -> tuple[int, ...]:
 
 
 async def list_forgehub_docker_tags(
-    repository: str = "marcoscmonteiro/runpod-forgehub",
-    prefix: str = "runpod-forgehub-v",
+    repository: str = "marcoscmonteiro/iviau-server",
+    prefix: str = "",
     force: bool = False,
 ) -> dict[str, Any]:
-    """List Docker Hub tags for marcoscmonteiro/runpod-forgehub starting with prefix."""
+    """List Docker Hub tags for marcoscmonteiro/iviau-server (optionally filtered by prefix)."""
     cache_key = f"{repository}:{prefix}"
     now = time.monotonic()
     cached = _DOCKER_TAGS_CACHE.get(cache_key)

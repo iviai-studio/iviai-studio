@@ -1126,7 +1126,10 @@ async def runpod_pod_logs_stream(endpoint_id: str = ""):
 
 @app.get("/runpod/manifests")
 async def runpod_manifests():
-    manifests_dir = Path(__file__).resolve().parent.parent.parent / "runpod-forgehub" / "manifests"
+    workspace_parent = Path(__file__).resolve().parent.parent.parent
+    manifests_dir = workspace_parent / "iviau-server" / "manifests"
+    if not manifests_dir.is_dir():
+        manifests_dir = workspace_parent / "runpod-forgehub" / "manifests"
     profiles: list[dict[str, Any]] = []
     if manifests_dir.is_dir():
         for p in sorted(manifests_dir.glob("*.txt")):

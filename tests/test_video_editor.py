@@ -143,23 +143,23 @@ def test_video_editor_trim_save_subfolder_library_and_export(tmp_path: Path, mon
         assert done["output"] is not None
 
         saved_path = outputs / "edited" / "trimmed_clip.mp4"
-        proj_path = outputs / "edited" / "trimmed_clip.fhproj.json"
+        proj_path = outputs / "edited" / "trimmed_clip.iviauproj.json"
         assert saved_path.is_file()
         assert proj_path.is_file()
-        assert done["project_filename"] == "trimmed_clip.fhproj.json"
+        assert done["project_filename"] == "trimmed_clip.iviauproj.json"
         out_info = probe_video(saved_path)
         assert 1.1 <= out_info["duration_s"] <= 1.5
 
-        # Verify .fhproj.json is excluded from gallery/library listings
+        # Verify .iviauproj.json is excluded from gallery/library listings
         raw_out_resp = client.get("/outputs")
         assert raw_out_resp.status_code == 200
-        assert all(not o["filename"].endswith(".fhproj.json") for o in raw_out_resp.json()["outputs"])
+        assert all(not o["filename"].endswith(".iviauproj.json") for o in raw_out_resp.json()["outputs"])
 
         # Verify viewable via Outputs library, facets, job lookup, and Export tool
         lib_resp = client.get("/library/items?kind=video")
         assert lib_resp.status_code == 200
         lib_items = lib_resp.json()["items"]
-        assert all(not it["filename"].endswith(".fhproj.json") for it in lib_items)
+        assert all(not it["filename"].endswith(".iviauproj.json") for it in lib_items)
         edited_entry = next(
             (it for it in lib_items if it["filename"] == "trimmed_clip.mp4" and it["subfolder"] == "edited"),
             None,
@@ -178,7 +178,7 @@ def test_video_editor_trim_save_subfolder_library_and_export(tmp_path: Path, mon
         assert job_resp.status_code == 200
         assert job_resp.json()["job"]["workflow_name"] == "Video Editor"
         assert job_resp.json()["has_editor_project"] is True
-        assert job_resp.json()["project_filename"] == "trimmed_clip.fhproj.json"
+        assert job_resp.json()["project_filename"] == "trimmed_clip.iviauproj.json"
 
         export_resp = client.post(
             "/library/export",
@@ -194,7 +194,7 @@ def test_video_editor_trim_save_subfolder_library_and_export(tmp_path: Path, mon
         assert export_resp.json()["copied"] == 1
         assert (export_dest / "trimmed_clip.mp4").is_file()
         assert (export_dest / "trimmed_clip.mp4.meta.json").is_file()
-        assert (export_dest / "trimmed_clip.fhproj.json").is_file()
+        assert (export_dest / "trimmed_clip.iviauproj.json").is_file()
 
 
 def test_video_editor_heterogeneous_join_and_download_only(tmp_path: Path, monkeypatch):
@@ -309,7 +309,7 @@ def test_video_editor_project_sidecar_lifecycle_and_restore(tmp_path: Path, monk
         out_projs = list_resp.json()["output_projects"]
         assert len(out_projs) == 1
         assert out_projs[0]["name"] == "My Cut Project"
-        assert out_projs[0]["project_filename"] == "proj_video.fhproj.json"
+        assert out_projs[0]["project_filename"] == "proj_video.iviauproj.json"
 
         load_resp = client.get("/video-editor/projects/from-output?filename=proj_video.mp4&subfolder=edited")
         assert load_resp.status_code == 200
@@ -325,19 +325,19 @@ def test_video_editor_project_sidecar_lifecycle_and_restore(tmp_path: Path, monk
         assert dl_proj_resp.status_code == 200
         assert dl_proj_resp.json()["project_name"] == "My Cut Project"
 
-        # Rename output renames .fhproj.json sidecar too
+        # Rename output renames .iviauproj.json sidecar too
         ren_resp = client.post(
             "/outputs/proj_video.mp4/rename?subfolder=edited",
             json={"new_name": "renamed_proj"},
         )
         assert ren_resp.status_code == 200
-        assert not (outputs / "edited" / "proj_video.fhproj.json").exists()
-        assert (outputs / "edited" / "renamed_proj.fhproj.json").is_file()
+        assert not (outputs / "edited" / "proj_video.iviauproj.json").exists()
+        assert (outputs / "edited" / "renamed_proj.iviauproj.json").is_file()
 
-        # Delete output deletes .fhproj.json sidecar too
+        # Delete output deletes .iviauproj.json sidecar too
         del_resp = client.delete("/outputs/renamed_proj.mp4?subfolder=edited")
         assert del_resp.status_code == 200
-        assert not (outputs / "edited" / "renamed_proj.fhproj.json").exists()
+        assert not (outputs / "edited" / "renamed_proj.iviauproj.json").exists()
 
 
 def test_video_editor_sqlite_drafts_autosave_and_import_missing(tmp_path: Path, monkeypatch):
@@ -644,7 +644,7 @@ def test_video_editor_phase2a_project_roundtrip_and_phase1_compat(tmp_path: Path
     _make_sample_video(src, width=320, height=240, fps=24, duration_s=2.0, with_audio=True)
 
     with TestClient(app) as client:
-        # Phase 2A render -> sidecar .fhproj.json roundtrip
+        # Phase 2A render -> sidecar .iviauproj.json roundtrip
         r = client.post(
             "/video-editor/render",
             json={
@@ -1098,7 +1098,7 @@ def test_video_editor_gif_webp_export_and_capabilities(tmp_path: Path, monkeypat
         assert gif_job["output"]["media_type"] == "image"
         gif_path = outputs / "edited" / "sticker_gif.gif"
         assert gif_path.read_bytes()[:6] in (b"GIF89a", b"GIF87a")
-        assert (outputs / "edited" / "sticker_gif.fhproj.json").is_file()
+        assert (outputs / "edited" / "sticker_gif.iviauproj.json").is_file()
 
         # Animated WebP export
         webp_resp = client.post(
@@ -1118,7 +1118,7 @@ def test_video_editor_gif_webp_export_and_capabilities(tmp_path: Path, monkeypat
         assert webp_job["output"]["media_type"] == "image"
         webp_head = (outputs / "edited" / "sticker_webp.webp").read_bytes()[:12]
         assert webp_head[:4] == b"RIFF" and webp_head[8:12] == b"WEBP"
-        assert (outputs / "edited" / "sticker_webp.fhproj.json").is_file()
+        assert (outputs / "edited" / "sticker_webp.iviauproj.json").is_file()
 
         # Library item should mark both GIF/WebP as having an editor project
         lib_resp = client.get("/library/items?subfolder=edited")

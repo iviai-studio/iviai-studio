@@ -2,14 +2,14 @@
 setlocal enabledelayedexpansion
 
 REM ============================================================================
-REM ForgeHub launcher / restarter (Windows)
+REM IVIAU AI Studio launcher / restarter (Windows)
 REM Uso:
-REM   forgehub.bat                 -> inicia ou reinicia (padrao: restart)
-REM   forgehub.bat start           -> inicia (nao reinicia se ja estiver rodando)
-REM   forgehub.bat restart         -> para (se ativo) e inicia novamente
-REM   forgehub.bat stop            -> para o servidor
-REM   forgehub.bat status          -> verifica se o servidor esta rodando
-REM   forgehub.bat logs            -> exibe as ultimas linhas do log
+REM   iviau-ai-studio.bat                 -> inicia ou reinicia (padrao: restart)
+REM   iviau-ai-studio.bat start           -> inicia (nao reinicia se ja estiver rodando)
+REM   iviau-ai-studio.bat restart         -> para (se ativo) e inicia novamente
+REM   iviau-ai-studio.bat stop            -> para o servidor
+REM   iviau-ai-studio.bat status          -> verifica se o servidor esta rodando
+REM   iviau-ai-studio.bat logs            -> exibe as ultimas linhas do log
 REM
 REM Opcoes adicionais (combinaveis com start / restart):
 REM   --build                      -> forca recompilacao do frontend antes de iniciar (auto-detecta alteracoes por padrao)
@@ -24,9 +24,9 @@ cd /d "%~dp0"
 set "SCRIPT_NAME=%~nx0"
 set "ROOT_DIR=%CD%"
 set "DATA_DIR=%ROOT_DIR%\data"
-set "PID_FILE=%DATA_DIR%\forgehub.pid"
-set "LOG_FILE=%DATA_DIR%\forgehub.log"
-set "OUT_LOG=%DATA_DIR%\forgehub.out.log"
+set "PID_FILE=%DATA_DIR%\iviau-ai-studio.pid"
+set "LOG_FILE=%DATA_DIR%\iviau-ai-studio.log"
+set "OUT_LOG=%DATA_DIR%\iviau-ai-studio.out.log"
 set "VENV_PY=%ROOT_DIR%\.venv\Scripts\python.exe"
 set "APP_DIR=%ROOT_DIR%\forgehub-app"
 
@@ -67,7 +67,7 @@ goto :usage
 
 :args_done
 
-REM -- Carrega FORGEHUB_HOST e FORGEHUB_PORT do .env (se existir) --
+REM -- Carrega IVIAU_HOST/PORT (com fallback FORGEHUB_HOST/PORT) do .env (se existir) --
 set "FH_HOST=127.0.0.1"
 set "FH_PORT=8484"
 if exist "%ROOT_DIR%\.env" (
@@ -76,6 +76,8 @@ if exist "%ROOT_DIR%\.env" (
         set "V=%%B"
         if /i "!K!"=="FORGEHUB_HOST" if not "!V!"=="" set "FH_HOST=!V!"
         if /i "!K!"=="FORGEHUB_PORT" if not "!V!"=="" set "FH_PORT=!V!"
+        if /i "!K!"=="IVIAU_HOST" if not "!V!"=="" set "FH_HOST=!V!"
+        if /i "!K!"=="IVIAU_PORT" if not "!V!"=="" set "FH_PORT=!V!"
     )
 )
 set "CHECK_HOST=%FH_HOST%"
@@ -103,10 +105,10 @@ exit /b 0
 :cmd_status
 call :find_running_pid RUNNING_PID
 if defined RUNNING_PID (
-    echo [OK] ForgeHub em execucao ^(PID !RUNNING_PID!^) -^> %BASE_URL%
+    echo [OK] IVIAU AI Studio em execucao ^(PID !RUNNING_PID!^) -^> %BASE_URL%
     exit /b 0
 ) else (
-    echo [--] ForgeHub parado ^(porta %FH_PORT% livre^).
+    echo [--] IVIAU AI Studio parado ^(porta %FH_PORT% livre^).
     exit /b 1
 )
 
@@ -117,7 +119,7 @@ exit /b %ERRORLEVEL%
 :cmd_start
 call :find_running_pid RUNNING_PID
 if defined RUNNING_PID (
-    echo [i] ForgeHub ja esta em execucao ^(PID !RUNNING_PID!^) -^> %BASE_URL%
+    echo [i] IVIAU AI Studio ja esta em execucao ^(PID !RUNNING_PID!^) -^> %BASE_URL%
     echo     Use "%SCRIPT_NAME% restart" para reiniciar.
     if "%OPEN_BROWSER%"=="1" call :open_browser
     exit /b 0
@@ -164,7 +166,7 @@ if exist "%PID_FILE%" (
     if defined OLD_PID (
         tasklist /FI "PID eq !OLD_PID!" 2>nul | findstr /C:"!OLD_PID!" >nul
         if not errorlevel 1 (
-            echo [*] Encerrando ForgeHub ^(PID !OLD_PID!^)...
+            echo [*] Encerrando IVIAU AI Studio ^(PID !OLD_PID!^)...
             taskkill /F /T /PID !OLD_PID! >nul 2>&1
             set "STOPPED=1"
         )
@@ -181,7 +183,7 @@ for /f "tokens=5" %%P in ('netstat -ano -p TCP 2^>nul ^| findstr /R /C:":%FH_POR
 )
 
 if "%STOPPED%"=="0" (
-    echo [i] Nenhum processo do ForgeHub estava em execucao na porta %FH_PORT%.
+    echo [i] Nenhum processo do IVIAU AI Studio estava em execucao na porta %FH_PORT%.
     exit /b 0
 )
 
@@ -192,7 +194,7 @@ for /l %%I in (1,1,10) do (
     powershell -NoProfile -Command "Start-Sleep -Milliseconds 500" >nul 2>&1
 )
 :stop_done
-echo [OK] ForgeHub encerrado.
+echo [OK] IVIAU AI Studio encerrado.
 exit /b 0
 
 :ensure_setup
@@ -245,7 +247,7 @@ exit /b 0
 
 :start_server
 if "%FOREGROUND%"=="1" (
-    echo [*] Iniciando ForgeHub em primeiro plano -^> %BASE_URL%
+    echo [*] Iniciando IVIAU AI Studio em primeiro plano -^> %BASE_URL%
     if defined CLI_DATA_DIR (
         "%VENV_PY%" -m forgehub_backend.main --data-dir "%CLI_DATA_DIR%"
     ) else (
@@ -254,7 +256,7 @@ if "%FOREGROUND%"=="1" (
     exit /b %ERRORLEVEL%
 )
 
-echo [*] Iniciando ForgeHub em segundo plano ^(%BASE_URL%^)...
+echo [*] Iniciando IVIAU AI Studio em segundo plano ^(%BASE_URL%^)...
 if defined CLI_DATA_DIR (
     set "FORGEHUB_CLI_DATA_DIR=%CLI_DATA_DIR%"
     powershell -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -265,7 +267,7 @@ if defined CLI_DATA_DIR (
 )
 
 if errorlevel 1 (
-    echo [x] Falha ao iniciar o processo do ForgeHub.
+    echo [x] Falha ao iniciar o processo do IVIAU AI Studio.
     exit /b 1
 )
 
@@ -282,7 +284,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [OK] ForgeHub iniciado ^(PID %NEW_PID%^) -^> %BASE_URL%
+echo [OK] IVIAU AI Studio iniciado ^(PID %NEW_PID%^) -^> %BASE_URL%
 echo      Logs: %LOG_FILE%
 if "%OPEN_BROWSER%"=="1" call :open_browser
 exit /b 0

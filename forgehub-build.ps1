@@ -92,7 +92,7 @@ $VenvPython = if ($Platform -eq "win") {
     Join-Path $RepoRoot ".venv/bin/python"
 }
 
-Write-Host "=== ForgeHub Desktop Build ===" -ForegroundColor Cyan
+Write-Host "=== IVIAU AI Studio Desktop Build ===" -ForegroundColor Cyan
 Write-Host "Plataforma : $Platform"
 Write-Host "Arquitetura: $Arch"
 Write-Host "Alvo       : $Target"

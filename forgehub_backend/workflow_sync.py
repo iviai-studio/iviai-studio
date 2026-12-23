@@ -16,14 +16,14 @@ import urllib.request
 
 from forgehub_backend.config import SETTINGS
 
-_TREE_URL = "https://api.github.com/repos/marcoscmonteiro/ForgeHub/git/trees/main?recursive=1"
-_RAW_URL = "https://raw.githubusercontent.com/marcoscmonteiro/ForgeHub/main/{path}"
+_TREE_URL = "https://api.github.com/repos/iviau-ai-studio/iviau-ai-studio/git/trees/main?recursive=1"
+_RAW_URL = "https://raw.githubusercontent.com/iviau-ai-studio/iviau-ai-studio/main/{path}"
 
 
 def forgehub_workflow_list() -> list[str]:
-    """Live file list under workflows/ in the ForgeHub repo; empty offline."""
+    """Live file list under workflows/ in the IVIAU AI Studio repo; empty offline."""
     try:
-        req = urllib.request.Request(_TREE_URL, headers={"User-Agent": "ForgeHub"})
+        req = urllib.request.Request(_TREE_URL, headers={"User-Agent": "IVIAU-AI-Studio"})
         tree = json.loads(urllib.request.urlopen(req, timeout=10).read())
         return [
             blob["path"]

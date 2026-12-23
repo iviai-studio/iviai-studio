@@ -379,7 +379,7 @@ export default function OutputsGallery({
           await new Promise((r) => setTimeout(r, 250));
         }
       } else {
-        const zipName = `forgehub-outputs-${new Date().toISOString().slice(0, 10)}.zip`;
+        const zipName = `iviau-outputs-${new Date().toISOString().slice(0, 10)}.zip`;
         const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
         if (bridge?.zipBuild) {
           const res = await bridge.zipBuild(
