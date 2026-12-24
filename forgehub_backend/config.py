@@ -425,6 +425,9 @@ def save_bootstrap_data_dir(new_dir: str) -> None:
 def apply_overrides(data: dict):
     for key in _SETTINGS_KEYS:
         value = data.get(key)
+        if key == "runpod_endpoint_id" and value == "":
+            SETTINGS.runpod_endpoint_id = ""
+            continue
         if value is None or value == "":
             continue
         if key == "batch_concurrency":
@@ -554,8 +557,11 @@ def save_overrides(data: dict):
             else:
                 current.pop(k, None)
                 SETTINGS.comfy_cloud_base_url = "https://cloud.comfy.org"
+        elif k == "runpod_endpoint_id" and isinstance(v, str):
+            cleaned = v.strip()
+            current["runpod_endpoint_id"] = cleaned
+            SETTINGS.runpod_endpoint_id = cleaned
         elif k in (
-            "runpod_endpoint_id",
             "runpod_s3_endpoint",
             "runpod_s3_region",
             "runpod_s3_bucket",

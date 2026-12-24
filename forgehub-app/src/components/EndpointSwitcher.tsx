@@ -163,6 +163,14 @@ export default function EndpointSwitcher({
         setEndpoints(eps);
         setWarnings(warns ?? []);
         mergeEndpointsIntoCache(eps);
+        if (
+          normalizedCurrent &&
+          (warns ?? []).length === 0 &&
+          !eps.some((e) => normalizeEndpointId(e.id) === normalizedCurrent)
+        ) {
+          void client.saveSettings({ runpod_endpoint_id: "" }).catch(() => {});
+          onEndpointChanged("");
+        }
       } catch (err) {
         if (reqId !== reqIdRef.current) return;
         if (!silent) {
@@ -176,7 +184,7 @@ export default function EndpointSwitcher({
         }
       }
     },
-    [client, mergeEndpointsIntoCache],
+    [client, mergeEndpointsIntoCache, normalizedCurrent, onEndpointChanged],
   );
 
   // Poll endpoint health every 15s while tab is visible.
@@ -208,14 +216,13 @@ export default function EndpointSwitcher({
     };
   }, [client, normalizedCurrent]);
 
-  // Resolve friendly name silently in background when an unknown endpointId is active.
+  // Verify active endpoint against live RunPod list on startup/change.
   useEffect(() => {
     if (!normalizedCurrent) return;
-    if (metaMap[normalizedCurrent]?.name) return;
     if (bgAttemptedIdRef.current === normalizedCurrent) return;
     bgAttemptedIdRef.current = normalizedCurrent;
     void refreshEndpoints({ silent: true });
-  }, [normalizedCurrent, metaMap, refreshEndpoints]);
+  }, [normalizedCurrent, refreshEndpoints]);
 
   // Close popover on outside click or Escape key.
   useEffect(() => {

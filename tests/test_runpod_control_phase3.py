@@ -758,3 +758,23 @@ def test_runpod_control_center_settings_roundtrip(tmp_path, monkeypatch):
         assert s["runpod_default_sv_workers_max"] == 3
         assert s["runpod_low_balance_warn_days"] == 10
 
+
+def test_clear_runpod_endpoint_overrides_env(tmp_path, monkeypatch):
+    from forgehub_backend import config as cfg_mod
+    settings_path = tmp_path / "settings.json"
+    monkeypatch.setattr(cfg_mod, "SETTINGS_FILE", settings_path)
+    monkeypatch.setattr(SETTINGS, "runpod_endpoint_id", "n8mikm8sb1k1vi")
+
+    with TestClient(app) as client:
+        r = client.put("/settings", json={"runpod_endpoint_id": ""})
+        assert r.status_code == 200
+        assert SETTINGS.runpod_endpoint_id == ""
+
+    saved = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert saved["runpod_endpoint_id"] == ""
+
+    # Simulate backend restart loading stale .env value then applying settings.json
+    SETTINGS.runpod_endpoint_id = "n8mikm8sb1k1vi"
+    cfg_mod.apply_overrides(saved)
+    assert SETTINGS.runpod_endpoint_id == ""
+
