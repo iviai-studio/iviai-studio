@@ -162,6 +162,15 @@ _SETTINGS_KEYS = (
     "github_token",
     "hf_fast_transfer",
     "runpod_registry_id",
+    "runpod_default_container_disk_gb",
+    "runpod_default_min_cuda",
+    "runpod_default_datacenter",
+    "runpod_default_model_profiles",
+    "runpod_default_sv_workers_max",
+    "runpod_default_sv_idle_timeout",
+    "runpod_default_sv_exec_timeout",
+    "runpod_default_sv_flashboot",
+    "runpod_low_balance_warn_days",
 )
 
 
@@ -295,6 +304,15 @@ class Settings:
             not in ("0", "false", "no", "off")
         )
         self.runpod_registry_id = _env("RUNPOD_REGISTRY_ID", "").strip()
+        self.runpod_default_container_disk_gb: int = 15
+        self.runpod_default_min_cuda: str = "13.0"
+        self.runpod_default_datacenter: str = "EU-RO-1"
+        self.runpod_default_model_profiles: list[str] = ["core", "mmh3"]
+        self.runpod_default_sv_workers_max: int = 1
+        self.runpod_default_sv_idle_timeout: int = 15
+        self.runpod_default_sv_exec_timeout: int = 600
+        self.runpod_default_sv_flashboot: bool = True
+        self.runpod_low_balance_warn_days: int = 7
         self.favorite_workflows: list[str] = []
         self.favorites_only_default: bool = False
         self.lang: str = "en"
@@ -427,10 +445,40 @@ def apply_overrides(data: dict):
                 setattr(SETTINGS, key, value)
             else:
                 setattr(SETTINGS, key, str(value).strip().lower() not in ("0", "false", "no", "off"))
-        elif key in ("favorite_workflows", "collapsed_groups"):
+        elif key in ("favorite_workflows", "collapsed_groups", "runpod_default_model_profiles"):
             if isinstance(value, list):
                 cleaned = list(dict.fromkeys(str(x).strip() for x in value if isinstance(x, str) and x.strip()))
                 setattr(SETTINGS, key, cleaned)
+        elif key == "runpod_default_container_disk_gb":
+            try:
+                setattr(SETTINGS, key, max(5, min(500, int(value))))
+            except (TypeError, ValueError):
+                pass
+        elif key == "runpod_default_sv_workers_max":
+            try:
+                setattr(SETTINGS, key, max(1, min(50, int(value))))
+            except (TypeError, ValueError):
+                pass
+        elif key == "runpod_default_sv_idle_timeout":
+            try:
+                setattr(SETTINGS, key, max(1, min(3600, int(value))))
+            except (TypeError, ValueError):
+                pass
+        elif key == "runpod_default_sv_exec_timeout":
+            try:
+                setattr(SETTINGS, key, max(60, min(86400, int(value))))
+            except (TypeError, ValueError):
+                pass
+        elif key == "runpod_low_balance_warn_days":
+            try:
+                setattr(SETTINGS, key, max(1, min(90, int(value))))
+            except (TypeError, ValueError):
+                pass
+        elif key == "runpod_default_sv_flashboot":
+            if isinstance(value, bool):
+                setattr(SETTINGS, key, value)
+            else:
+                setattr(SETTINGS, key, str(value).strip().lower() not in ("0", "false", "no", "off"))
         elif key == "lang":
             val = str(value).strip().lower()
             if val in ("en", "it", "es", "pt"):
@@ -507,6 +555,7 @@ def save_overrides(data: dict):
                 current.pop(k, None)
                 SETTINGS.comfy_cloud_base_url = "https://cloud.comfy.org"
         elif k in (
+            "runpod_endpoint_id",
             "runpod_s3_endpoint",
             "runpod_s3_region",
             "runpod_s3_bucket",

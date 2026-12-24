@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Cpu, Download, ExternalLink, Globe, HardDrive, Layers, Pencil, Play, RefreshCw, RotateCw, Server, SlidersHorizontal, Square, Terminal, Trash2, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Cpu, Download, ExternalLink, Globe, HardDrive, Layers, Pencil, Play, RefreshCw, RotateCw, Server, Settings, SlidersHorizontal, Square, Terminal, Trash2, Wallet } from "lucide-react";
 import type {
   ForgeHubClient,
   RunPodBalanceInfo,
@@ -29,7 +29,9 @@ import CreateComputeModal, {
 interface Props {
   client: ForgeHubClient;
   activeEndpointId: string;
+  settingsVersion?: number;
   onEndpointSelected?: (endpointId: string) => void;
+  onOpenSettings?: () => void;
 }
 
 type SubTab = "compute" | "create" | "logs" | "volumes" | "billing";
@@ -125,7 +127,7 @@ function estimatePodSpend(ep: RunpodEndpoint): { elapsedLabel: string; spendUsd:
   return { elapsedLabel, spendUsd: (secs / 3600) * ep.costPerHr };
 }
 
-export default function RunpodControlCenterView({ client, activeEndpointId, onEndpointSelected }: Props) {
+export default function RunpodControlCenterView({ client, activeEndpointId, settingsVersion = 0, onEndpointSelected, onOpenSettings }: Props) {
   const t = useT();
   const [tab, setTab] = useState<SubTab>("compute");
   const [endpoints, setEndpoints] = useState<RunpodEndpoint[]>([]);
@@ -146,6 +148,28 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
   const [volDc, setVolDc] = useState("EU-RO-1");
   const [volAvailTab, setVolAvailTab] = useState<"gpu" | "cpu">("gpu");
   const [volProfiles, setVolProfiles] = useState<string[]>(["core", "mmh3"]);
+  const [controlDefaults, setControlDefaults] = useState<{
+    containerDiskGb: number;
+    minCuda: string;
+    datacenter: string;
+    modelProfiles: string[];
+    svWorkersMax: number;
+    svIdleTimeout: number;
+    svExecTimeout: number;
+    svFlashboot: boolean;
+    lowBalanceWarnDays: number;
+  }>({
+    containerDiskGb: 15,
+    minCuda: "13.0",
+    datacenter: "EU-RO-1",
+    modelProfiles: ["core", "mmh3"],
+    svWorkersMax: 1,
+    svIdleTimeout: 15,
+    svExecTimeout: 600,
+    svFlashboot: true,
+    lowBalanceWarnDays: 7,
+  });
+  const defaultsInitRef = useRef(false);
   const [manifests, setManifests] = useState<ManifestProfile[]>([]);
   const [cpuTemplates, setCpuTemplates] = useState<RunpodCpuTemplate[]>([]);
   const [cpuFlavors, setCpuFlavors] = useState<RunpodHardwareCpu[]>([]);
@@ -344,7 +368,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     setLoading(true);
     setErr("");
     try {
-      const [epRes, volRes, gVolRes, dcRes, popRes, manRes, cpuTplRes, hwRes, balRes] = await Promise.all([
+      const [epRes, volRes, gVolRes, dcRes, popRes, manRes, cpuTplRes, hwRes, balRes, settingsRes] = await Promise.all([
         client.getRunpodEndpoints({ includeStopped: true }),
         client.listRunpodVolumes().catch(() => ({ volumes: [] })),
         client.listRunpodGlobalVolumes().catch(() => ({ volumes: [] })),
@@ -354,12 +378,42 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
         client.getRunpodCpuTemplates().catch(() => ({ templates: [] })),
         client.getRunpodHardwareCatalog("pod", "", false).catch(() => null),
         client.getBalances(false, "runpod").catch(() => null),
+        client.getSettings().catch(() => null),
       ]);
       setEndpoints(epRes.endpoints);
+      if (activeEndpointId.trim() && epRes.endpoints.length === 0) {
+        void client.saveSettings({ runpod_endpoint_id: "" }).catch(() => {});
+        onEndpointSelected?.("");
+      }
       setVolumes(volRes.volumes);
       setGlobalVolumes(gVolRes.volumes);
       setDatacenters(dcRes.dataCenters);
       if (balRes?.runpod) setRpBalance(balRes.runpod);
+      if (settingsRes) {
+        const nextDefs = {
+          containerDiskGb: settingsRes.runpod_default_container_disk_gb ?? 15,
+          minCuda: settingsRes.runpod_default_min_cuda || "13.0",
+          datacenter: settingsRes.runpod_default_datacenter || "EU-RO-1",
+          modelProfiles:
+            Array.isArray(settingsRes.runpod_default_model_profiles) &&
+            settingsRes.runpod_default_model_profiles.length > 0
+              ? settingsRes.runpod_default_model_profiles
+              : ["core", "mmh3"],
+          svWorkersMax: settingsRes.runpod_default_sv_workers_max ?? 1,
+          svIdleTimeout: settingsRes.runpod_default_sv_idle_timeout ?? 15,
+          svExecTimeout: settingsRes.runpod_default_sv_exec_timeout ?? 600,
+          svFlashboot: settingsRes.runpod_default_sv_flashboot ?? true,
+          lowBalanceWarnDays: settingsRes.runpod_low_balance_warn_days ?? 7,
+        };
+        setControlDefaults(nextDefs);
+        if (!defaultsInitRef.current) {
+          defaultsInitRef.current = true;
+          setVolDc(nextDefs.datacenter);
+          setVolProfiles(nextDefs.modelProfiles);
+          const initEst = estimateProfilesGb(nextDefs.modelProfiles, manRes.profiles ?? []);
+          setVolSize(String(recommendedVolumeGb(initEst)));
+        }
+      }
       if (manRes.profiles?.length) setManifests(manRes.profiles);
       if (cpuTplRes.templates?.length) {
         setCpuTemplates(cpuTplRes.templates);
@@ -382,6 +436,12 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
   useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
+
+  useEffect(() => {
+    if (settingsVersion <= 0) return;
+    defaultsInitRef.current = false;
+    void refreshAll();
+  }, [settingsVersion, refreshAll]);
 
   const hasActivePopulate = populateTasks.some((pt) =>
     ["booting", "populating", "terminating"].includes(pt.phase),
@@ -470,7 +530,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     const runwayHours = balanceUsd != null && totalPerHr > 0 ? balanceUsd / totalPerHr : null;
     const storageRunwayHours = balanceUsd != null && storagePerHr > 0 ? balanceUsd / storagePerHr : null;
     const isCritical = runwayHours != null && runwayHours < 24;
-    const isLow = runwayHours != null && runwayHours < 168; // < 7 days
+    const isLow = runwayHours != null && runwayHours < controlDefaults.lowBalanceWarnDays * 24;
 
     return {
       balanceUsd,
@@ -489,7 +549,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
       isCritical,
       isLow,
     };
-  }, [rpBalance, endpoints, volumes, globalVolumes, datacenters, billingData]);
+  }, [rpBalance, endpoints, volumes, globalVolumes, datacenters, billingData, controlDefaults.lowBalanceWarnDays]);
 
   const openLogsFor = (targetId: string) => {
     stopLogStream();
@@ -645,6 +705,10 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     if (typed !== (ep.name || ep.podId)) return;
     try {
       await client.terminateRunpodPod(ep.podId, typed);
+      if (ep.id.trim().replace(/\/+$/, "") === activeEndpointId.trim().replace(/\/+$/, "")) {
+        await client.saveSettings({ runpod_endpoint_id: "" }).catch(() => {});
+        onEndpointSelected?.("");
+      }
       setMsg("Pod terminated");
       await refreshAll();
     } catch (e) {
@@ -747,6 +811,10 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     setMsg("");
     try {
       await client.deleteRunpodServerless(ep.id, typed);
+      if (ep.id.trim().replace(/\/+$/, "") === activeEndpointId.trim().replace(/\/+$/, "")) {
+        await client.saveSettings({ runpod_endpoint_id: "" }).catch(() => {});
+        onEndpointSelected?.("");
+      }
       setMsg("Serverless deleted");
       await refreshAll();
     } catch (e) {
@@ -1089,6 +1157,16 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
           <Button type="button" variant="ghost" onClick={() => void refreshAll()} disabled={loading}>
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
           </Button>
+          {onOpenSettings && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onOpenSettings}
+              title={t.settingsNavRunpodControl}
+            >
+              <Settings size={12} />
+            </Button>
+          )}
         </div>
       </div>
 
@@ -2106,6 +2184,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
           volumes={volumes}
           globalVolumes={globalVolumes}
           manifests={manifests}
+          controlDefaults={controlDefaults}
           existingNames={endpoints.map((e) => e.name || e.id)}
           initialPreset={createPreset}
           externalVolumeId={createVolumeId}
@@ -2490,13 +2569,16 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                                 <button
                                   key={prof.name}
                                   type="button"
-                                  onClick={() =>
-                                    setVolProfiles((prev) =>
-                                      prev.includes(prof.name)
-                                        ? prev.filter((p) => p !== prof.name)
-                                        : [...prev, prof.name],
-                                    )
-                                  }
+                                  onClick={() => {
+                                    const next = volProfiles.includes(prof.name)
+                                      ? volProfiles.filter((p) => p !== prof.name)
+                                      : [...volProfiles, prof.name];
+                                    setVolProfiles(next);
+                                    const nextEst = estimateProfilesGb(next, availManifests);
+                                    if (nextEst > 0) {
+                                      setVolSize(String(recommendedVolumeGb(nextEst)));
+                                    }
+                                  }}
                                   className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
                                     activeProf
                                       ? "border-accent bg-accent/15 text-text"

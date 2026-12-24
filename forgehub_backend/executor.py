@@ -614,12 +614,12 @@ class RunPodServerlessBackend:
         if is_default:
             if not self._custom_client and (
                 self.client.base_url != default_url
-                or self.client.api_key != SETTINGS.runpod_api_key
+                or self.client.api_key != (SETTINGS.runpod_api_key or "").strip()
             ):
                 self.client = RunPodClient()
             return self.client
         client = self._clients.get(endpoint_id)
-        if client is None or client.api_key != SETTINGS.runpod_api_key:
+        if client is None or client.api_key != (SETTINGS.runpod_api_key or "").strip():
             client = self._clients[endpoint_id] = RunPodClient(endpoint_id=endpoint_id)
         return client
 

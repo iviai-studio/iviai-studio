@@ -690,6 +690,7 @@ export default function App() {
   const [heroDims, setHeroDims] = useState<{ w: number; h: number } | null>(null);
   const [historyFocusJob, setHistoryFocusJob] = useState<{ jobId: string; seq: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSavedSeq, setSettingsSavedSeq] = useState(0);
   const [studioInitialWorkflowId, setStudioInitialWorkflowId] = useState<string | null>(null);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | null>(null);
   const [chatEnabled, setChatEnabled] = useState(false);
@@ -2581,15 +2582,23 @@ export default function App() {
     }
   };
 
+  const isRunpodWorkflow = Boolean(
+    workflow &&
+      workflow.provider !== "comfy_cloud" &&
+      !workflow.endpoint_id &&
+      !workflow.public_endpoint,
+  );
+  const noRunpodEndpoint = isRunpodWorkflow && !(endpointId || "").trim();
   const podNotReadyForSubmit = Boolean(
     workflow &&
       workflow.provider !== "comfy_cloud" &&
       activePodHealth?.kind === "pod" &&
       activePodHealth.state !== "ready",
   );
+  const submitBlocked = noRunpodEndpoint || podNotReadyForSubmit;
 
   const execute = async () => {
-    if (!workflow || podNotReadyForSubmit) return;
+    if (!workflow || submitBlocked) return;
     const count = parseRepeatCount(repeatInput);
     if (String(count) !== repeatInput) setRepeatInput(String(count));
     if (batchConfirmThreshold > 0 && count >= batchConfirmThreshold) {
@@ -2704,9 +2713,9 @@ export default function App() {
     }
     const isPodUrl = /^https?:\/\//i.test(epTrim);
     let cancelled = false;
-    const check = async () => {
+    const check = async (force = false) => {
       try {
-        const h = await client.getRunpodEndpointHealth(epTrim, false);
+        const h = await client.getRunpodEndpointHealth(epTrim, force);
         if (cancelled) return;
         if (isPodUrl) {
           if (h.reachable && h.comfyui === "ready") {
@@ -2840,15 +2849,20 @@ export default function App() {
         }
       }
     };
-    void check();
+    if (appMode === "workflows") {
+      void check(true);
+    }
     const fastPoll =
-      activePodHealth?.state === "booting" || activePodHealth?.state === "starting";
-    const timer = window.setInterval(() => void check(), fastPoll ? 6000 : 20000);
+      activePodHealth?.state !== "ready" && activePodHealth?.state !== "standby";
+    const timer = window.setInterval(
+      () => void check(fastPoll),
+      fastPoll ? 4000 : 20000,
+    );
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [client, endpointId, activePodHealth?.state, showUiToast]);
+  }, [client, endpointId, appMode, activePodHealth?.state, showUiToast]);
 
   const openWildcards = useCallback(() => {
     const wp = firstWithRole(workflow?.parameters, "primary_prompt")?.wildcard_prefix || "";
@@ -2997,9 +3011,14 @@ export default function App() {
         <RunpodControlCenterView
           client={client}
           activeEndpointId={endpointId}
+          settingsVersion={settingsSavedSeq}
           onEndpointSelected={(newEpId) => {
             setEndpointId(newEpId);
             prevActivePodReadyRef.current = false;
+          }}
+          onOpenSettings={() => {
+            setSettingsInitialSection("runpod_control");
+            setSettingsOpen(true);
           }}
         />
       ) : appMode === "studio" ? (
@@ -3327,8 +3346,14 @@ export default function App() {
             </div>
             <button
               onClick={execute}
-              disabled={!workflow || podNotReadyForSubmit}
-              title={podNotReadyForSubmit ? t.podUnavailableTooltip : `${t.execute} (Ctrl+Alt+Enter)`}
+              disabled={!workflow || submitBlocked}
+              title={
+                noRunpodEndpoint
+                  ? t.noRunpodEndpointTooltip
+                  : podNotReadyForSubmit
+                    ? t.podUnavailableTooltip
+                    : `${t.execute} (Ctrl+Alt+Enter)`
+              }
               className="ml-1 flex items-center gap-2 rounded-lg bg-gradient-to-b from-accent-hover to-accent px-5 py-2 text-[13px] font-bold text-white shadow-[0_1px_0_rgb(255_255_255/0.18)_inset,0_4px_18px_rgb(124_92_255/0.35)] transition-all duration-150 hover:shadow-[0_1px_0_rgb(255_255_255/0.25)_inset,0_6px_26px_rgb(124_92_255/0.5)] hover:brightness-110 active:scale-[0.98] disabled:cursor-default disabled:opacity-50 disabled:shadow-none"
             >
               <Play size={14} />
@@ -3354,9 +3379,14 @@ export default function App() {
           </div>
           <div className="flex items-center justify-end gap-2">
             {activePodHealth && (
-              <span
-                title={activePodHealth.detail || endpointId}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+              <button
+                type="button"
+                onClick={() => {
+                  const epTrim = (endpointId || "").trim();
+                  if (epTrim) void client.getRunpodEndpointHealth(epTrim, true).catch(() => {});
+                }}
+                title={`${activePodHealth.detail || endpointId} (clique para atualizar)`}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-opacity hover:opacity-85 ${
                   activePodHealth.state === "ready" || activePodHealth.state === "running"
                     ? "border-success/40 bg-success/10 text-success"
                     : activePodHealth.state === "standby"
@@ -3378,7 +3408,7 @@ export default function App() {
                   }`}
                 />
                 {activePodHealth.label}
-              </span>
+              </button>
             )}
             {workflow?.price_hint && (
               <span className="rounded-lg border border-border bg-panel px-2.5 py-1.5 text-[11px] tabular-nums text-muted" title="Per-use price (RunPod Public Endpoint)">
@@ -3388,12 +3418,18 @@ export default function App() {
           </div>
         </header>
 
-        {podNotReadyForSubmit && (
+        {submitBlocked && (
           <div className="flex items-center justify-between gap-3 border-b border-amber-500/35 bg-amber-500/10 px-6 py-2 text-[12px] text-amber-200 backdrop-blur-md">
             <span className="flex min-w-0 items-center gap-2">
               <AlertTriangle size={14} className="shrink-0 text-amber-300" />
               <span className="min-w-0 truncate">
-                {format(t.podPreparingBanner, activePodHealth?.label || "...")}
+                {noRunpodEndpoint
+                  ? t.noRunpodEndpointBanner
+                  : activePodHealth?.state === "offline"
+                    ? t.podOfflineBanner
+                    : activePodHealth?.state === "failed"
+                      ? t.podFailedBanner
+                      : format(t.podPreparingBanner, activePodHealth?.label || "...")}
               </span>
             </span>
             <button
@@ -3943,6 +3979,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onSaved={(epId, s) => {
           void refreshBalances(true);
+          setSettingsSavedSeq((n) => n + 1);
           setEndpointId(epId);
           if (s) {
             setChatEnabled(Boolean(s.chat_llm_url || s.chat_base_url));

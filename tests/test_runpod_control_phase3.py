@@ -310,6 +310,7 @@ def test_serverless_rename_and_delete_routes(monkeypatch):
 
 
 def test_v2_pod_normalization_cpu_templates_and_generic_populate(monkeypatch):
+    monkeypatch.setattr(SETTINGS, "runpod_default_container_disk_gb", 15)
     # Legacy v1 pod spec -> v2 CreatePodRequest
     cpu_norm = runpod_client._normalize_pod_create_spec({
         "name": "pop-cpu",
@@ -336,7 +337,7 @@ def test_v2_pod_normalization_cpu_templates_and_generic_populate(monkeypatch):
     }, api_key="rpa_test_pod_key")
     assert gpu_norm["image"] == "marcoscmonteiro/iviai-server:latest"
     assert gpu_norm["gpu"] == {"id": "NVIDIA RTX A6000", "count": 2, "minCudaVersion": "13.0"}
-    assert gpu_norm["disk"] == 30
+    assert gpu_norm["disk"] == 15
     assert gpu_norm["mounts"] == {"network": [{"volumeId": "vol_456", "path": "/workspace"}]}
     assert gpu_norm["env"]["POD_API_KEY"] == "rpa_test_pod_key"
 
@@ -734,4 +735,26 @@ def test_parse_populate_logs_legacy_container_stdout():
     assert done_prep["downloaded"] == 13
     assert done_prep["overall_pct"] == 100
     assert done_prep["current_file"] is None
+
+
+def test_runpod_control_center_settings_roundtrip(tmp_path, monkeypatch):
+    from forgehub_backend import config as cfg_mod
+    monkeypatch.setattr(cfg_mod, "SETTINGS_FILE", tmp_path / "settings.json")
+    with TestClient(app) as client:
+        r_put = client.put("/settings", json={
+            "runpod_default_container_disk_gb": 15,
+            "runpod_default_min_cuda": "13.0",
+            "runpod_default_datacenter": "US-CA-2",
+            "runpod_default_model_profiles": ["core", "qwen21"],
+            "runpod_default_sv_workers_max": 3,
+            "runpod_low_balance_warn_days": 10,
+        })
+        assert r_put.status_code == 200
+        s = client.get("/settings").json()
+        assert s["runpod_default_container_disk_gb"] == 15
+        assert s["runpod_default_min_cuda"] == "13.0"
+        assert s["runpod_default_datacenter"] == "US-CA-2"
+        assert s["runpod_default_model_profiles"] == ["core", "qwen21"]
+        assert s["runpod_default_sv_workers_max"] == 3
+        assert s["runpod_low_balance_warn_days"] == 10
 

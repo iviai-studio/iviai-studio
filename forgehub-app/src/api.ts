@@ -958,6 +958,15 @@ export interface ForgeHubSettings {
   github_token_set?: boolean;
   hf_fast_transfer?: boolean;
   runpod_registry_id?: string;
+  runpod_default_container_disk_gb?: number;
+  runpod_default_min_cuda?: string;
+  runpod_default_datacenter?: string;
+  runpod_default_model_profiles?: string[];
+  runpod_default_sv_workers_max?: number;
+  runpod_default_sv_idle_timeout?: number;
+  runpod_default_sv_exec_timeout?: number;
+  runpod_default_sv_flashboot?: boolean;
+  runpod_low_balance_warn_days?: number;
   data_dir?: string;
   default_data_dir?: string;
   configured_data_dir?: string;
@@ -1560,6 +1569,15 @@ export class ForgeHubClient {
       github_token?: string;
       hf_fast_transfer?: boolean;
       runpod_registry_id?: string;
+      runpod_default_container_disk_gb?: number;
+      runpod_default_min_cuda?: string;
+      runpod_default_datacenter?: string;
+      runpod_default_model_profiles?: string[];
+      runpod_default_sv_workers_max?: number;
+      runpod_default_sv_idle_timeout?: number;
+      runpod_default_sv_exec_timeout?: number;
+      runpod_default_sv_flashboot?: boolean;
+      runpod_low_balance_warn_days?: number;
     }
   ): Promise<ForgeHubSettings> {
     const s = await this.request<ForgeHubSettings>("/settings", {

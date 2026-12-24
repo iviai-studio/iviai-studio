@@ -460,6 +460,11 @@ export interface Translations {
   podPreparingBanner: string;
   podUnavailableTooltip: string;
   openRunpodControlCenterBtn: string;
+  settingsNavRunpodControl: string;
+  noRunpodEndpointBanner: string;
+  noRunpodEndpointTooltip: string;
+  podOfflineBanner: string;
+  podFailedBanner: string;
   runpodHighPerfBadge: string;
   runpodVolumeEstMonthly: string;
   runpodVolumeTypeRegional: string;
@@ -1606,6 +1611,11 @@ export const translations: Record<Language, Translations> = {
     podPreparingBanner: "Selected Pod is still preparing ({0}) — workflow submission is temporarily unavailable until it is ready.",
     podUnavailableTooltip: "Pod unavailable: waiting for boot / model loading to complete",
     openRunpodControlCenterBtn: "Open Control Center",
+    settingsNavRunpodControl: "RunPod Control Center",
+    noRunpodEndpointBanner: "No RunPod Pod or Serverless endpoint configured — create or select one in RunPod Control Center to submit workflows.",
+    noRunpodEndpointTooltip: "Configure or select a RunPod Pod/Serverless endpoint to execute workflows",
+    podOfflineBanner: "The selected Pod is offline or terminated — select or create another Pod/Serverless in RunPod Control Center.",
+    podFailedBanner: "ComfyUI failed to start on the selected Pod — check Logs or restart the Pod in RunPod Control Center.",
     runpodHighPerfBadge: "High-Perf",
     runpodVolumeEstMonthly: "~${0}/mo (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",
@@ -2734,6 +2744,11 @@ export const translations: Record<Language, Translations> = {
     podPreparingBanner: "Il Pod selezionato è ancora in preparazione ({0}) — l'invio di workflow è temporaneamente non disponibile finché non è pronto.",
     podUnavailableTooltip: "Pod non disponibile: in attesa del completamento dell'avvio / caricamento modelli",
     openRunpodControlCenterBtn: "Apri Control Center",
+    settingsNavRunpodControl: "RunPod Control Center",
+    noRunpodEndpointBanner: "No RunPod Pod or Serverless endpoint configured — create or select one in RunPod Control Center to submit workflows.",
+    noRunpodEndpointTooltip: "Configure or select a RunPod Pod/Serverless endpoint to execute workflows",
+    podOfflineBanner: "The selected Pod is offline or terminated — select or create another Pod/Serverless in RunPod Control Center.",
+    podFailedBanner: "ComfyUI failed to start on the selected Pod — check Logs or restart the Pod in RunPod Control Center.",
     runpodHighPerfBadge: "Alta velocità",
     runpodVolumeEstMonthly: "~${0}/mese (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regionale)",
@@ -3862,6 +3877,11 @@ export const translations: Record<Language, Translations> = {
     podPreparingBanner: "El Pod seleccionado aún se está preparando ({0}) — el envío de workflows no está disponible hasta que esté listo.",
     podUnavailableTooltip: "Pod no disponible: esperando que finalice el arranque / carga de modelos",
     openRunpodControlCenterBtn: "Abrir Control Center",
+    settingsNavRunpodControl: "RunPod Control Center",
+    noRunpodEndpointBanner: "No RunPod Pod or Serverless endpoint configured — create or select one in RunPod Control Center to submit workflows.",
+    noRunpodEndpointTooltip: "Configure or select a RunPod Pod/Serverless endpoint to execute workflows",
+    podOfflineBanner: "The selected Pod is offline or terminated — select or create another Pod/Serverless in RunPod Control Center.",
+    podFailedBanner: "ComfyUI failed to start on the selected Pod — check Logs or restart the Pod in RunPod Control Center.",
     runpodHighPerfBadge: "Alto rendimiento",
     runpodVolumeEstMonthly: "~${0}/mes (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",
@@ -4990,6 +5010,11 @@ export const translations: Record<Language, Translations> = {
     podPreparingBanner: "O Pod selecionado ainda está em preparação ({0}) — a submissão de workflows fica indisponível até concluir.",
     podUnavailableTooltip: "Pod indisponível: aguardando conclusão do boot / carga de modelos",
     openRunpodControlCenterBtn: "Abrir Control Center",
+    settingsNavRunpodControl: "RunPod Control Center",
+    noRunpodEndpointBanner: "No RunPod Pod or Serverless endpoint configured — create or select one in RunPod Control Center to submit workflows.",
+    noRunpodEndpointTooltip: "Configure or select a RunPod Pod/Serverless endpoint to execute workflows",
+    podOfflineBanner: "The selected Pod is offline or terminated — select or create another Pod/Serverless in RunPod Control Center.",
+    podFailedBanner: "ComfyUI failed to start on the selected Pod — check Logs or restart the Pod in RunPod Control Center.",
     runpodHighPerfBadge: "Alta velocidade",
     runpodVolumeEstMonthly: "~${0}/mês (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",

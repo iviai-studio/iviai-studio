@@ -23,12 +23,24 @@ export interface ManifestProfile {
   estimate: string;
 }
 
+export interface RunpodControlDefaults {
+  containerDiskGb?: number;
+  minCuda?: string;
+  datacenter?: string;
+  modelProfiles?: string[];
+  svWorkersMax?: number;
+  svIdleTimeout?: number;
+  svExecTimeout?: number;
+  svFlashboot?: boolean;
+}
+
 interface Props {
   active: boolean;
   client: ForgeHubClient;
   volumes: RunpodVolume[];
   globalVolumes?: RunpodGlobalVolume[];
   manifests: ManifestProfile[];
+  controlDefaults?: RunpodControlDefaults;
   existingNames?: string[];
   initialPreset?: ComputePreset;
   externalVolumeId?: string;
@@ -174,6 +186,7 @@ export default function CreateComputeModal({
   volumes,
   globalVolumes = [],
   manifests = [],
+  controlDefaults,
   existingNames = [],
   initialPreset = "pod_gpu",
   externalVolumeId = "",
@@ -195,10 +208,17 @@ export default function CreateComputeModal({
   const [selectedImage, setSelectedImage] = useState("");
   const [customImage, setCustomImage] = useState("");
 
+  const defaultDiskGb = controlDefaults?.containerDiskGb ?? 15;
+  const defaultMinCuda = controlDefaults?.minCuda || "13.0";
+  const defaultProfiles =
+    controlDefaults?.modelProfiles && controlDefaults.modelProfiles.length > 0
+      ? controlDefaults.modelProfiles
+      : ["core", "mmh3"];
+
   // Volume selection (creation is delegated to Volumes & Storage tab)
   const [selectedVolumeId, setSelectedVolumeId] = useState("");
   const [userChoseEphemeral, setUserChoseEphemeral] = useState(false);
-  const [ephemeralProfiles, setEphemeralProfiles] = useState<string[]>(["core", "mmh3"]);
+  const [ephemeralProfiles, setEphemeralProfiles] = useState<string[]>(defaultProfiles);
   const [ephemeralVolGb, setEphemeralVolGb] = useState("130");
 
   // Hardware catalog
@@ -213,16 +233,16 @@ export default function CreateComputeModal({
 
   // Pod-specific
   const [portsText, setPortsText] = useState("8000/http, 8188/http, 22/tcp");
-  const [containerDiskGb, setContainerDiskGb] = useState("30");
-  const [minCudaVersion, setMinCudaVersion] = useState("13.0");
+  const [containerDiskGb, setContainerDiskGb] = useState(String(defaultDiskGb));
+  const [minCudaVersion, setMinCudaVersion] = useState(defaultMinCuda);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Serverless-specific
   const [workersMin, setWorkersMin] = useState("0");
-  const [workersMax, setWorkersMax] = useState("1");
-  const [idleTimeout, setIdleTimeout] = useState("15");
-  const [execTimeoutSec, setExecTimeoutSec] = useState("600");
-  const [flashboot, setFlashboot] = useState(true);
+  const [workersMax, setWorkersMax] = useState(String(controlDefaults?.svWorkersMax ?? 1));
+  const [idleTimeout, setIdleTimeout] = useState(String(controlDefaults?.svIdleTimeout ?? 15));
+  const [execTimeoutSec, setExecTimeoutSec] = useState(String(controlDefaults?.svExecTimeout ?? 600));
+  const [flashboot, setFlashboot] = useState(controlDefaults?.svFlashboot ?? true);
   const [scalerType, setScalerType] = useState<"QUEUE_DELAY" | "REQUEST_COUNT">("QUEUE_DELAY");
   const [scalerValue, setScalerValue] = useState("4");
 
@@ -236,26 +256,49 @@ export default function CreateComputeModal({
         setComputeMode("cpu");
         setName(suggestUniqueName("iviai-cpu-maintenance", existingNames));
         setContainerDiskGb("10");
+        setMinCudaVersion(defaultMinCuda);
+        setEphemeralProfiles(defaultProfiles);
       } else if (preset === "serverless") {
         setServiceType("serverless");
         setComputeMode("gpu");
         setName(suggestSequentialName("iviai-gpu-serverless", existingNames));
         setWorkersMin("0");
-        setWorkersMax("1");
-        setIdleTimeout("15");
-        setExecTimeoutSec("600");
+        setWorkersMax(String(controlDefaults?.svWorkersMax ?? 1));
+        setIdleTimeout(String(controlDefaults?.svIdleTimeout ?? 15));
+        setExecTimeoutSec(String(controlDefaults?.svExecTimeout ?? 600));
         setScalerType("QUEUE_DELAY");
         setScalerValue("4");
-        setFlashboot(true);
+        setFlashboot(controlDefaults?.svFlashboot ?? true);
+        setMinCudaVersion(defaultMinCuda);
       } else {
         setServiceType("pod");
         setComputeMode("gpu");
         setName(suggestUniqueName("iviai-gpu-pod", existingNames));
-        setContainerDiskGb("30");
+        setContainerDiskGb(String(defaultDiskGb));
+        setMinCudaVersion(defaultMinCuda);
+        setEphemeralProfiles(defaultProfiles);
+        setWorkersMin("0");
+        setWorkersMax(String(controlDefaults?.svWorkersMax ?? 1));
+        setIdleTimeout(String(controlDefaults?.svIdleTimeout ?? 15));
+        setExecTimeoutSec(String(controlDefaults?.svExecTimeout ?? 600));
+        setFlashboot(controlDefaults?.svFlashboot ?? true);
       }
     },
-    [existingNames],
+    [existingNames, controlDefaults, defaultDiskGb, defaultMinCuda, defaultProfiles],
   );
+
+  // Sync defaults when Settings are saved while the create tab is inactive
+  useEffect(() => {
+    if (!active) {
+      setContainerDiskGb(String(defaultDiskGb));
+      setMinCudaVersion(defaultMinCuda);
+      setEphemeralProfiles(defaultProfiles);
+      setWorkersMax(String(controlDefaults?.svWorkersMax ?? 1));
+      setIdleTimeout(String(controlDefaults?.svIdleTimeout ?? 15));
+      setExecTimeoutSec(String(controlDefaults?.svExecTimeout ?? 600));
+      setFlashboot(controlDefaults?.svFlashboot ?? true);
+    }
+  }, [active, controlDefaults, defaultDiskGb, defaultMinCuda, defaultProfiles]);
 
   // Reset draft only when resetSignal increments (new session / cancel / created)
   useEffect(() => {
@@ -495,7 +538,7 @@ export default function CreateComputeModal({
         const ephSize = Math.max(10, parseInt(ephemeralVolGb, 10) || ephemeralRecGb);
         const baseDisk = Math.max(
           1,
-          parseInt(containerDiskGb, 10) || (computeMode === "cpu" ? 10 : 30),
+          parseInt(containerDiskGb, 10) || (computeMode === "cpu" ? 10 : defaultDiskGb),
         );
         const spec: Record<string, unknown> = {
           name:
@@ -857,13 +900,20 @@ export default function CreateComputeModal({
                       <button
                         key={prof.name}
                         type="button"
-                        onClick={() =>
-                          setEphemeralProfiles((prev) =>
-                            prev.includes(prof.name)
-                              ? prev.filter((p) => p !== prof.name)
-                              : [...prev, prof.name],
-                          )
-                        }
+                        onClick={() => {
+                          const next = ephemeralProfiles.includes(prof.name)
+                            ? ephemeralProfiles.filter((p) => p !== prof.name)
+                            : [...ephemeralProfiles, prof.name];
+                          setEphemeralProfiles(next);
+                          const nextEst = availManifests
+                            .filter((m) => next.includes(m.name))
+                            .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
+                          if (nextEst > 0) {
+                            const nextRec = String(recommendedVolumeGb(nextEst));
+                            if (computeMode === "gpu") setEphemeralVolGb(nextRec);
+                            else setContainerDiskGb(nextRec);
+                          }
+                        }}
                         className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
                           activeProf
                             ? "border-accent bg-accent/15 text-text"
@@ -1143,7 +1193,7 @@ export default function CreateComputeModal({
                     className="w-24"
                   />
                   <span className="text-[10px] text-faint">
-                    sistema/temporários (padrão {computeMode === "cpu" ? 10 : 30} GB; apagado ao Parar)
+                    sistema/temporários (padrão {computeMode === "cpu" ? 10 : defaultDiskGb} GB; apagado ao Parar)
                   </span>
                 </label>
                 <button

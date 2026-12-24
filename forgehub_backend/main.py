@@ -435,6 +435,15 @@ async def get_settings():
         "github_token_set": bool(SETTINGS.github_token),
         "hf_fast_transfer": SETTINGS.hf_fast_transfer,
         "runpod_registry_id": SETTINGS.runpod_registry_id,
+        "runpod_default_container_disk_gb": SETTINGS.runpod_default_container_disk_gb,
+        "runpod_default_min_cuda": SETTINGS.runpod_default_min_cuda,
+        "runpod_default_datacenter": SETTINGS.runpod_default_datacenter,
+        "runpod_default_model_profiles": SETTINGS.runpod_default_model_profiles,
+        "runpod_default_sv_workers_max": SETTINGS.runpod_default_sv_workers_max,
+        "runpod_default_sv_idle_timeout": SETTINGS.runpod_default_sv_idle_timeout,
+        "runpod_default_sv_exec_timeout": SETTINGS.runpod_default_sv_exec_timeout,
+        "runpod_default_sv_flashboot": SETTINGS.runpod_default_sv_flashboot,
+        "runpod_low_balance_warn_days": SETTINGS.runpod_low_balance_warn_days,
         **get_data_dir_info(),
     }
 

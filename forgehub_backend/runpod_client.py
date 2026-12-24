@@ -1340,7 +1340,8 @@ def _normalize_pod_create_spec(spec: dict[str, Any], api_key: str | None = None)
         except (TypeError, ValueError):
             disk_gb = 0
         if disk_gb < 1:
-            out["disk"] = 10 if "cpu" in out else 30
+            default_gpu_disk = max(5, int(getattr(SETTINGS, "runpod_default_container_disk_gb", 15) or 15))
+            out["disk"] = 10 if "cpu" in out else default_gpu_disk
         else:
             out["disk"] = disk_gb
 
@@ -1427,6 +1428,10 @@ async def create_pod(spec: dict[str, Any], api_key: str | None = None) -> dict[s
     if not key:
         raise RuntimeError("RunPod API key not set")
     payload = _normalize_pod_create_spec(spec, api_key=key)
+    print(
+        f"[runpod] create_pod name={payload.get('name')} env_keys={sorted((payload.get('env') or {}).keys())}",
+        flush=True,
+    )
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=25),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -2889,7 +2894,7 @@ class RunPodClient:
         api_key: str | None = None,
         base_url: str | None = None,
     ):
-        self.api_key = api_key or SETTINGS.runpod_api_key
+        self.api_key = (api_key or SETTINGS.runpod_api_key or "").strip()
         if base_url:
             self.base_url = base_url.rstrip("/")
         else:

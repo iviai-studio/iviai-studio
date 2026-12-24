@@ -28,6 +28,7 @@ import type {
   ForgehubBridge,
   GeminiModelOption,
   RemoteMediaCleanup,
+  RunpodDatacenterInfo,
   RunpodEndpoint,
   RunpodRegistry,
   RunpodS3Mode,
@@ -47,7 +48,7 @@ import RunpodConcurrencyCard from "./settings/RunpodConcurrencyCard";
 import StorageCleanupModal from "./settings/StorageCleanupModal";
 import { Badge, Button, Label, Select, TextInput, Toggle } from "./ui";
 
-export type SettingsSection = "local" | "storage" | "about" | "runpod" | "comfy_cloud" | "llm";
+export type SettingsSection = "local" | "storage" | "about" | "runpod" | "runpod_control" | "comfy_cloud" | "llm";
 
 const LLM_SERVICES = [
   { id: "openrouter", label: "OpenRouter", url: "https://openrouter.ai/api/v1" },
@@ -235,6 +236,17 @@ export default function SettingsDialog({
   const [clearGithubToken, setClearGithubToken] = useState(false);
   const [hfFastTransfer, setHfFastTransfer] = useState(true);
   const [runpodRegistryId, setRunpodRegistryId] = useState("");
+  const [rpDefaultDiskGb, setRpDefaultDiskGb] = useState("15");
+  const [rpDefaultMinCuda, setRpDefaultMinCuda] = useState("13.0");
+  const [rpDefaultDc, setRpDefaultDc] = useState("EU-RO-1");
+  const [rpDefaultProfiles, setRpDefaultProfiles] = useState<string[]>(["core", "mmh3"]);
+  const [rpDefaultSvWorkersMax, setRpDefaultSvWorkersMax] = useState("1");
+  const [rpDefaultSvIdle, setRpDefaultSvIdle] = useState("15");
+  const [rpDefaultSvExecTimeout, setRpDefaultSvExecTimeout] = useState("600");
+  const [rpDefaultSvFlashboot, setRpDefaultSvFlashboot] = useState(true);
+  const [rpLowBalanceWarnDays, setRpLowBalanceWarnDays] = useState("7");
+  const [rpDatacenters, setRpDatacenters] = useState<RunpodDatacenterInfo[]>([]);
+  const [loadingDatacenters, setLoadingDatacenters] = useState(false);
   const [registries, setRegistries] = useState<RunpodRegistry[]>([]);
   const [loadingRegistries, setLoadingRegistries] = useState(false);
   const [remoteEndpointKind, setRemoteEndpointKind] = useState<"serverless" | "pod" | "">("");
@@ -495,6 +507,19 @@ export default function SettingsDialog({
     setClearGithubToken(false);
     setHfFastTransfer(s.hf_fast_transfer !== false);
     setRunpodRegistryId(s.runpod_registry_id ?? "");
+    setRpDefaultDiskGb(String(s.runpod_default_container_disk_gb ?? 15));
+    setRpDefaultMinCuda(s.runpod_default_min_cuda ?? "13.0");
+    setRpDefaultDc(s.runpod_default_datacenter ?? "EU-RO-1");
+    setRpDefaultProfiles(
+      Array.isArray(s.runpod_default_model_profiles) && s.runpod_default_model_profiles.length > 0
+        ? s.runpod_default_model_profiles
+        : ["core", "mmh3"],
+    );
+    setRpDefaultSvWorkersMax(String(s.runpod_default_sv_workers_max ?? 1));
+    setRpDefaultSvIdle(String(s.runpod_default_sv_idle_timeout ?? 15));
+    setRpDefaultSvExecTimeout(String(s.runpod_default_sv_exec_timeout ?? 600));
+    setRpDefaultSvFlashboot(s.runpod_default_sv_flashboot ?? true);
+    setRpLowBalanceWarnDays(String(s.runpod_low_balance_warn_days ?? 7));
     const fhBridge = (window as unknown as { forgehub?: ForgehubBridge }).forgehub;
     if (fhBridge?.getSystemLocale) {
       fhBridge.getSystemLocale().then((loc: string) => setOsLocale(loc || "")).catch(() => {});
@@ -911,11 +936,26 @@ export default function SettingsDialog({
     }
   }, [client]);
 
-  useEffect(() => {
-    if (open && activeSection === "runpod" && (keySet || apiKey)) {
-      void loadRegistries();
+  const loadDatacenters = useCallback(async () => {
+    setLoadingDatacenters(true);
+    try {
+      const res = await client.getRunpodDatacenters();
+      setRpDatacenters(res.dataCenters || []);
+    } catch {
+      // Keep existing list on transient error
+    } finally {
+      setLoadingDatacenters(false);
     }
-  }, [open, activeSection, keySet, apiKey, loadRegistries]);
+  }, [client]);
+
+  useEffect(() => {
+    if (open && activeSection === "runpod_control" && (keySet || apiKey)) {
+      void loadRegistries();
+      if (rpDatacenters.length === 0) {
+        void loadDatacenters();
+      }
+    }
+  }, [open, activeSection, keySet, apiKey, loadRegistries, loadDatacenters, rpDatacenters.length]);
 
   if (!open) return null;
 
@@ -996,6 +1036,11 @@ export default function SettingsDialog({
                 : null,
         },
         {
+          id: "runpod_control",
+          label: t.settingsNavRunpodControl,
+          icon: <SlidersHorizontal size={14} />,
+        },
+        {
           id: "comfy_cloud",
           label: t.settingsTabComfyCloud,
           icon: <Cloud size={14} />,
@@ -1062,6 +1107,15 @@ export default function SettingsDialog({
         github_token: clearGithubToken ? "" : githubToken.trim() || undefined,
         hf_fast_transfer: hfFastTransfer,
         runpod_registry_id: runpodRegistryId.trim(),
+        runpod_default_container_disk_gb: Math.max(5, Math.min(500, parseInt(rpDefaultDiskGb, 10) || 15)),
+        runpod_default_min_cuda: rpDefaultMinCuda.trim() || "13.0",
+        runpod_default_datacenter: rpDefaultDc.trim().toUpperCase() || "EU-RO-1",
+        runpod_default_model_profiles: rpDefaultProfiles.length > 0 ? rpDefaultProfiles : ["core", "mmh3"],
+        runpod_default_sv_workers_max: Math.max(1, Math.min(50, parseInt(rpDefaultSvWorkersMax, 10) || 1)),
+        runpod_default_sv_idle_timeout: Math.max(1, Math.min(3600, parseInt(rpDefaultSvIdle, 10) || 15)),
+        runpod_default_sv_exec_timeout: Math.max(60, Math.min(86400, parseInt(rpDefaultSvExecTimeout, 10) || 600)),
+        runpod_default_sv_flashboot: rpDefaultSvFlashboot,
+        runpod_low_balance_warn_days: Math.max(1, Math.min(90, parseInt(rpLowBalanceWarnDays, 10) || 7)),
       });
       setKeySet(s.runpod_api_key_set);
       setHfTokenSet(Boolean(s.hf_token_set));
@@ -2070,163 +2124,6 @@ export default function SettingsDialog({
                   workersErr={workersErr}
                 />
 
-                {/* Tokens & Aceleração de Download (Modelos / Docker) */}
-                <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 p-4">
-                  <div className="flex items-center justify-between border-b border-border pb-2.5">
-                    <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-md border border-accent/40 bg-accent/15 text-accent">
-                        <Zap size={11} />
-                      </span>
-                      Tokens &amp; Aceleração de Download (Modelos / Docker)
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-muted">
-                    Tokens dedicados (read-only) evitam rate-limit ao baixar modelos do Hugging Face, scripts/manifests do GitHub e imagens no Docker Hub. Injetados automaticamente ao criar Pods.
-                  </p>
-
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <Label>Hugging Face Token (HF_TOKEN)</Label>
-                        <div className="flex items-center gap-1.5">
-                          <Badge tone={hfTokenSet && !clearHfToken ? "accent" : "muted"}>
-                            {hfTokenSet && !clearHfToken ? "Configurado" : "Não configurado"}
-                          </Badge>
-                          {(hfTokenSet || hfToken) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setHfToken("");
-                                setClearHfToken(true);
-                              }}
-                              className="text-[10px] text-muted hover:text-text"
-                            >
-                              Limpar
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <TextInput
-                        type="password"
-                        value={hfToken}
-                        onChange={(e) => {
-                          setHfToken(e.target.value);
-                          setClearHfToken(false);
-                        }}
-                        placeholder={hfTokenSet && !clearHfToken ? "•••••••• (salvo)" : "hf_..."}
-                        className="w-full font-mono text-[11px]"
-                      />
-                      <a
-                        href="https://huggingface.co/settings/tokens"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block text-[10px] text-accent hover:underline"
-                      >
-                        Gerar token read-only no Hugging Face ↗
-                      </a>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <Label>GitHub Token (GITHUB_TOKEN)</Label>
-                        <div className="flex items-center gap-1.5">
-                          <Badge tone={githubTokenSet && !clearGithubToken ? "accent" : "muted"}>
-                            {githubTokenSet && !clearGithubToken ? "Configurado" : "Não configurado"}
-                          </Badge>
-                          {(githubTokenSet || githubToken) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setGithubToken("");
-                                setClearGithubToken(true);
-                              }}
-                              className="text-[10px] text-muted hover:text-text"
-                            >
-                              Limpar
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <TextInput
-                        type="password"
-                        value={githubToken}
-                        onChange={(e) => {
-                          setGithubToken(e.target.value);
-                          setClearGithubToken(false);
-                        }}
-                        placeholder={githubTokenSet && !clearGithubToken ? "•••••••• (salvo)" : "ghp_... / github_pat_..."}
-                        className="w-full font-mono text-[11px]"
-                      />
-                      <a
-                        href="https://github.com/settings/tokens"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block text-[10px] text-accent hover:underline"
-                      >
-                        Gerar token read-only no GitHub ↗
-                      </a>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between rounded-lg border border-border bg-panel/50 px-3 py-2">
-                    <div>
-                      <div className="text-[11px] font-medium text-text">
-                        Aceleração HF Transfer (<code className="text-[10px]">HF_HUB_ENABLE_HF_TRANSFER=1</code>)
-                      </div>
-                      <div className="text-[10px] text-muted">
-                        Ativa downloads paralelos em alta velocidade via Rust e desabilita Xet (<code className="text-[10px]">HF_HUB_DISABLE_XET=1</code>).
-                      </div>
-                    </div>
-                    <Toggle checked={hfFastTransfer} onChange={setHfFastTransfer} />
-                  </div>
-
-                  <div className="space-y-1.5 border-t border-border/60 pt-2.5">
-                    <div className="flex items-center justify-between">
-                      <Label>Avançado · Credencial de Registry RunPod (Docker Hub Pull)</Label>
-                      <button
-                        type="button"
-                        onClick={() => void loadRegistries()}
-                        disabled={loadingRegistries || !(keySet || apiKey)}
-                        className="flex items-center gap-1 text-[10px] text-accent hover:underline disabled:opacity-50"
-                      >
-                        <RefreshCw size={10} className={loadingRegistries ? "animate-spin" : ""} />
-                        Atualizar
-                      </button>
-                    </div>
-                    <div className="grid gap-2 md:grid-cols-[1fr_220px]">
-                      <Select
-                        value={runpodRegistryId}
-                        onChange={(e) => setRunpodRegistryId(e.target.value)}
-                      >
-                        <option value="">Nenhuma (pull anônimo no Docker Hub)</option>
-                        {registries.map((reg) => (
-                          <option key={reg.id} value={reg.id}>
-                            {reg.name} ({reg.id})
-                          </option>
-                        ))}
-                      </Select>
-                      <TextInput
-                        value={runpodRegistryId}
-                        onChange={(e) => setRunpodRegistryId(e.target.value)}
-                        placeholder="Registry ID (opcional)"
-                        className="font-mono text-[11px]"
-                      />
-                    </div>
-                    <div className="text-[10px] text-muted">
-                      Evita o limite de pull anônimo do Docker Hub ao iniciar Pods/Serverless. Cadastre sua credencial Docker Hub em{" "}
-                      <a
-                        href="https://console.runpod.io/user/settings"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-accent hover:underline"
-                      >
-                        RunPod Container Registry Auth ↗
-                      </a>
-                      .
-                    </div>
-                  </div>
-                </div>
-
                 {/* S3 Storage */}
                 <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 p-4">
                   <div className="flex items-center gap-2 border-b border-border pb-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
@@ -2492,6 +2389,322 @@ export default function SettingsDialog({
                       )}
                     </>
                   )}
+                </div>
+              </div>
+            )}
+
+            {activeSection === "runpod_control" && (
+              <div className="space-y-4">
+                <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 p-4">
+                  <div className="flex items-center gap-2 border-b border-border pb-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-md border border-accent/40 bg-accent/15 text-accent">
+                      <HardDrive size={11} />
+                    </span>
+                    Padrões de Pods e Volumes
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-muted">Container Disk padrão (GB)</span>
+                      <TextInput
+                        type="number"
+                        min={5}
+                        max={500}
+                        value={rpDefaultDiskGb}
+                        onChange={(e) => setRpDefaultDiskGb(e.target.value)}
+                        className="w-full"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-muted">CUDA mínimo padrão</span>
+                      <TextInput
+                        value={rpDefaultMinCuda}
+                        onChange={(e) => setRpDefaultMinCuda(e.target.value)}
+                        placeholder="13.0"
+                        className="w-full font-mono text-[11px]"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="flex items-center justify-between text-[11px] font-medium text-muted">
+                        <span>Datacenter padrão (Volumes)</span>
+                        <button
+                          type="button"
+                          onClick={() => void loadDatacenters()}
+                          disabled={loadingDatacenters || !(keySet || apiKey)}
+                          className="text-accent hover:underline disabled:opacity-50"
+                          title="Atualizar datacenters RunPod"
+                        >
+                          <RefreshCw size={10} className={loadingDatacenters ? "animate-spin" : ""} />
+                        </button>
+                      </span>
+                      <Select
+                        value={rpDefaultDc}
+                        onChange={(e) => setRpDefaultDc(e.target.value)}
+                        className="w-full font-mono text-[11px]"
+                      >
+                        {!rpDatacenters.some((d) => d.id === rpDefaultDc) && (
+                          <option value={rpDefaultDc}>{rpDefaultDc}</option>
+                        )}
+                        {rpDatacenters.map((dc) => (
+                          <option key={dc.id} value={dc.id}>
+                            {dc.id} · {dc.region}
+                            {dc.hasCpu === false ? " · Sem CPU" : ""}
+                            {dc.s3Supported ? " · S3" : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted">Perfis padrão (MODEL_PROFILES)</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {["core", "krea2", "ltx25", "mmh3", "pimpmypony", "qwen21"].map((prof) => {
+                        const activeProf = rpDefaultProfiles.includes(prof);
+                        return (
+                          <button
+                            key={prof}
+                            type="button"
+                            onClick={() =>
+                              setRpDefaultProfiles((prev) =>
+                                prev.includes(prof)
+                                  ? prev.length > 1
+                                    ? prev.filter((p) => p !== prof)
+                                    : prev
+                                  : [...prev, prof],
+                              )
+                            }
+                            className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                              activeProf
+                                ? "border-accent bg-accent/15 text-text"
+                                : "border-border bg-panel text-muted hover:text-text"
+                            }`}
+                          >
+                            {prof}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 p-4">
+                  <div className="flex items-center gap-2 border-b border-border pb-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-md border border-accent/40 bg-accent/15 text-accent">
+                      <SlidersHorizontal size={11} />
+                    </span>
+                    Padrões de Serverless &amp; Alertas Financeiros
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-4">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-muted">Workers máx. padrão</span>
+                      <TextInput
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={rpDefaultSvWorkersMax}
+                        onChange={(e) => setRpDefaultSvWorkersMax(e.target.value)}
+                        className="w-full"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-muted">Idle timeout (s)</span>
+                      <TextInput
+                        type="number"
+                        min={1}
+                        max={3600}
+                        value={rpDefaultSvIdle}
+                        onChange={(e) => setRpDefaultSvIdle(e.target.value)}
+                        className="w-full"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-muted">Timeout exec. (s)</span>
+                      <TextInput
+                        type="number"
+                        min={60}
+                        max={86400}
+                        value={rpDefaultSvExecTimeout}
+                        onChange={(e) => setRpDefaultSvExecTimeout(e.target.value)}
+                        className="w-full"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-muted">Aviso saldo baixo (dias)</span>
+                      <TextInput
+                        type="number"
+                        min={1}
+                        max={90}
+                        value={rpLowBalanceWarnDays}
+                        onChange={(e) => setRpLowBalanceWarnDays(e.target.value)}
+                        className="w-full"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-panel/50 px-3 py-2">
+                    <div>
+                      <div className="text-[11px] font-medium text-text">FlashBoot ativado por padrão</div>
+                      <div className="text-[10px] text-muted">
+                        Pré-seleciona FlashBoot ao criar novos endpoints Serverless.
+                      </div>
+                    </div>
+                    <Toggle checked={rpDefaultSvFlashboot} onChange={setRpDefaultSvFlashboot} />
+                  </div>
+                </div>
+
+                {/* Tokens & Aceleração de Download (Modelos / Docker) */}
+                <div className="space-y-3 rounded-xl border border-border bg-bg-elev/40 p-4">
+                  <div className="flex items-center justify-between border-b border-border pb-2.5">
+                    <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-md border border-accent/40 bg-accent/15 text-accent">
+                        <Zap size={11} />
+                      </span>
+                      Tokens &amp; Aceleração de Download (Modelos / Docker)
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted">
+                    Tokens dedicados (read-only) evitam rate-limit ao baixar modelos do Hugging Face, scripts/manifests do GitHub e imagens no Docker Hub. Injetados automaticamente ao criar Pods.
+                  </p>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label>Hugging Face Token (HF_TOKEN)</Label>
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={hfTokenSet && !clearHfToken ? "accent" : "muted"}>
+                            {hfTokenSet && !clearHfToken ? "Configurado" : "Não configurado"}
+                          </Badge>
+                          {(hfTokenSet || hfToken) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHfToken("");
+                                setClearHfToken(true);
+                              }}
+                              className="text-[10px] text-muted hover:text-text"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <TextInput
+                        type="password"
+                        value={hfToken}
+                        onChange={(e) => {
+                          setHfToken(e.target.value);
+                          setClearHfToken(false);
+                        }}
+                        placeholder={hfTokenSet && !clearHfToken ? "•••••••• (salvo)" : "hf_..."}
+                        className="w-full font-mono text-[11px]"
+                      />
+                      <a
+                        href="https://huggingface.co/settings/tokens"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block text-[10px] text-accent hover:underline"
+                      >
+                        Gerar token read-only no Hugging Face ↗
+                      </a>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label>GitHub Token (GITHUB_TOKEN)</Label>
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={githubTokenSet && !clearGithubToken ? "accent" : "muted"}>
+                            {githubTokenSet && !clearGithubToken ? "Configurado" : "Não configurado"}
+                          </Badge>
+                          {(githubTokenSet || githubToken) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGithubToken("");
+                                setClearGithubToken(true);
+                              }}
+                              className="text-[10px] text-muted hover:text-text"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <TextInput
+                        type="password"
+                        value={githubToken}
+                        onChange={(e) => {
+                          setGithubToken(e.target.value);
+                          setClearGithubToken(false);
+                        }}
+                        placeholder={githubTokenSet && !clearGithubToken ? "•••••••• (salvo)" : "ghp_... / github_pat_..."}
+                        className="w-full font-mono text-[11px]"
+                      />
+                      <a
+                        href="https://github.com/settings/tokens"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block text-[10px] text-accent hover:underline"
+                      >
+                        Gerar token read-only no GitHub ↗
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-panel/50 px-3 py-2">
+                    <div>
+                      <div className="text-[11px] font-medium text-text">
+                        Aceleração HF Transfer (<code className="text-[10px]">HF_HUB_ENABLE_HF_TRANSFER=1</code>)
+                      </div>
+                      <div className="text-[10px] text-muted">
+                        Ativa downloads paralelos em alta velocidade via Rust e desabilita Xet (<code className="text-[10px]">HF_HUB_DISABLE_XET=1</code>).
+                      </div>
+                    </div>
+                    <Toggle checked={hfFastTransfer} onChange={setHfFastTransfer} />
+                  </div>
+
+                  <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                    <div className="flex items-center justify-between">
+                      <Label>Avançado · Credencial de Registry RunPod (Docker Hub Pull)</Label>
+                      <button
+                        type="button"
+                        onClick={() => void loadRegistries()}
+                        disabled={loadingRegistries || !(keySet || apiKey)}
+                        className="flex items-center gap-1 text-[10px] text-accent hover:underline disabled:opacity-50"
+                      >
+                        <RefreshCw size={10} className={loadingRegistries ? "animate-spin" : ""} />
+                        Atualizar
+                      </button>
+                    </div>
+                    <div className="grid gap-2 md:grid-cols-[1fr_220px]">
+                      <Select
+                        value={runpodRegistryId}
+                        onChange={(e) => setRunpodRegistryId(e.target.value)}
+                      >
+                        <option value="">Nenhuma (pull anônimo no Docker Hub)</option>
+                        {registries.map((reg) => (
+                          <option key={reg.id} value={reg.id}>
+                            {reg.name} ({reg.id})
+                          </option>
+                        ))}
+                      </Select>
+                      <TextInput
+                        value={runpodRegistryId}
+                        onChange={(e) => setRunpodRegistryId(e.target.value)}
+                        placeholder="Registry ID (opcional)"
+                        className="font-mono text-[11px]"
+                      />
+                    </div>
+                    <div className="text-[10px] text-muted">
+                      Evita o limite de pull anônimo do Docker Hub ao iniciar Pods/Serverless. Cadastre sua credencial Docker Hub em{" "}
+                      <a
+                        href="https://console.runpod.io/user/settings"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-accent hover:underline"
+                      >
+                        RunPod Container Registry Auth ↗
+                      </a>
+                      .
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
