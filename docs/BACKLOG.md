@@ -42,6 +42,11 @@ Self-contained pending items, technical debt, and next steps so any future promp
   - [x] **Phase C (`ForgeHub` Backend):** In-memory `JobProgress`, `GET /jobs/{id}/preview?download=1`, `data/storage/previews/` atomic write + stale-extension cleanup & Storage Cleanup accounting, and `detect_live_preview_candidates`.
   - [x] **Phase D (`forgehub-app/` & Live E2E):** Inline & modal live preview (`JobsHistoryView.tsx`, `LivePreviewModal.tsx`, `ActiveJobsBar.tsx`), Live Preview config UI in `WorkflowStudioView.tsx`, per-generation toggle in `RecipeForm.tsx`, and verified live E2E on RunPod with full-duration video preview and early cancellation.
 
+### [P2] RunPod Billing Explorer — Prepaid Credit Top-Up Events
+- **Type:** Feature
+- **Status:** Blocked / Deferred (awaiting RunPod API support)
+- **Context:** Display prepaid credit top-up/deposit events highlighted in green inline with daily spend rows in the RunPod Control Center *Billing explorer*. Currently blocked because RunPod's public REST v2 (`/v2/billing`, `/v2/billing/balance`) and legacy GraphQL APIs do not expose Stripe/payment deposit transactions. Only implement if/when RunPod exposes credit/deposit transaction history via public API.
+
 ### [P2] AI-Powered Image Cataloging & Image-to-Prompt Reverse Engineering (`Qwen3.8-27B` / Multimodal LLM)
 - **Type:** Feature
 - **Status:** Open

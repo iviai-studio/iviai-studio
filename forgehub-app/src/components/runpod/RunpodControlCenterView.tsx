@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Cpu, Download, Globe, HardDrive, Layers, Pencil, Play, RefreshCw, RotateCw, Server, SlidersHorizontal, Square, Terminal, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Cpu, Download, ExternalLink, Globe, HardDrive, Layers, Pencil, Play, RefreshCw, RotateCw, Server, SlidersHorizontal, Square, Terminal, Trash2, Wallet } from "lucide-react";
 import type {
   ForgeHubClient,
+  RunPodBalanceInfo,
   RunpodBillingResponse,
   RunpodCpuTemplate,
   RunpodDatacenterInfo,
@@ -43,6 +44,56 @@ function formatUsdCell(val: number): string {
   return `$${val.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
 }
 
+function cheapestAvailableCpu(dc?: RunpodDatacenterInfo | null): RunpodHardwareCpu | null {
+  const list = (dc?.cpuAvailability || []).filter((c) => c.available);
+  if (list.length === 0) return null;
+  return [...list].sort((a, b) => (a.pricePerHr ?? 9999) - (b.pricePerHr ?? 9999))[0] ?? null;
+}
+
+function cheapestAvailableGpu(dc?: RunpodDatacenterInfo | null) {
+  const list = (dc?.gpuAvailability || []).filter((g) => g.available);
+  if (list.length === 0) return null;
+  return [...list].sort((a, b) => (a.pricePerHr ?? 9999) - (b.pricePerHr ?? 9999))[0] ?? null;
+}
+
+const DEFAULT_MANIFEST_ESTIMATES: ManifestProfile[] = [
+  { name: "core", estimate: "16.79 GiB (18.03 GB)" },
+  { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
+];
+
+function estimateProfilesGb(profiles: string[], manifests: ManifestProfile[]): number {
+  const list = manifests.length > 0 ? manifests : DEFAULT_MANIFEST_ESTIMATES;
+  return list
+    .filter((m) => profiles.includes(m.name))
+    .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
+}
+
+function estimatePopulateMinutes(totalGb: number): number {
+  const gb = Math.max(0, totalGb);
+  if (gb <= 0) return 2;
+  // ~1.5 min pod boot/setup + ~9 GB/min (~150 MB/s) effective sustained download/write throughput
+  return Math.max(2, Math.round(1.5 + gb / 9));
+}
+
+function formatEstPopulateCost(pricePerHr: number | null | undefined, minutes: number): string {
+  if (pricePerHr == null || !Number.isFinite(pricePerHr)) return "—";
+  const cost = (pricePerHr * Math.max(1, minutes)) / 60;
+  return cost < 0.01 ? cost.toFixed(3) : cost.toFixed(2);
+}
+
+function formatRunwayDuration(hours: number, daysShort: string, overYear: string): string {
+  if (!Number.isFinite(hours) || hours <= 0) return "< 1h";
+  if (hours < 1) return "< 1h";
+  if (hours < 48) {
+    const h = Math.floor(hours);
+    const m = Math.round((hours - h) * 60);
+    return m > 0 && h < 12 ? `~${h}h ${m}m` : `~${h}h`;
+  }
+  const days = hours / 24;
+  if (days >= 365) return overYear;
+  return `~${Math.floor(days)}${daysShort}`;
+}
+
 function formatBillingDate(iso: string): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -81,6 +132,8 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
   const [volumes, setVolumes] = useState<RunpodVolume[]>([]);
   const [globalVolumes, setGlobalVolumes] = useState<RunpodGlobalVolume[]>([]);
   const [datacenters, setDatacenters] = useState<RunpodDatacenterInfo[]>([]);
+  const [rpBalance, setRpBalance] = useState<RunPodBalanceInfo | null>(null);
+  const [balanceLoading, setBalanceLoading] = useState(false);
   const [populateTasks, setPopulateTasks] = useState<RunpodPopulateTask[]>([]);
   const [logs, setLogs] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -91,6 +144,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
   const [volNameErr, setVolNameErr] = useState(false);
   const [volSize, setVolSize] = useState("130");
   const [volDc, setVolDc] = useState("EU-RO-1");
+  const [volAvailTab, setVolAvailTab] = useState<"gpu" | "cpu">("gpu");
   const [volProfiles, setVolProfiles] = useState<string[]>(["core", "mmh3"]);
   const [manifests, setManifests] = useState<ManifestProfile[]>([]);
   const [cpuTemplates, setCpuTemplates] = useState<RunpodCpuTemplate[]>([]);
@@ -106,7 +160,9 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
   const [popPruneModels, setPopPruneModels] = useState(false);
   const [popCleanCache, setPopCleanCache] = useState(false);
   const [popShowAdvanced, setPopShowAdvanced] = useState(false);
+  const [popComputeMode, setPopComputeMode] = useState<"cpu" | "gpu">("cpu");
   const [popCpuId, setPopCpuId] = useState("cpu3c");
+  const [popGpuId, setPopGpuId] = useState("");
   const [popImage, setPopImage] = useState("runpod/base:3.1.1-ubuntu2404");
   const [popStarting, setPopStarting] = useState(false);
   const [editingGlobalId, setEditingGlobalId] = useState<string | null>(null);
@@ -264,11 +320,26 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     setStreamingLogs(true);
   };
 
+  const refreshBalance = useCallback(
+    async (force = true) => {
+      setBalanceLoading(true);
+      try {
+        const res = await client.getBalances(force, "runpod");
+        if (res?.runpod) setRpBalance(res.runpod);
+      } catch {
+        // Keep previous balance on transient failure
+      } finally {
+        setBalanceLoading(false);
+      }
+    },
+    [client],
+  );
+
   const refreshAll = useCallback(async () => {
     setLoading(true);
     setErr("");
     try {
-      const [epRes, volRes, gVolRes, dcRes, popRes, manRes, cpuTplRes, hwRes] = await Promise.all([
+      const [epRes, volRes, gVolRes, dcRes, popRes, manRes, cpuTplRes, hwRes, balRes] = await Promise.all([
         client.getRunpodEndpoints({ includeStopped: true }),
         client.listRunpodVolumes().catch(() => ({ volumes: [] })),
         client.listRunpodGlobalVolumes().catch(() => ({ volumes: [] })),
@@ -277,11 +348,13 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
         client.getRunpodManifests().catch(() => ({ profiles: [] })),
         client.getRunpodCpuTemplates().catch(() => ({ templates: [] })),
         client.getRunpodHardwareCatalog("pod", "", false).catch(() => null),
+        client.getBalances(false, "runpod").catch(() => null),
       ]);
       setEndpoints(epRes.endpoints);
       setVolumes(volRes.volumes);
       setGlobalVolumes(gVolRes.volumes);
       setDatacenters(dcRes.dataCenters);
+      if (balRes?.runpod) setRpBalance(balRes.runpod);
       if (manRes.profiles?.length) setManifests(manRes.profiles);
       if (cpuTplRes.templates?.length) {
         setCpuTemplates(cpuTplRes.templates);
@@ -324,6 +397,94 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     () => datacenters.find((d) => d.id === volDc) ?? datacenters[0] ?? null,
     [datacenters, volDc],
   );
+
+  const financeSummary = useMemo(() => {
+    const balanceUsd =
+      rpBalance?.available && rpBalance.balance_usd != null && Number.isFinite(rpBalance.balance_usd)
+        ? rpBalance.balance_usd
+        : null;
+
+    let activePodsPerHr = 0;
+    let runningPodsCount = 0;
+    let serverlessFixedPerHr = 0;
+    let serverlessMinWorkers = 0;
+    for (const ep of endpoints) {
+      if (ep.kind === "pod") {
+        if ((ep.status || "").toUpperCase() === "RUNNING") {
+          runningPodsCount += 1;
+          if (typeof ep.costPerHr === "number" && ep.costPerHr > 0) {
+            activePodsPerHr += ep.costPerHr;
+          }
+        }
+      } else if (ep.kind === "serverless") {
+        const wMin = ep.workersMin ?? 0;
+        if (wMin > 0) {
+          serverlessMinWorkers += wMin;
+          if (typeof ep.costPerHr === "number" && ep.costPerHr > 0) {
+            serverlessFixedPerHr += wMin * ep.costPerHr;
+          }
+        }
+      }
+    }
+
+    let networkVolumesPerHr = 0;
+    for (const v of volumes) {
+      const sz = v.size ?? 0;
+      if (sz <= 0) continue;
+      const dcCode = (v.dataCenterId || v.datacenter || "").toUpperCase();
+      const dcInfo = datacenters.find((d) => d.id === dcCode) ?? null;
+      const { rate } = volumePricePerGbMonth(dcInfo);
+      networkVolumesPerHr += (sz * rate) / 730;
+    }
+
+    let globalVolumesPerHr = 0;
+    let gvHasSize = false;
+    for (const gv of globalVolumes) {
+      if (typeof gv.sizeBytes === "number" && gv.sizeBytes > 0) {
+        gvHasSize = true;
+        globalVolumesPerHr += ((gv.sizeBytes / 1e9) * 0.07) / 730;
+      }
+    }
+    if (!gvHasSize && globalVolumes.length > 0 && billingData?.records?.length) {
+      const recentGv = billingData.records.filter((r) => (r.globalVolumes ?? 0) > 0).slice(0, 7);
+      if (recentGv.length > 0) {
+        const avgDay = recentGv.reduce((s, r) => s + (r.globalVolumes ?? 0), 0) / recentGv.length;
+        globalVolumesPerHr = avgDay / 24;
+      }
+    }
+
+    const storagePerHr = networkVolumesPerHr + globalVolumesPerHr;
+    const computedPerHr = activePodsPerHr + serverlessFixedPerHr + storagePerHr;
+    const apiSpendPerHr =
+      rpBalance?.spend_per_hr != null && Number.isFinite(rpBalance.spend_per_hr) && rpBalance.spend_per_hr > 0
+        ? rpBalance.spend_per_hr
+        : 0;
+    const totalPerHr = Math.max(computedPerHr, apiSpendPerHr);
+    const totalPerDay = totalPerHr * 24;
+    const storagePerDay = storagePerHr * 24;
+    const runwayHours = balanceUsd != null && totalPerHr > 0 ? balanceUsd / totalPerHr : null;
+    const storageRunwayHours = balanceUsd != null && storagePerHr > 0 ? balanceUsd / storagePerHr : null;
+    const isCritical = runwayHours != null && runwayHours < 24;
+    const isLow = runwayHours != null && runwayHours < 168; // < 7 days
+
+    return {
+      balanceUsd,
+      activePodsPerHr,
+      runningPodsCount,
+      serverlessFixedPerHr,
+      serverlessMinWorkers,
+      networkVolumesPerHr,
+      globalVolumesPerHr,
+      storagePerHr,
+      totalPerHr,
+      totalPerDay,
+      storagePerDay,
+      runwayHours,
+      storageRunwayHours,
+      isCritical,
+      isLow,
+    };
+  }, [rpBalance, endpoints, volumes, globalVolumes, datacenters, billingData]);
 
   const openLogsFor = (targetId: string) => {
     stopLogStream();
@@ -649,6 +810,34 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     }
   };
 
+  const openPopulateForVolume = (
+    v: { id: string; dataCenterId?: string; datacenter?: string },
+    profilesOverride?: string[],
+  ) => {
+    const dcCode = (v.dataCenterId || v.datacenter || "").toUpperCase();
+    const dcInfo = datacenters.find((d) => d.id === dcCode) ?? null;
+    const bestCpu = cheapestAvailableCpu(dcInfo);
+    const bestGpu = cheapestAvailableGpu(dcInfo);
+    const hasCpu = dcInfo ? dcInfo.hasCpu !== false : true;
+    if (profilesOverride && profilesOverride.length > 0) {
+      setPopProfiles(profilesOverride);
+    }
+    if (!hasCpu) {
+      setPopComputeMode("gpu");
+      setPopAutoTerminate(true);
+    } else {
+      setPopComputeMode("cpu");
+    }
+    if (bestCpu) {
+      setPopCpuId(bestCpu.id);
+    } else if (cpuFlavors.length > 0) {
+      setPopCpuId(cpuFlavors[0].id);
+    }
+    setPopGpuId(bestGpu?.id || dcInfo?.gpuAvailability?.[0]?.id || "");
+    setPopulatingVolId(v.id);
+    setEditingVolId(null);
+  };
+
   const handleStartVolumePopulate = async (
     v: { id: string; name?: string; dataCenterId?: string; datacenter?: string },
     profilesOverride?: string[],
@@ -658,16 +847,48 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     setMsg("");
     try {
       const dc = (v.dataCenterId || v.datacenter || "").toUpperCase();
-      const cpuObj = cpuFlavors.find((c) => c.id === popCpuId);
+      const dcInfo = datacenters.find((d) => d.id === dc) ?? null;
+      const isInline = populatingVolId === v.id;
+      const useGpu = isInline ? popComputeMode === "gpu" : dcInfo?.hasCpu === false;
       const targetProfiles = profilesOverride && profilesOverride.length > 0 ? profilesOverride : popProfiles;
+
+      let computeSpec: Record<string, unknown>;
+      if (useGpu) {
+        const chosenGpu =
+          (isInline && popGpuId ? dcInfo?.gpuAvailability?.find((g) => g.id === popGpuId) : null) ||
+          cheapestAvailableGpu(dcInfo) ||
+          dcInfo?.gpuAvailability?.[0] ||
+          null;
+        const gpuId = (isInline && popGpuId) || chosenGpu?.id || "";
+        if (!gpuId) {
+          throw new Error(t.runpodPopulateNoGpuAvail);
+        }
+        computeSpec = {
+          computeType: "GPU",
+          gpu: { id: gpuId, count: 1 },
+          disk: 10,
+        };
+      } else {
+        const dcCpus = dcInfo?.cpuAvailability && dcInfo.cpuAvailability.length > 0 ? dcInfo.cpuAvailability : cpuFlavors;
+        const cpuObj =
+          (isInline ? dcCpus.find((c) => c.id === popCpuId) : null) ||
+          cheapestAvailableCpu(dcInfo) ||
+          dcCpus.find((c) => c.id === popCpuId) ||
+          dcCpus[0];
+        computeSpec = {
+          cpu: {
+            id: cpuObj?.id || popCpuId || "cpu3c",
+            vcpuCount: Math.max(2, cpuObj?.vcpuCount ?? 2),
+          },
+          disk: 10,
+        };
+      }
+
       const spec: Record<string, unknown> = {
         name: `iviai-populate-${(v.name || v.id).slice(0, 24)}`,
         image: popImage || "runpod/base:3.1.1-ubuntu2404",
         ports: ["8000/http", "22/tcp"],
-        cpu: {
-          id: popCpuId || "cpu3c",
-          vcpuCount: Math.max(2, cpuObj?.vcpuCount ?? 2),
-        },
+        ...computeSpec,
         mounts: {
           network: [{ volumeId: v.id, path: "/workspace" }],
         },
@@ -837,6 +1058,120 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
           </Button>
         </div>
       </div>
+
+      {(() => {
+        const {
+          balanceUsd,
+          activePodsPerHr,
+          runningPodsCount,
+          serverlessFixedPerHr,
+          serverlessMinWorkers,
+          networkVolumesPerHr,
+          globalVolumesPerHr,
+          storagePerHr,
+          totalPerHr,
+          totalPerDay,
+          storagePerDay,
+          runwayHours,
+          storageRunwayHours,
+          isCritical,
+          isLow,
+        } = financeSummary;
+        const hasActiveCompute = activePodsPerHr + serverlessFixedPerHr > 0;
+        const runwayLabel =
+          runwayHours != null
+            ? formatRunwayDuration(runwayHours, t.runpodFinDaysShort, t.runpodFinOverYear)
+            : null;
+        const storageRunwayLabel =
+          storageRunwayHours != null
+            ? formatRunwayDuration(storageRunwayHours, t.runpodFinDaysShort, t.runpodFinOverYear)
+            : null;
+        const breakdownLines = [
+          `Pods (${runningPodsCount}): $${activePodsPerHr.toFixed(2)}/h`,
+          `Serverless min (${serverlessMinWorkers}): $${serverlessFixedPerHr.toFixed(2)}/h`,
+          `Network Volumes: $${(networkVolumesPerHr * 24).toFixed(2)}/d`,
+          ...(globalVolumesPerHr > 0 ? [`Global Volumes: $${(globalVolumesPerHr * 24).toFixed(2)}/d`] : []),
+          ...(storageRunwayLabel ? [`Storage-only runway: ${storageRunwayLabel} ($${storagePerDay.toFixed(2)}/d)`] : []),
+        ].join(" · ");
+
+        return (
+          <div
+            title={breakdownLines}
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-panel/40 px-5 py-2 text-[11px]"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <Wallet size={13} className="text-accent" />
+                <span className="text-muted">{t.runpodFinBalanceLabel}:</span>
+                <span className="font-mono font-semibold text-text">
+                  {balanceUsd != null ? `$${balanceUsd.toFixed(2)}` : "—"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void refreshBalance(true)}
+                  disabled={balanceLoading}
+                  className="rounded p-0.5 text-muted hover:bg-panel-hover hover:text-text disabled:opacity-50"
+                  title="Refresh RunPod balance"
+                >
+                  <RefreshCw size={10} className={balanceLoading ? "animate-spin" : ""} />
+                </button>
+              </div>
+
+              <span className="text-border">|</span>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-muted">{t.runpodFinBurnLabel}:</span>
+                <span className="font-mono text-text">
+                  {hasActiveCompute
+                    ? `$${totalPerHr.toFixed(2)}/h`
+                    : storagePerHr > 0
+                      ? `$${totalPerDay.toFixed(2)}/${t.runpodFinDaysShort} (~$${(storagePerHr * 730).toFixed(2)}/m)`
+                      : "$0.00"}
+                </span>
+              </div>
+
+              {runwayLabel && (
+                <>
+                  <span className="text-border">|</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-muted">{t.runpodFinRunwayLabel}:</span>
+                    {isCritical ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-danger/50 bg-danger/15 px-2 py-0.5 text-[10px] font-semibold text-danger">
+                        <AlertTriangle size={10} />
+                        {t.runpodFinRunwayCrit.replace("{0}", runwayLabel)}
+                      </span>
+                    ) : isLow ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                        <AlertTriangle size={10} />
+                        {t.runpodFinRunwayWarn.replace("{0}", runwayLabel)}
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+                        {runwayLabel}
+                      </span>
+                    )}
+                    {hasActiveCompute && storageRunwayLabel && storageRunwayLabel !== runwayLabel && (
+                      <span className="text-[10px] text-faint">
+                        ({t.runpodFinStorageOnly.replace("{0}", storageRunwayLabel)})
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <a
+              href="https://www.runpod.io/console/user/billing"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-bg-elev px-2 py-0.5 text-[10px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-text"
+            >
+              <span>{t.runpodFinTopUpBtn}</span>
+              <ExternalLink size={10} />
+            </a>
+          </div>
+        );
+      })()}
 
       {(msg || err) && (
         <div className={`mx-5 mt-3 rounded-lg px-3 py-2 text-[11px] ${err ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>
@@ -1786,14 +2121,28 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
               </div>
             )}
 
-            {recentlyCreatedVol && (
+            {recentlyCreatedVol && (() => {
+              const recentDcInfo = datacenters.find((d) => d.id === recentlyCreatedVol.datacenter.toUpperCase()) ?? null;
+              const recentNoCpu = recentDcInfo?.hasCpu === false;
+              const recentGpu = recentNoCpu ? cheapestAvailableGpu(recentDcInfo) : null;
+              const recentEstMin = estimatePopulateMinutes(estimateProfilesGb(recentlyCreatedVol.profiles, manifests));
+              return (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-[11px] text-text">
                 <div className="space-y-0.5">
                   <div className="font-semibold">
                     Volume &ldquo;{recentlyCreatedVol.name}&rdquo; criado em {recentlyCreatedVol.datacenter}!
                   </div>
                   <div className="text-[10px] text-muted">
-                    Deseja popular os perfis selecionados (<span className="font-mono">{recentlyCreatedVol.profiles.join(", ")}</span>) agora usando um Pod CPU auto-terminável (<span className="font-mono">update-models.sh</span>)?
+                    {recentNoCpu ? (
+                      <>
+                        Deseja popular os perfis (<span className="font-mono">{recentlyCreatedVol.profiles.join(", ")}</span>) agora usando um Pod GPU de fallback auto-terminável
+                        {recentGpu ? ` (${recentGpu.displayName} · $${(recentGpu.pricePerHr ?? 0).toFixed(2)}/h · ~$${formatEstPopulateCost(recentGpu.pricePerHr, recentEstMin)} / ~${recentEstMin} min)` : ""}?
+                      </>
+                    ) : (
+                      <>
+                        Deseja popular os perfis selecionados (<span className="font-mono">{recentlyCreatedVol.profiles.join(", ")}</span>) agora usando um Pod CPU auto-terminável (<span className="font-mono">update-models.sh</span>)?
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1836,9 +2185,10 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                         type="button"
                         variant="primary"
                         onClick={() => {
-                          setPopProfiles(recentlyCreatedVol.profiles);
-                          setPopulatingVolId(recentlyCreatedVol.id);
-                          setEditingVolId(null);
+                          openPopulateForVolume(
+                            { id: recentlyCreatedVol.id, datacenter: recentlyCreatedVol.datacenter },
+                            recentlyCreatedVol.profiles,
+                          );
                           setRecentlyCreatedVol(null);
                         }}
                       >
@@ -1855,7 +2205,8 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* Create Volume Card (Regional or Global) */}
             <div className="space-y-3 rounded-xl border border-border bg-panel p-4">
@@ -2000,13 +2351,14 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                       >
                         {(datacenters.length > 0
                           ? datacenters
-                          : [{ id: "EU-RO-1", name: "EU-RO-1", region: "EUROPE", s3Supported: true, globalNetwork: true, networkVolumeTypes: [], networkVolumePrice: {}, gpuAvailability: [] }]
+                          : [{ id: "EU-RO-1", name: "EU-RO-1", region: "EUROPE", s3Supported: true, globalNetwork: true, networkVolumeTypes: [], networkVolumePrice: {}, gpuAvailability: [], cpuAvailability: [], hasCpu: true }]
                         ).map((dc) => (
                           <option key={dc.id} value={dc.id}>
                             {dc.id} · {dc.region}
                             {isHighPerfDc(dc) ? ` · ⚡ ${t.runpodHighPerfBadge}` : ""}
                             {dc.s3Supported ? " · S3" : ""}
                             {dc.globalNetwork ? " · GlobalNet" : ""}
+                            {dc.hasCpu === false ? ` · ${t.runpodNoCpuTag}` : ""}
                           </option>
                         ))}
                       </select>
@@ -2014,31 +2366,112 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                         <Badge tone="accent">⚡ {t.runpodHighPerfBadge}</Badge>
                       )}
                       {selectedVolDcObj?.s3Supported && <Badge tone="muted">S3</Badge>}
+                      {selectedVolDcObj?.hasCpu === false && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          <AlertTriangle size={10} /> {t.runpodNoCpuTag}
+                        </span>
+                      )}
                       <Button type="button" variant="primary" onClick={() => void handleCreateVolume()}>
                         + {t.runpodNewVolumeBtn}
                       </Button>
                     </div>
+                    {selectedVolDcObj?.hasCpu === false && (() => {
+                      const cheapestGpu = cheapestAvailableGpu(selectedVolDcObj);
+                      const volEstGb = estimateProfilesGb(volProfiles, manifests);
+                      const volEstMin = estimatePopulateMinutes(volEstGb);
+                      return (
+                        <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[10px] text-amber-200">
+                          <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" />
+                          <div className="space-y-0.5">
+                            <div>{t.runpodDcNoCpuWarning.replace("{0}", volDc)}</div>
+                            {cheapestGpu && cheapestGpu.pricePerHr != null && (
+                              <div className="font-mono text-[9.5px] text-amber-100">
+                                {t.runpodDcNoCpuCheapestGpu
+                                  .replace("{0}", cheapestGpu.displayName)
+                                  .replace("{1}", cheapestGpu.pricePerHr.toFixed(2))
+                                  .replace("{2}", formatEstPopulateCost(cheapestGpu.pricePerHr, volEstMin))
+                                  .replace("{3}", String(volEstMin))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
-                  <div className="flex max-h-52 flex-col rounded-lg border border-border bg-bg-elev/70 p-2.5">
-                    <div className="mb-1.5 text-[10px] font-semibold text-text">
-                      {t.runpodDatacenterGpuAvail.replace("{0}", volDc)}
-                    </div>
-                    <div className="flex-1 space-y-1 overflow-y-auto pr-1 text-[10px]">
-                      {selectedVolDcObj?.gpuAvailability?.length ? (
-                        selectedVolDcObj.gpuAvailability.slice(0, 25).map((g) => (
-                          <div key={g.id} className="flex items-center justify-between gap-2">
-                            <span className="min-w-0 flex-1 truncate text-muted">{g.displayName}</span>
-                            <span className="shrink-0 font-mono text-[9px] text-faint">
-                              {g.pricePerHr != null ? `$${g.pricePerHr.toFixed(2)}/h` : "—"}
+                  <div className="flex max-h-56 flex-col rounded-lg border border-border bg-bg-elev/70 p-2.5">
+                    {(() => {
+                      const gpuList = selectedVolDcObj?.gpuAvailability ?? [];
+                      const cpuList = selectedVolDcObj?.cpuAvailability ?? [];
+                      const gpuAvailCount = gpuList.filter((g) => g.available).length;
+                      const cpuAvailCount = cpuList.filter((c) => c.available).length;
+                      return (
+                        <>
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <span className="truncate text-[10px] font-semibold text-text">
+                              {volAvailTab === "gpu"
+                                ? t.runpodDatacenterGpuAvail.replace("{0}", volDc)
+                                : t.runpodDatacenterCpuAvail.replace("{0}", volDc)}
                             </span>
-                            <CapacityBars status={g.stockStatus} outLabel="N/A" />
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setVolAvailTab("gpu")}
+                                className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold transition-colors ${
+                                  volAvailTab === "gpu"
+                                    ? "bg-accent text-white"
+                                    : "bg-panel text-muted hover:text-text"
+                                }`}
+                              >
+                                GPUs ({gpuAvailCount})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setVolAvailTab("cpu")}
+                                className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold transition-colors ${
+                                  volAvailTab === "cpu"
+                                    ? "bg-accent text-white"
+                                    : cpuAvailCount === 0
+                                      ? "bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                                      : "bg-panel text-muted hover:text-text"
+                                }`}
+                              >
+                                CPUs ({cpuAvailCount})
+                              </button>
+                            </div>
                           </div>
-                        ))
-                      ) : (
-                        <div className="text-faint">—</div>
-                      )}
-                    </div>
+                          <div className="flex-1 space-y-1 overflow-y-auto pr-1 text-[10px]">
+                            {volAvailTab === "gpu" ? (
+                              gpuList.length > 0 ? (
+                                gpuList.slice(0, 25).map((g) => (
+                                  <div key={g.id} className="flex items-center justify-between gap-2">
+                                    <span className="min-w-0 flex-1 truncate text-muted">{g.displayName}</span>
+                                    <span className="shrink-0 font-mono text-[9px] text-faint">
+                                      {g.pricePerHr != null ? `$${g.pricePerHr.toFixed(2)}/h` : "—"}
+                                    </span>
+                                    <CapacityBars status={g.stockStatus} outLabel="N/A" />
+                                  </div>
+                                ))
+                              ) : (
+                                <div className="text-faint">—</div>
+                              )
+                            ) : cpuList.length > 0 ? (
+                              cpuList.map((c) => (
+                                <div key={c.id} className="flex items-center justify-between gap-2">
+                                  <span className="min-w-0 flex-1 truncate text-muted">{c.displayName}</span>
+                                  <span className="shrink-0 font-mono text-[9px] text-faint">
+                                    {c.pricePerHr != null ? `$${c.pricePerHr.toFixed(2)}/h` : "—"}
+                                  </span>
+                                  <CapacityBars status={c.stockStatus} outLabel="N/A" />
+                                </div>
+                              ))
+                            ) : (
+                              <div className="text-faint">—</div>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               ) : (
@@ -2095,8 +2528,11 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                             type="button"
                             variant={isPopulating ? "primary" : "ghost"}
                             onClick={() => {
-                              setPopulatingVolId(isPopulating ? null : v.id);
-                              setEditingVolId(null);
+                              if (isPopulating) {
+                                setPopulatingVolId(null);
+                              } else {
+                                openPopulateForVolume(v);
+                              }
                             }}
                           >
                             <Download size={11} /> {t.runpodPopulateVolumeBtn}
@@ -2152,16 +2588,105 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                         const curGb = v.size ?? 0;
                         const exceeds = curGb > 0 && estGb > curGb;
                         const tight = curGb > 0 && !exceeds && curGb < recGb;
+                        const dcHasCpu = dcInfo ? dcInfo.hasCpu !== false : true;
+                        const dcCpuList =
+                          dcInfo?.cpuAvailability && dcInfo.cpuAvailability.length > 0
+                            ? dcInfo.cpuAvailability
+                            : cpuFlavors;
+                        const dcGpuList = [...(dcInfo?.gpuAvailability ?? [])].sort((a, b) => {
+                          if (a.available !== b.available) return a.available ? -1 : 1;
+                          return (a.pricePerHr ?? 9999) - (b.pricePerHr ?? 9999);
+                        });
+                        const selectedGpuObj =
+                          dcGpuList.find((g) => g.id === popGpuId) ||
+                          cheapestAvailableGpu(dcInfo) ||
+                          dcGpuList[0] ||
+                          null;
                         return (
                           <div className="space-y-2.5 rounded-lg border border-accent/40 bg-bg-elev p-3 text-[11px]">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="font-semibold text-text">
-                                Popular / Manter Storage (Pod CPU auto-terminável)
+                                {popComputeMode === "gpu"
+                                  ? "Popular / Manter Storage (Pod GPU fallback auto-terminável)"
+                                  : "Popular / Manter Storage (Pod CPU auto-terminável)"}
                               </span>
                               <span className={`font-mono text-[10px] ${exceeds ? "text-danger" : tight ? "text-amber-300" : "text-muted"}`}>
                                 ~{estGb.toFixed(1)} GB / {curGb || "?"} GB (rec. {recGb} GB)
                               </span>
                             </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="inline-flex rounded-lg border border-border bg-panel p-0.5 text-[10px]">
+                                <button
+                                  type="button"
+                                  disabled={!dcHasCpu}
+                                  onClick={() => setPopComputeMode("cpu")}
+                                  className={`rounded-md px-2.5 py-0.5 font-semibold transition-colors ${
+                                    popComputeMode === "cpu"
+                                      ? "bg-accent text-white"
+                                      : !dcHasCpu
+                                        ? "cursor-not-allowed text-faint line-through"
+                                        : "text-muted hover:text-text"
+                                  }`}
+                                >
+                                  CPU {!dcHasCpu ? `(${t.runpodNoCpuTag})` : ""}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPopComputeMode("gpu");
+                                    if (!popGpuId && selectedGpuObj) setPopGpuId(selectedGpuObj.id);
+                                  }}
+                                  className={`rounded-md px-2.5 py-0.5 font-semibold transition-colors ${
+                                    popComputeMode === "gpu"
+                                      ? "bg-amber-500/80 text-white"
+                                      : "text-muted hover:text-text"
+                                  }`}
+                                >
+                                  GPU (Fallback)
+                                </button>
+                              </div>
+                              {popComputeMode === "gpu" && (
+                                <select
+                                  value={popGpuId || selectedGpuObj?.id || ""}
+                                  onChange={(e) => setPopGpuId(e.target.value)}
+                                  className="min-w-[220px] flex-1 rounded-lg border border-amber-500/40 bg-panel px-2 py-1 text-[10px] text-text outline-none"
+                                >
+                                  {dcGpuList.length > 0 ? (
+                                    dcGpuList.map((g) => (
+                                      <option key={g.id} value={g.id} disabled={!g.available}>
+                                        {g.displayName}
+                                        {g.pricePerHr != null ? ` · $${g.pricePerHr.toFixed(2)}/h` : ""}
+                                        {!g.available ? " · N/A" : ` · ${g.stockStatus}`}
+                                      </option>
+                                    ))
+                                  ) : (
+                                    <option value="">{t.runpodPopulateNoGpuAvail}</option>
+                                  )}
+                                </select>
+                              )}
+                            </div>
+
+                            {popComputeMode === "gpu" && selectedGpuObj && (() => {
+                              const popEstMin = estimatePopulateMinutes(estGb);
+                              return (
+                                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                                  <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-300" />
+                                  <span>
+                                    {!dcHasCpu
+                                      ? t.runpodPopulateGpuFallbackWarn
+                                          .replace("{0}", dcCode)
+                                          .replace("{1}", (selectedGpuObj.pricePerHr ?? 0).toFixed(2))
+                                          .replace("{2}", formatEstPopulateCost(selectedGpuObj.pricePerHr, popEstMin))
+                                          .replace("{3}", String(popEstMin))
+                                      : t.runpodPopulateGpuCostWarn
+                                          .replace("{0}", (selectedGpuObj.pricePerHr ?? 0).toFixed(2))
+                                          .replace("{1}", formatEstPopulateCost(selectedGpuObj.pricePerHr, popEstMin))
+                                          .replace("{2}", String(popEstMin))}
+                                  </span>
+                                </div>
+                              );
+                            })()}
 
                             <div className="flex flex-wrap gap-1.5">
                               {availManifests.map((prof) => {
@@ -2251,20 +2776,23 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                               </button>
                               {popShowAdvanced && (
                                 <div className="mt-2 grid gap-2 md:grid-cols-2">
-                                  <select
-                                    value={popCpuId}
-                                    onChange={(e) => setPopCpuId(e.target.value)}
-                                    className="w-full rounded-lg border border-border bg-panel px-2 py-1 text-[10px] text-text outline-none"
-                                  >
-                                    {(cpuFlavors.length > 0
-                                      ? cpuFlavors
-                                      : [{ id: "cpu3c", displayName: "CPU3 · Compute-Optimized ($0.030/vCPU·h)" }]
-                                    ).map((c) => (
-                                      <option key={c.id} value={c.id}>
-                                        {c.displayName}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  {popComputeMode === "cpu" && (
+                                    <select
+                                      value={popCpuId}
+                                      onChange={(e) => setPopCpuId(e.target.value)}
+                                      className="w-full rounded-lg border border-border bg-panel px-2 py-1 text-[10px] text-text outline-none"
+                                    >
+                                      {(dcCpuList.length > 0
+                                        ? dcCpuList
+                                        : [{ id: "cpu3c", displayName: "CPU3 · Compute-Optimized ($0.030/vCPU·h)", available: true, stockStatus: "High" }]
+                                      ).map((c) => (
+                                        <option key={c.id} value={c.id} disabled={c.available === false}>
+                                          {c.displayName}
+                                          {c.available === false ? " · N/A" : ""}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
                                   <select
                                     value={popImage}
                                     onChange={(e) => setPopImage(e.target.value)}

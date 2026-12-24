@@ -566,3 +566,100 @@ def test_volume_profiles_and_offline_workflow_preflight(tmp_path, monkeypatch):
         assert d["missing_profiles"] == ["mmh3"]
         assert d["missing_models"] == ["mmh3_model.safetensors (perfil: mmh3)"]
         assert d["volume_profiles"] == ["core"]
+
+
+def test_parse_catalog_cpus_per_datacenter_availability():
+    raw = [
+        {
+            "id": "cpu3c",
+            "group": "CPU3",
+            "name": "Compute-Optimized",
+            "ramGbPerVcpu": 2,
+            "vcpu": {"min": 2},
+            "price": {"securePerVcpu": 0.03},
+            "dataCenters": [
+                {"id": "EU-RO-1", "availability": "HIGH"},
+                {"id": "US-KS-2", "availability": "NONE"},
+            ],
+        },
+        {
+            "id": "cpu5c",
+            "group": "CPU5",
+            "name": "Compute-Optimized",
+            "ramGbPerVcpu": 2,
+            "vcpu": {"min": 2},
+            "price": {"securePerVcpu": 0.04},
+            "dataCenters": [
+                {"id": "EU-RO-1", "availability": "LOW"},
+            ],
+        },
+    ]
+
+    ro = runpod_client._parse_catalog_cpus(raw, "pod", "EU-RO-1")
+    assert len(ro) == 2
+    assert ro[0]["id"] == "cpu3c" and ro[0]["stockStatus"] == "High" and ro[0]["available"] is True
+    assert ro[1]["id"] == "cpu5c" and ro[1]["stockStatus"] == "Low" and ro[1]["available"] is True
+
+    ks = runpod_client._parse_catalog_cpus(raw, "pod", "US-KS-2")
+    assert all(c["available"] is False and c["stockStatus"] == "None" for c in ks)
+
+    tx = runpod_client._parse_catalog_cpus(raw, "pod", "US-TX-3")
+    assert all(c["available"] is False and c["stockStatus"] == "None" for c in tx)
+
+
+def test_start_storage_populate_gpu_fallback_and_cpu_default(monkeypatch):
+    import asyncio
+    captured: list[dict] = []
+
+    async def fake_create_pod(spec, api_key=None):
+        captured.append(dict(spec))
+        return {"id": f"pod_{len(captured)}"}
+
+    async def fake_monitor(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(runpod_client, "create_pod", fake_create_pod)
+    monkeypatch.setattr(runpod_client, "_monitor_populate_task", fake_monitor)
+
+    async def _run():
+        # GPU fallback mode: keeps gpu, strips cpu, defaults disk=10, builds ubuntu bootstrap
+        await runpod_client.start_storage_populate(
+            {
+                "name": "pop-gpu",
+                "image": "runpod/base:3.1.1-ubuntu2404",
+                "computeType": "GPU",
+                "gpu": {"id": "NVIDIA RTX A4000", "count": 1},
+                "mounts": {"network": [{"volumeId": "vol_nocpu", "path": "/workspace"}]},
+                "dataCenterIds": ["US-KS-2"],
+                "env": {"MODEL_PROFILES": "core"},
+            },
+            api_key="rpa_test",
+            auto_terminate=True,
+        )
+        # Default CPU mode: keeps cpu, strips gpu
+        await runpod_client.start_storage_populate(
+            {
+                "name": "pop-cpu",
+                "image": "runpod/base:3.1.1-ubuntu2404",
+                "cpu": {"id": "cpu3c", "vcpuCount": 2},
+                "mounts": {"network": [{"volumeId": "vol_cpu", "path": "/workspace"}]},
+                "dataCenterIds": ["EU-RO-1"],
+                "env": {"MODEL_PROFILES": "core"},
+            },
+            api_key="rpa_test",
+            auto_terminate=True,
+        )
+
+    asyncio.run(_run())
+    assert len(captured) == 2
+    gpu_spec, cpu_spec = captured
+    assert gpu_spec["computeType"] == "GPU"
+    assert gpu_spec["gpu"] == {"id": "NVIDIA RTX A4000", "count": 1}
+    assert gpu_spec["disk"] == 10
+    assert "cpu" not in gpu_spec
+    assert gpu_spec.get("entrypoint") == ["/bin/bash", "-lc"]
+    assert "update-models.sh" in (gpu_spec.get("cmd") or [""])[0]
+
+    assert cpu_spec["cpu"] == {"id": "cpu3c", "vcpuCount": 2}
+    assert "gpu" not in cpu_spec
+

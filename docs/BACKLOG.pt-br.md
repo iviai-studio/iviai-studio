@@ -4,3 +4,4 @@
 	- Mudar inicialização do forgehub para alinhar as minhas modificações relativas ao runpod-forgehub, e possibilidade de uso do comfy.org (Chave)
 	- Mudar README.md para alinhar aos minha padronização.
 - RunPod Serverless com Global Volumes: Executar em um prompt limpo "Implemente o plano descrito em ForgeHub/docs/RUNPOD_SERVERLESS_GLOBAL_VOLUME_PLAN.md (começando pela Fase 1 no runpod-forgehub e seguindo pelas Fases 2 e 3 no ForgeHub, com testes ao final de cada fase)."
+- **Billing Explorer — Eventos de carga pré-paga (Bloqueado / Adiado):** Exibir cargas de créditos pré-pagos em destaque verde na lista de débitos do *Billing explorer* no RunPod Control Center. Adiado até que o RunPod passe a expor o histórico de depósitos/pagamentos em sua API pública (atualmente `/v2/billing` e `/v2/billing/balance` retornam apenas consumo e saldo atual).

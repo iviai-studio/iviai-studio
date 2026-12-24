@@ -1952,24 +1952,38 @@ def _build_serverless_pools(gpus: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return pools
 
 
-async def _fetch_catalog_cpus_rest(
+async def _fetch_catalog_cpus_raw(
     session: aiohttp.ClientSession,
     product: str,
 ) -> list[dict[str, Any]]:
-    async with session.get("https://api.runpod.io/v2/catalog/cpus") as resp:
-        if not resp.ok:
+    params = {"include": "AVAILABILITY", "product": product.upper()}
+    async with session.get("https://api.runpod.io/v2/catalog/cpus", params=params) as resp:
+        if resp.status in (400, 422):
+            async with session.get("https://api.runpod.io/v2/catalog/cpus") as fallback_resp:
+                if not fallback_resp.ok:
+                    raise RuntimeError(f"Catalog CPUs HTTP {fallback_resp.status}")
+                data = await fallback_resp.json(content_type=None)
+        elif not resp.ok:
             raise RuntimeError(f"Catalog CPUs HTTP {resp.status}")
-        data = await resp.json(content_type=None)
+        else:
+            data = await resp.json(content_type=None)
 
     items = data if isinstance(data, list) else (
         data.get("cpus") or data.get("data") or []
         if isinstance(data, dict) else []
     )
+    return [x for x in items if isinstance(x, dict)]
+
+
+def _parse_catalog_cpus(
+    raw_items: list[dict[str, Any]],
+    product: str,
+    datacenter_id: str = "",
+) -> list[dict[str, Any]]:
     is_serverless = product.strip().lower() == "serverless"
+    dc_upper = datacenter_id.strip().upper()
     cpus: list[dict[str, Any]] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
+    for item in raw_items:
         cid = str(item.get("id") or "").strip()
         if not cid:
             continue
@@ -1982,6 +1996,45 @@ async def _fetch_catalog_cpus_rest(
             continue
         vcpu_obj = item.get("vcpu") if isinstance(item.get("vcpu"), dict) else {}
         min_vcpu = int(vcpu_obj.get("min") or 2)
+
+        has_dc_field = "dataCenters" in item and isinstance(item.get("dataCenters"), list)
+        dc_list = item.get("dataCenters") if has_dc_field else []
+        if dc_upper:
+            if has_dc_field:
+                matched_dc = next(
+                    (
+                        a for a in dc_list
+                        if isinstance(a, dict)
+                        and str(a.get("id") or a.get("dataCenterId") or "").strip().upper() == dc_upper
+                    ),
+                    None,
+                )
+                raw_stock = (
+                    matched_dc.get("availability") or matched_dc.get("stockStatus")
+                    if matched_dc
+                    else "NONE"
+                )
+                stock = _normalize_stock_status(raw_stock)
+            else:
+                stock = _normalize_stock_status(item.get("availability") or "HIGH")
+        else:
+            if item.get("availability"):
+                stock = _normalize_stock_status(item.get("availability"))
+            elif dc_list:
+                best = "None"
+                best_rank = 0
+                for a in dc_list:
+                    if not isinstance(a, dict):
+                        continue
+                    st = _normalize_stock_status(a.get("availability") or a.get("stockStatus"))
+                    rk = _STOCK_RANK.get(st.lower(), 0)
+                    if rk > best_rank:
+                        best_rank = rk
+                        best = st
+                stock = best
+            else:
+                stock = "High"
+
         parts = [f"{group} · {name}" if group else name]
         meta: list[str] = []
         if ram_per_vcpu:
@@ -1998,10 +2051,19 @@ async def _fetch_catalog_cpus_rest(
             "ramGbPerVcpu": ram_per_vcpu,
             "pricePerVcpu": float(price_per_vcpu) if isinstance(price_per_vcpu, (int, float)) else None,
             "pricePerHr": round(float(price_per_vcpu) * min_vcpu, 4) if isinstance(price_per_vcpu, (int, float)) else None,
-            "stockStatus": "High",
-            "available": True,
+            "stockStatus": stock,
+            "available": _is_stock_available(stock),
         })
     return cpus
+
+
+async def _fetch_catalog_cpus_rest(
+    session: aiohttp.ClientSession,
+    product: str,
+    datacenter_id: str = "",
+) -> list[dict[str, Any]]:
+    raw = await _fetch_catalog_cpus_raw(session, product)
+    return _parse_catalog_cpus(raw, product, datacenter_id)
 
 
 async def list_runpod_hardware(
@@ -2033,7 +2095,7 @@ async def list_runpod_hardware(
     ) as session:
         gpu_res, cpu_res = await asyncio.gather(
             _fetch_catalog_gpus_raw(session, norm_product),
-            _fetch_catalog_cpus_rest(session, norm_product),
+            _fetch_catalog_cpus_raw(session, norm_product),
             return_exceptions=True,
         )
         if isinstance(gpu_res, BaseException):
@@ -2043,7 +2105,7 @@ async def list_runpod_hardware(
         if isinstance(cpu_res, BaseException):
             warnings.append(str(cpu_res))
         else:
-            cpus = cpu_res
+            cpus = _parse_catalog_cpus(cpu_res, norm_product, norm_dc)
 
     serverless_pools = _build_serverless_pools(gpus) if norm_product == "serverless" else []
 
@@ -2055,6 +2117,7 @@ async def list_runpod_hardware(
 
     cpus.sort(
         key=lambda c: (
+            -_STOCK_RANK.get(str(c.get("stockStatus") or "").lower(), 0),
             c.get("pricePerHr") if c.get("pricePerHr") is not None else 9999.0,
             c.get("displayName") or "",
         )
@@ -2104,14 +2167,16 @@ async def list_runpod_datacenters(
                 data = await resp.json(content_type=None)
                 return data.get("dataCenters") if isinstance(data, dict) else (data if isinstance(data, list) else [])
 
-        dcs_raw, gpus_raw = await asyncio.gather(
+        dcs_raw, gpus_raw, cpus_raw = await asyncio.gather(
             _get_dcs(),
             _fetch_catalog_gpus_raw(session, "POD"),
+            _fetch_catalog_cpus_raw(session, "POD"),
             return_exceptions=True,
         )
         if isinstance(dcs_raw, BaseException):
             raise RuntimeError(str(dcs_raw))
         gpu_items = [] if isinstance(gpus_raw, BaseException) else gpus_raw
+        cpu_items = [] if isinstance(cpus_raw, BaseException) else cpus_raw
 
     out: list[dict[str, Any]] = []
     for dc in dcs_raw:
@@ -2122,9 +2187,19 @@ async def list_runpod_datacenters(
         gpu_avail.sort(
             key=lambda g: (
                 -_STOCK_RANK.get(str(g.get("stockStatus") or "").lower(), 0),
+                g.get("pricePerHr") if g.get("pricePerHr") is not None else 9999.0,
                 g.get("displayName") or "",
             )
         )
+        cpu_avail = _parse_catalog_cpus(cpu_items, "pod", dc_id) if cpu_items else []
+        cpu_avail.sort(
+            key=lambda c: (
+                -_STOCK_RANK.get(str(c.get("stockStatus") or "").lower(), 0),
+                c.get("pricePerHr") if c.get("pricePerHr") is not None else 9999.0,
+                c.get("displayName") or "",
+            )
+        )
+        has_cpu = any(bool(c.get("available")) for c in cpu_avail) if cpu_avail else True
         out.append({
             "id": dc_id,
             "name": str(dc.get("name") or dc_id),
@@ -2134,6 +2209,8 @@ async def list_runpod_datacenters(
             "networkVolumeTypes": dc.get("networkVolumeTypes") or [],
             "networkVolumePrice": dc.get("networkVolumePrice") or {},
             "gpuAvailability": gpu_avail,
+            "cpuAvailability": cpu_avail,
+            "hasCpu": has_cpu,
         })
 
     out.sort(key=lambda d: (d.get("region") or "ZZZ", d["id"]))
@@ -2576,11 +2653,22 @@ async def start_storage_populate(
         env["VOLUME_AUTOPOPULATE"] = "true"
 
     pod_spec["env"] = _inject_download_acceleration_env(env)
-    if "cpu" not in pod_spec and not pod_spec.get("cpuFlavorIds"):
-        pod_spec["computeType"] = "CPU"
-    pod_spec.pop("gpuTypeIds", None)
-    pod_spec.pop("gpuCount", None)
-    pod_spec.pop("gpu", None)
+    is_gpu_populate = (
+        str(pod_spec.get("computeType") or "").strip().upper() == "GPU"
+        or isinstance(pod_spec.get("gpu"), dict)
+        or bool(pod_spec.get("gpuTypeIds"))
+    )
+    if is_gpu_populate:
+        pod_spec["computeType"] = "GPU"
+        pod_spec.pop("cpu", None)
+        pod_spec.pop("cpuFlavorIds", None)
+        pod_spec.setdefault("disk", 10)
+    else:
+        if "cpu" not in pod_spec and not pod_spec.get("cpuFlavorIds"):
+            pod_spec["computeType"] = "CPU"
+        pod_spec.pop("gpuTypeIds", None)
+        pod_spec.pop("gpuCount", None)
+        pod_spec.pop("gpu", None)
 
     image_ref = str(pod_spec.get("image") or pod_spec.get("imageName") or "").strip()
     is_generic_cpu = bool(image_ref) and not _is_iviai_server_image(image_ref)

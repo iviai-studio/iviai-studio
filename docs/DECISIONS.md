@@ -543,5 +543,14 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:**
   1. Convert Compute creation into a full-page 2-column sub-tab (`tab === "create"`) preserving form draft across `create ↔ volumes`, and move per-Serverless remote configuration (`workers`, `idleTimeout`, `executionTimeout`, `scalerType`/`scalerValue`, queue purge) into inline panels on **RunPod Control Center → Compute** (keeping only local `batch_concurrency` in Settings).
   2. Normalize all Pod and Serverless creation payloads in `runpod_client.py` to RunPod REST v2 (`image`, `cpu`/`gpu` with `minCudaVersion: "13.0"` for `iviai-server`, `disk` defaulting to `30` GB GPU / `10` GB CPU, `/workspace` mount path for Pods, `mounts.global` for Global Volumes, `flashboot: "FLASHBOOT"|"OFF"`, auto-injected `POD_API_KEY`, `S3_*`, `HF_TOKEN`, `GITHUB_TOKEN`, and `registry`).
-  3. Add a **Billing Explorer** (`Custos`) tab backed by `GET /v2/billing` and real-time Pod/Serverless readiness polling in both Control Center and the Studio header.
-- **Consequences:** Eliminates zoom/scroll issues and RunPod v2 schema mismatches, centralizes all remote RunPod operations in the Control Center, and gives live visibility into both readiness and historical spend.
+## ADR-046: Per-Datacenter CPU Availability, GPU Fallback Volume Population & Top Financial Runway Bar
+
+- **Date:** 2026-12-24
+- **Status:** Accepted
+- **Context:** Not all RunPod datacenters offer CPU pods (or CPU stock fluctuates to `NONE`), yet operators still need to create regional Network Volumes in datacenters with desirable GPU capacity; additionally, operators need continuous visibility into RunPod balance, active burn rate, and remaining runway while operating the Control Center. Meanwhile, RunPod's public REST v2 and legacy GraphQL APIs do not expose prepaid credit deposit/top-up history.
+- **Decision:**
+  1. Query per-datacenter CPU availability (`GET /v2/catalog/cpus?include=AVAILABILITY&product=POD`) and display `GPUs`/`CPUs` tabs + non-blocking no-CPU warnings during Network Volume creation (instead of hard-blocking volume creation).
+  2. Support an auto-terminating **GPU fallback** mode exclusively in the **Populate Volume** flow (`start_storage_populate` with `computeType: "GPU"`, lightweight Ubuntu image, `disk: 10`, and dynamic profile-size time/cost estimation at ~1.5 min boot + ~9 GB/min), keeping inference GPU Pods and Serverless endpoints strictly read-only (`VOLUME_READ_ONLY=true` per ADR-044).
+  3. Display a persistent top financial summary bar across all RunPod Control Center tabs showing balance, active burn rate (running Pods, Serverless `workersMin > 0`, regional Network Volumes, Global Volumes), estimated runway with `< 7d` amber warning and `< 24h` red critical alert, and storage-only runway.
+  4. Defer prepaid credit top-up events in *Billing Explorer* in `docs/BACKLOG.md` until RunPod exposes deposit/payment history via public API (avoiding synthetic balance-delta heuristics).
+- **Consequences:** Operators can inspect CPU/GPU stock before creating volumes, still populate volumes in CPU-less datacenters safely at minimal estimated cost, and monitor balance runway continuously across all Control Center tabs.

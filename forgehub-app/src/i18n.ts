@@ -434,6 +434,22 @@ export interface Translations {
   runpodVolumeMinGbError: string;
   runpodDatacenterLabel: string;
   runpodDatacenterGpuAvail: string;
+  runpodDatacenterCpuAvail: string;
+  runpodNoCpuTag: string;
+  runpodDcNoCpuWarning: string;
+  runpodDcNoCpuCheapestGpu: string;
+  runpodPopulateGpuFallbackWarn: string;
+  runpodPopulateGpuCostWarn: string;
+  runpodPopulateNoGpuAvail: string;
+  runpodFinBalanceLabel: string;
+  runpodFinBurnLabel: string;
+  runpodFinRunwayLabel: string;
+  runpodFinRunwayWarn: string;
+  runpodFinRunwayCrit: string;
+  runpodFinStorageOnly: string;
+  runpodFinTopUpBtn: string;
+  runpodFinDaysShort: string;
+  runpodFinOverYear: string;
   runpodHighPerfBadge: string;
   runpodVolumeEstMonthly: string;
   runpodVolumeTypeRegional: string;
@@ -1554,6 +1570,22 @@ export const translations: Record<Language, Translations> = {
     runpodVolumeMinGbError: "Minimum RunPod volume size is 10 GB.",
     runpodDatacenterLabel: "Data Center",
     runpodDatacenterGpuAvail: "GPU availability in {0}",
+    runpodDatacenterCpuAvail: "CPU availability in {0}",
+    runpodNoCpuTag: "No CPU",
+    runpodDcNoCpuWarning: "No CPU instances are currently available in {0}. Initial model population will require a fallback GPU pod (auto-terminated on completion).",
+    runpodDcNoCpuCheapestGpu: "Cheapest available GPU: {0} (${1}/h · ~${2} / ~{3} min)",
+    runpodPopulateGpuFallbackWarn: "No CPU available in {0} — using GPU fallback (${1}/h · ~${2} / ~{3} min). Auto-terminate is enabled to avoid idle charges.",
+    runpodPopulateGpuCostWarn: "GPU mode selected (${0}/h · ~${1} / ~{2} min). CPU is cheaper when available; keep auto-terminate enabled.",
+    runpodPopulateNoGpuAvail: "No GPU available in this datacenter to populate the volume.",
+    runpodFinBalanceLabel: "Balance",
+    runpodFinBurnLabel: "Current cost",
+    runpodFinRunwayLabel: "Est. runway",
+    runpodFinRunwayWarn: "Low balance: ends in {0}",
+    runpodFinRunwayCrit: "Critical balance: ends in {0}",
+    runpodFinStorageOnly: "storage only: {0}",
+    runpodFinTopUpBtn: "Add credits",
+    runpodFinDaysShort: "d",
+    runpodFinOverYear: "> 1y",
     runpodHighPerfBadge: "High-Perf",
     runpodVolumeEstMonthly: "~${0}/mo (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",
@@ -2656,6 +2688,22 @@ export const translations: Record<Language, Translations> = {
     runpodVolumeMinGbError: "La dimensione minima di un volume RunPod è 10 GB.",
     runpodDatacenterLabel: "Data Center",
     runpodDatacenterGpuAvail: "Disponibilità GPU in {0}",
+    runpodDatacenterCpuAvail: "Disponibilità CPU in {0}",
+    runpodNoCpuTag: "Senza CPU",
+    runpodDcNoCpuWarning: "Nessuna istanza CPU disponibile al momento in {0}. Il popolamento iniziale dei modelli richiederà un Pod GPU di fallback (auto-terminato al termine).",
+    runpodDcNoCpuCheapestGpu: "GPU più economica disponibile: {0} (${1}/h · ~${2} / ~{3} min)",
+    runpodPopulateGpuFallbackWarn: "Nessuna CPU disponibile in {0} — uso GPU di fallback (${1}/h · ~${2} / ~{3} min). L'auto-terminazione è attiva per evitare costi inattivi.",
+    runpodPopulateGpuCostWarn: "Modalità GPU selezionata (${0}/h · ~${1} / ~{2} min). La CPU è più economica se disponibile; mantieni attiva l'auto-terminazione.",
+    runpodPopulateNoGpuAvail: "Nessuna GPU disponibile in questo datacenter per popolare il volume.",
+    runpodFinBalanceLabel: "Saldo",
+    runpodFinBurnLabel: "Costo attuale",
+    runpodFinRunwayLabel: "Durata stimata",
+    runpodFinRunwayWarn: "Saldo basso: termina in {0}",
+    runpodFinRunwayCrit: "Saldo critico: termina in {0}",
+    runpodFinStorageOnly: "solo storage: {0}",
+    runpodFinTopUpBtn: "Ricarica",
+    runpodFinDaysShort: "g",
+    runpodFinOverYear: "> 1 anno",
     runpodHighPerfBadge: "Alta velocità",
     runpodVolumeEstMonthly: "~${0}/mese (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regionale)",
@@ -3758,6 +3806,22 @@ export const translations: Record<Language, Translations> = {
     runpodVolumeMinGbError: "El tamaño mínimo de un volumen RunPod es 10 GB.",
     runpodDatacenterLabel: "Data Center",
     runpodDatacenterGpuAvail: "Disponibilidad GPU en {0}",
+    runpodDatacenterCpuAvail: "Disponibilidad CPU en {0}",
+    runpodNoCpuTag: "Sin CPU",
+    runpodDcNoCpuWarning: "No hay instancias CPU disponibles actualmente en {0}. La carga inicial de modelos requerirá un Pod GPU de respaldo (auto-terminado al finalizar).",
+    runpodDcNoCpuCheapestGpu: "GPU más económica disponible: {0} (${1}/h · ~${2} / ~{3} min)",
+    runpodPopulateGpuFallbackWarn: "Sin CPU disponible en {0} — usando GPU de respaldo (${1}/h · ~${2} / ~{3} min). La auto-terminación está activa para evitar cargos ociosos.",
+    runpodPopulateGpuCostWarn: "Modo GPU seleccionado (${0}/h · ~${1} / ~{2} min). CPU es más económica si está disponible; mantén activa la auto-terminación.",
+    runpodPopulateNoGpuAvail: "No hay GPU disponible en este datacenter para poblar el volumen.",
+    runpodFinBalanceLabel: "Saldo",
+    runpodFinBurnLabel: "Costo actual",
+    runpodFinRunwayLabel: "Duración est.",
+    runpodFinRunwayWarn: "Saldo bajo: se agota en {0}",
+    runpodFinRunwayCrit: "Saldo crítico: se agota en {0}",
+    runpodFinStorageOnly: "solo storage: {0}",
+    runpodFinTopUpBtn: "Recargar",
+    runpodFinDaysShort: "d",
+    runpodFinOverYear: "> 1 año",
     runpodHighPerfBadge: "Alto rendimiento",
     runpodVolumeEstMonthly: "~${0}/mes (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",
@@ -4860,6 +4924,22 @@ export const translations: Record<Language, Translations> = {
     runpodVolumeMinGbError: "O tamanho mínimo de um volume RunPod é 10 GB.",
     runpodDatacenterLabel: "Data Center",
     runpodDatacenterGpuAvail: "Disponibilidade de GPUs em {0}",
+    runpodDatacenterCpuAvail: "Disponibilidade de CPUs em {0}",
+    runpodNoCpuTag: "Sem CPU",
+    runpodDcNoCpuWarning: "Não há instâncias de CPU disponíveis no momento em {0}. A carga inicial de modelos precisará usar um Pod GPU de fallback (auto-terminável ao concluir).",
+    runpodDcNoCpuCheapestGpu: "GPU mais barata disponível: {0} (${1}/h · ~${2} / ~{3} min)",
+    runpodPopulateGpuFallbackWarn: "Sem CPU disponível em {0} — usando GPU de fallback (${1}/h · ~${2} / ~{3} min). O auto-término está ativado para evitar custos ociosos.",
+    runpodPopulateGpuCostWarn: "Modo GPU selecionado (${0}/h · ~${1} / ~{2} min). CPU é mais barata quando disponível; mantenha o auto-término ativado.",
+    runpodPopulateNoGpuAvail: "Nenhuma GPU disponível neste datacenter para popular o volume.",
+    runpodFinBalanceLabel: "Saldo",
+    runpodFinBurnLabel: "Custo atual",
+    runpodFinRunwayLabel: "Término est.",
+    runpodFinRunwayWarn: "Saldo baixo: termina em {0}",
+    runpodFinRunwayCrit: "Saldo crítico: termina em {0}",
+    runpodFinStorageOnly: "só storage: {0}",
+    runpodFinTopUpBtn: "Recarregar",
+    runpodFinDaysShort: "d",
+    runpodFinOverYear: "> 1 ano",
     runpodHighPerfBadge: "Alta velocidade",
     runpodVolumeEstMonthly: "~${0}/mês (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",

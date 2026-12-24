@@ -821,6 +821,8 @@ export interface RunpodDatacenterInfo {
   networkVolumeTypes: string[];
   networkVolumePrice: Record<string, number>;
   gpuAvailability: RunpodHardwareGpu[];
+  cpuAvailability?: RunpodHardwareCpu[];
+  hasCpu?: boolean;
 }
 
 export interface RunpodServerlessWorker {
