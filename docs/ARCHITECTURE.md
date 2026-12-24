@@ -137,6 +137,19 @@ ForgeHub/
 | Comfy Cloud Polling / Cleanup | `GET /api/v2/jobs/{id}`, `POST .../cancel`, `DELETE /api/v2/assets/{id}` | Map `succeeded` → `COMPLETED`, `canceling` → `IN_PROGRESS`, `JobError` dict → `message`, relative URLs → `base_url + url`. Cleanup runs best-effort after `stat.st_size > 0`. |
 | RunPod Custom v2 | `executor.py` → `runpod-minimax-h3` | Send `patch_mode: "media_only"` (+ ordered `media_targets`) for graph-resolved custom v2 workflows, skipping legacy `_patch()` heuristics. |
 
+## Job Queue, Concurrency & Endpoint Binding
+
+### Endpoint Binding (Submission-Time Snapshot)
+- On every `POST /execute` (`forgehub_backend/main.py`), the backend resolves the target endpoint **immediately at submission time** via `_resolve_endpoint_id(meta)` (precedence: pinned `meta.endpoint_id` → active status-bar selection `SETTINGS.runpod_endpoint_id` → `meta.endpoint_name` fallback).
+- **Single executions (`repeat_count <= 1`):** Dispatched immediately via `RunPodServerlessBackend.queue()` (`forgehub_backend/executor.py`). The resolved endpoint is bound to `self._job_endpoints[job_id]` and persisted in SQLite (`jobs.endpoint_id`). All subsequent status polling, output downloads, and cancellations continue targeting that bound endpoint even if the user switches the status-bar Pod/Serverless afterwards.
+- **Batch executions (`repeat_count > 1`):** The resolved endpoint is snapshotted into `BatchRecord.endpoint_id` when the batch starts. Every pending iteration dispatched later by `_make_batch_submitter()` uses `batch.endpoint_id`, so switching the status-bar endpoint mid-batch does not redirect remaining iterations.
+
+### Queue & Concurrency Scope (`batch_concurrency` / `max_in_flight`)
+- `SETTINGS.batch_concurrency` (captured per batch as `BatchRecord.max_in_flight`) is enforced **per batch** inside `_run_batch()` (`stats["active"] < max(1, batch.max_in_flight)`), **not** as a global concurrency limit across separate submissions.
+- **Separate single submissions on different endpoints:** Dispatched immediately without waiting for earlier jobs to finish; jobs execute **in parallel** on their respective endpoints even when `batch_concurrency = 1`.
+- **Separate single submissions on the same endpoint:** Also dispatched immediately by the Studio; queueing (`IN_QUEUE`) is handled remotely by RunPod Serverless (e.g., `workersMax = 1`) or the Pod's ComfyUI queue.
+- **Separate batches (`repeat_count > 1`):** Each batch runs its own independent `_run_batch()` loop with its own `max_in_flight` and `batch.endpoint_id`, so two batches targeting different endpoints execute concurrently.
+
 ## Non-Negotiable Architectural Invariants
 
 1. **`Key` / `Role` / `Target` / `Widget` separation (schema `v2`):**
