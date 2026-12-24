@@ -518,3 +518,30 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
 - **Decision:** Allow parent directory reads in `forgehub-app/vite.config.mts` (`server.fs.allow: [".."]`) and import `LICENSE?raw` and `NOTICE?raw` into `SettingsDialog.tsx` under a new `about` (*About & License*) tab (displaying copyright/homepage, upstream `ForgeHub` GitHub attribution, and full-text copyable tabs), linked from a Status Bar `v0.2.11 • BSL 1.1` button (`App.tsx`) and `OnboardingWizard.tsx` footer.
 - **Alternatives Considered:** Serving `LICENSE`/`NOTICE` via a backend HTTP endpoint with extra PyInstaller `--add-data` rules; linking only to GitHub.
 - **Consequences:** Single source of truth, works 100% offline in both browser and standalone builds, and satisfies in-app license visibility for Store review.
+
+---
+
+## ADR-044: CPU-Only Volume Population, Read-Only GPU Enforcement & Offline Workflow Preflight
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** Downloading ~100 GB of models on GPU Pods or Serverless workers wastes `$3–$4/h` of GPU time, mixes maintenance concerns into Compute creation, and leaves operators without visibility into which model profiles exist on a volume without waking cold Serverless workers (`workers.min = 0`).
+- **Decision:**
+  1. Enforce `VOLUME_READ_ONLY=true` and `VOLUME_AUTOPOPULATE=false` on all GPU Pods and Serverless endpoints created from IVIAI Studio, removing `MODEL_PROFILES` and `VOLUME_READ_ONLY` toggles from the Compute creation view.
+  2. Perform all storage population/maintenance exclusively via lightweight RunPod CPU Pods (`runpod/base` fetched from `GET /v2/catalog/templates?source=official&category=CPU&products=POD`) running `update-models.sh` from the **Volumes e Storage** tab.
+  3. Record successfully populated profiles per volume via local cache (`volume_profiles.json`) and best-effort RunPod native volume tags (`iviai:<profile>` via `/v2/tags`), and use them in `POST /workflows/{id}/preflight` alongside local `manifests/*.txt` to warn about missing profiles/models with zero GPU cold start.
+- **Alternatives Considered:** Querying Serverless `/object_info` on-the-fly before submission (rejected because it triggers expensive GPU cold starts); encoding profiles only in volume names (rejected as fragile on rename).
+- **Consequences:** Cleaner GPU creation UX, dramatically lower storage-loading cost, and instant pre-submission warnings for missing model profiles without waking idle Serverless endpoints.
+
+---
+
+## ADR-045: Full-Page Control Center Views, Per-Serverless Config & Strict RunPod REST v2 Normalization
+
+- **Date:** 2026-12-23
+- **Status:** Accepted
+- **Context:** The fixed-height modal wizard (`CreateComputeModal`) suffered from double-scroll clipping under high UI zoom and duplicated volume creation from the Volumes tab; meanwhile, remote Serverless scaling/timeout controls lived inside Settings (limited to the single active endpoint) and legacy v1 payload fields caused HTTP 400/422 errors against RunPod REST API v2 (`unevaluatedProperties: false`).
+- **Decision:**
+  1. Convert Compute creation into a full-page 2-column sub-tab (`tab === "create"`) preserving form draft across `create ↔ volumes`, and move per-Serverless remote configuration (`workers`, `idleTimeout`, `executionTimeout`, `scalerType`/`scalerValue`, queue purge) into inline panels on **RunPod Control Center → Compute** (keeping only local `batch_concurrency` in Settings).
+  2. Normalize all Pod and Serverless creation payloads in `runpod_client.py` to RunPod REST v2 (`image`, `cpu`/`gpu` with `minCudaVersion: "13.0"` for `iviai-server`, `disk` defaulting to `30` GB GPU / `10` GB CPU, `/workspace` mount path for Pods, `mounts.global` for Global Volumes, `flashboot: "FLASHBOOT"|"OFF"`, auto-injected `POD_API_KEY`, `S3_*`, `HF_TOKEN`, `GITHUB_TOKEN`, and `registry`).
+  3. Add a **Billing Explorer** (`Custos`) tab backed by `GET /v2/billing` and real-time Pod/Serverless readiness polling in both Control Center and the Studio header.
+- **Consequences:** Eliminates zoom/scroll issues and RunPod v2 schema mismatches, centralizes all remote RunPod operations in the Control Center, and gives live visibility into both readiness and historical spend.

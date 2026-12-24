@@ -1293,6 +1293,25 @@ async def runpod_registries(api_key: str = ""):
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@app.get("/runpod/billing")
+async def runpod_billing(
+    start_time: str = "",
+    end_time: str = "",
+    bucket_size: str = "day",
+    api_key: str = "",
+):
+    from forgehub_backend.runpod_client import get_billing_history
+    try:
+        return await get_billing_history(
+            start_time=start_time or None,
+            end_time=end_time or None,
+            bucket_size=bucket_size or "day",
+            api_key=api_key or None,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
 @app.post("/runpod/storage/populate")
 async def runpod_storage_populate(body: CreatePodRequest, auto_terminate: bool = True):
     from forgehub_backend.runpod_client import start_storage_populate
@@ -1473,8 +1492,65 @@ async def runpod_delete_serverless(endpoint_id: str, body: DeleteVolumeRequest):
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+_MODEL_FILE_EXTS = (".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".onnx", ".bin")
+
+
+def _extract_workflow_model_files(graph: Any) -> list[str]:
+    """Extract referenced model filenames from a ComfyUI API workflow graph."""
+    if not isinstance(graph, dict):
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for node in graph.values():
+        if not isinstance(node, dict):
+            continue
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            continue
+        for val in inputs.values():
+            if not isinstance(val, str):
+                continue
+            cleaned = val.strip()
+            if not cleaned:
+                continue
+            low = cleaned.lower()
+            if low.endswith(_MODEL_FILE_EXTS):
+                base = cleaned.replace("\\", "/").rsplit("/", 1)[-1]
+                key = base.lower()
+                if key not in seen:
+                    seen.add(key)
+                    found.append(base)
+    return found
+
+
+def _load_manifest_model_to_profiles() -> dict[str, set[str]]:
+    """Map lowercase model basename -> set of profile names from iviai-server/manifests/*.txt."""
+    mapping: dict[str, set[str]] = {}
+    workspace_parent = Path(__file__).resolve().parent.parent.parent
+    manifests_dir = workspace_parent / "iviai-server" / "manifests"
+    if not manifests_dir.is_dir():
+        return mapping
+    for f in sorted(manifests_dir.glob("*.txt")):
+        prof = f.stem.strip().lower()
+        try:
+            for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+                s = line.strip()
+                if not s or s.startswith("#"):
+                    continue
+                parts = s.split("\t")
+                if len(parts) >= 2:
+                    fname = parts[1].strip().replace("\\", "/").rsplit("/", 1)[-1].lower()
+                    if fname:
+                        mapping.setdefault(fname, set()).add(prof)
+        except Exception:
+            continue
+    return mapping
+
+
 @app.post("/workflows/{workflow_id}/preflight")
 async def workflow_preflight(workflow_id: str, endpoint_id: str = ""):
+    from forgehub_backend.runpod_client import get_volume_profiles, list_endpoints_with_warnings
+
     wf_path = SETTINGS.custom_workflows_dir / f"{workflow_id}.json"
     if not wf_path.is_file():
         official_dir = Path(__file__).resolve().parent.parent / "workflows"
@@ -1496,11 +1572,56 @@ async def workflow_preflight(workflow_id: str, endpoint_id: str = ""):
                 label = f"{ct} (#{nid})"
                 if label not in missing_nodes:
                     missing_nodes.append(label)
+
+    # Offline model/profile validation using workflow graph + manifests + volume profiles (zero GPU cold-start)
+    wf_models = _extract_workflow_model_files(graph)
+    model_to_profiles = _load_manifest_model_to_profiles()
+    required_profiles: list[str] = []
+    for mfile in wf_models:
+        profs = model_to_profiles.get(mfile.lower())
+        if profs:
+            for p in sorted(profs):
+                if p not in required_profiles:
+                    required_profiles.append(p)
+
+    volume_id = ""
+    volume_name = ""
+    volume_profiles: list[str] = []
+    if ep and (SETTINGS.runpod_api_key or "").strip():
+        try:
+            eps, _ = await list_endpoints_with_warnings(include_stopped=True)
+            matched = next((e for e in eps if str(e.get("id") or "").rstrip("/") == ep), None)
+            if matched:
+                volume_id = str(matched.get("networkVolumeId") or "").strip()
+                volume_name = str(matched.get("networkVolumeName") or "").strip()
+                if volume_id:
+                    volume_profiles = get_volume_profiles(volume_id)
+        except Exception:
+            pass
+
+    missing_profiles: list[str] = []
+    missing_models: list[str] = []
+    if volume_profiles and required_profiles:
+        vol_set = set(volume_profiles)
+        missing_profiles = [p for p in required_profiles if p not in vol_set]
+        if missing_profiles:
+            miss_set = set(missing_profiles)
+            for mfile in wf_models:
+                profs = model_to_profiles.get(mfile.lower())
+                if profs and not (profs & vol_set) and (profs & miss_set):
+                    p_label = ",".join(sorted(profs & miss_set))
+                    missing_models.append(f"{mfile} (perfil: {p_label})")
+
     return {
-        "ready": len(missing_nodes) == 0,
+        "ready": len(missing_nodes) == 0 and len(missing_profiles) == 0 and len(missing_models) == 0,
         "missing_nodes": missing_nodes,
-        "missing_models": [],
-        "active_profiles": caps.get("profiles") or [],
+        "missing_models": missing_models,
+        "missing_profiles": missing_profiles,
+        "required_profiles": required_profiles,
+        "volume_profiles": volume_profiles,
+        "volume_id": volume_id,
+        "volume_name": volume_name,
+        "active_profiles": volume_profiles or caps.get("profiles") or [],
         "node_count": len(graph) if isinstance(graph, dict) else 0,
     }
 

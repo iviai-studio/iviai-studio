@@ -242,6 +242,13 @@ export default function App() {
   }, [client]);
 
   const [endpointId, setEndpointId] = useState("");
+  const [activePodHealth, setActivePodHealth] = useState<{
+    kind: "pod" | "serverless";
+    state: "ready" | "booting" | "starting" | "standby" | "running" | "failed" | "offline";
+    label: string;
+    detail?: string;
+  } | null>(null);
+  const prevActivePodReadyRef = useRef<boolean | null>(null);
   const [endpointV2Only, setEndpointV2Only] = useState(false);
   const [activePodCostPerHr, setActivePodCostPerHr] = useState<number | null>(null);
   const [livePreviewEnabled, setLivePreviewEnabled] = useState(true);
@@ -2681,6 +2688,135 @@ export default function App() {
     };
   }, [client, endpointId]);
 
+  useEffect(() => {
+    const epTrim = (endpointId || "").trim();
+    if (!epTrim) {
+      setActivePodHealth(null);
+      prevActivePodReadyRef.current = null;
+      return;
+    }
+    const isPodUrl = /^https?:\/\//i.test(epTrim);
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const h = await client.getRunpodEndpointHealth(epTrim, false);
+        if (cancelled) return;
+        if (isPodUrl) {
+          if (h.reachable && h.comfyui === "ready") {
+            if (prevActivePodReadyRef.current === false) {
+              showUiToast("Pod pronto para receber trabalhos!");
+            }
+            prevActivePodReadyRef.current = true;
+            setActivePodHealth({
+              kind: "pod",
+              state: "ready",
+              label: "Pod pronto",
+              detail: "ComfyUI pronto para receber trabalhos",
+            });
+          } else if (h.reachable && h.comfyui === "failed") {
+            prevActivePodReadyRef.current = false;
+            setActivePodHealth({
+              kind: "pod",
+              state: "failed",
+              label: "Erro no ComfyUI",
+              detail: h.comfyui_error || "Erro ao iniciar ComfyUI",
+            });
+          } else if (h.reachable) {
+            prevActivePodReadyRef.current = false;
+            setActivePodHealth({
+              kind: "pod",
+              state: "booting",
+              label: "Carregando ComfyUI...",
+              detail: "Container online, carregando ComfyUI...",
+            });
+          } else {
+            prevActivePodReadyRef.current = false;
+            const errLow = (h.error || "").toLowerCase();
+            const isGone = errLow.includes("404") || errLow.includes("not found") || errLow.includes("terminated");
+            setActivePodHealth({
+              kind: "pod",
+              state: isGone ? "offline" : "starting",
+              label: isGone ? "Pod offline" : "Pod iniciando...",
+              detail: isGone
+                ? "Pod não encontrado ou encerrado — selecione outro endpoint na barra inferior."
+                : h.error || "Aguardando boot do Pod...",
+            });
+          }
+        } else {
+          // Serverless endpoint
+          if (!h.reachable) {
+            prevActivePodReadyRef.current = false;
+            setActivePodHealth({
+              kind: "serverless",
+              state: "offline",
+              label: "Serverless offline",
+              detail: h.error || "Endpoint Serverless indisponível",
+            });
+            return;
+          }
+          const w = h.workers || {};
+          const readyCnt = (w.ready || 0) + (w.idle || 0);
+          const initCnt = w.initializing || 0;
+          const runCnt = w.running || 0;
+          if (initCnt > 0 && readyCnt === 0 && runCnt === 0) {
+            prevActivePodReadyRef.current = false;
+            setActivePodHealth({
+              kind: "serverless",
+              state: "booting",
+              label: `Carregando worker (${initCnt})...`,
+              detail: "Baixando imagem / iniciando ComfyUI no worker Serverless",
+            });
+          } else if (runCnt > 0) {
+            prevActivePodReadyRef.current = true;
+            setActivePodHealth({
+              kind: "serverless",
+              state: "running",
+              label: `Serverless ativo (${runCnt} exec.)`,
+              detail: `${runCnt} executando · ${readyCnt} pronto(s) · ${initCnt} iniciando`,
+            });
+          } else if (readyCnt > 0) {
+            if (prevActivePodReadyRef.current === false) {
+              showUiToast("Serverless pronto para receber trabalhos!");
+            }
+            prevActivePodReadyRef.current = true;
+            setActivePodHealth({
+              kind: "serverless",
+              state: "ready",
+              label: `Serverless pronto (${readyCnt})`,
+              detail: `${readyCnt} worker(s) quente(s) pronto(s) para execução imediata`,
+            });
+          } else {
+            prevActivePodReadyRef.current = true;
+            setActivePodHealth({
+              kind: "serverless",
+              state: "standby",
+              label: "Serverless standby (0)",
+              detail: "0 workers ativos (min=0) — inicia sob demanda ao submeter um trabalho",
+            });
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          prevActivePodReadyRef.current = false;
+          setActivePodHealth({
+            kind: isPodUrl ? "pod" : "serverless",
+            state: "offline",
+            label: isPodUrl ? "Pod offline" : "Serverless offline",
+            detail: "Endpoint indisponível ou inicializando",
+          });
+        }
+      }
+    };
+    void check();
+    const fastPoll =
+      activePodHealth?.state === "booting" || activePodHealth?.state === "starting";
+    const timer = window.setInterval(() => void check(), fastPoll ? 6000 : 20000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [client, endpointId, activePodHealth?.state, showUiToast]);
+
   const openWildcards = useCallback(() => {
     const wp = firstWithRole(workflow?.parameters, "primary_prompt")?.wildcard_prefix || "";
     setWildcardsInitialPrefix(wp);
@@ -2828,6 +2964,10 @@ export default function App() {
         <RunpodControlCenterView
           client={client}
           activeEndpointId={endpointId}
+          onEndpointSelected={(newEpId) => {
+            setEndpointId(newEpId);
+            prevActivePodReadyRef.current = false;
+          }}
         />
       ) : appMode === "studio" ? (
         <WorkflowStudioView
@@ -3180,6 +3320,33 @@ export default function App() {
             )}
           </div>
           <div className="flex items-center justify-end gap-2">
+            {activePodHealth && (
+              <span
+                title={activePodHealth.detail || endpointId}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  activePodHealth.state === "ready" || activePodHealth.state === "running"
+                    ? "border-success/40 bg-success/10 text-success"
+                    : activePodHealth.state === "standby"
+                      ? "border-border bg-panel text-muted"
+                      : activePodHealth.state === "failed" || activePodHealth.state === "offline"
+                        ? "border-danger/40 bg-danger/10 text-danger"
+                        : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    activePodHealth.state === "ready" || activePodHealth.state === "running"
+                      ? "bg-success"
+                      : activePodHealth.state === "standby"
+                        ? "bg-sky-400"
+                        : activePodHealth.state === "failed" || activePodHealth.state === "offline"
+                          ? "bg-danger"
+                          : "animate-pulse bg-amber-400"
+                  }`}
+                />
+                {activePodHealth.label}
+              </span>
+            )}
             {workflow?.price_hint && (
               <span className="rounded-lg border border-border bg-panel px-2.5 py-1.5 text-[11px] tabular-nums text-muted" title="Per-use price (RunPod Public Endpoint)">
                 {workflow.price_hint}

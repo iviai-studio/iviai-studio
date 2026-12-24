@@ -532,6 +532,7 @@ export interface RunpodEndpoint {
   stopAt?: string | null;
   lastStartedAt?: string | null;
   uptimeSeconds?: number | null;
+  createdAt?: string;
   kind?: "serverless" | "pod";
   status?: string;
   port8000?: boolean;
@@ -595,6 +596,8 @@ export interface RunpodPlatformHealth {
   kind: "serverless" | "pod";
   endpointId: string;
   reachable: boolean;
+  comfyui?: "ready" | "booting" | "failed";
+  comfyui_error?: string | null;
   error?: string;
   workers?: {
     idle?: number;
@@ -704,6 +707,7 @@ export interface RunpodVolume {
   storageTier?: string;
   s3Supported?: boolean;
   s3Endpoint?: string;
+  profiles?: string[];
 }
 
 export interface RunpodGlobalVolume {
@@ -731,6 +735,30 @@ export interface RunpodCpuTemplate {
 export interface RunpodRegistry {
   id: string;
   name: string;
+}
+
+export interface RunpodBillingRecord {
+  startTime: string;
+  endTime: string;
+  total: number;
+  gpuCloud: number;
+  cpuCloud: number;
+  endpoint: number;
+  serverless: number;
+  storage: number;
+  globalVolumes: number;
+  cluster: number;
+}
+
+export interface RunpodBillingResponse {
+  records: RunpodBillingRecord[];
+  totals: RunpodBillingRecord;
+  query: {
+    startTime: string;
+    endTime: string;
+    bucketSize: string;
+  };
+  recordCount: number;
 }
 
 export interface RunpodDockerTagsResponse {
@@ -1937,6 +1965,19 @@ export class ForgeHubClient {
     return this.request<{ registries: RunpodRegistry[] }>("/runpod/registries");
   }
 
+  async getRunpodBilling(params?: {
+    startTime?: string;
+    endTime?: string;
+    bucketSize?: "day" | "week" | "month" | "hour";
+  }): Promise<RunpodBillingResponse> {
+    const qs = new URLSearchParams();
+    if (params?.startTime) qs.set("start_time", params.startTime);
+    if (params?.endTime) qs.set("end_time", params.endTime);
+    if (params?.bucketSize) qs.set("bucket_size", params.bucketSize);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request<RunpodBillingResponse>(`/runpod/billing${suffix}`);
+  }
+
   async startRunpodStoragePopulate(
     spec: Record<string, unknown>,
     autoTerminate = true,
@@ -1962,7 +2003,18 @@ export class ForgeHubClient {
   async preflightWorkflow(
     workflowId: string,
     endpointId?: string,
-  ): Promise<{ ready: boolean; missing_nodes: string[]; missing_models: string[]; active_profiles: string[]; node_count: number }> {
+  ): Promise<{
+    ready: boolean;
+    missing_nodes: string[];
+    missing_models: string[];
+    missing_profiles?: string[];
+    required_profiles?: string[];
+    volume_profiles?: string[];
+    volume_id?: string;
+    volume_name?: string;
+    active_profiles: string[];
+    node_count: number;
+  }> {
     const params = new URLSearchParams();
     if (endpointId) params.set("endpoint_id", endpointId);
     const qs = params.toString() ? `?${params.toString()}` : "";

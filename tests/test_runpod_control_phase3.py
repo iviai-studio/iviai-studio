@@ -322,7 +322,8 @@ def test_v2_pod_normalization_cpu_templates_and_generic_populate(monkeypatch):
     })
     assert cpu_norm["image"] == "runpod/base:3.1.1-ubuntu2404"
     assert cpu_norm["cpu"] == {"id": "cpu3c", "vcpuCount": 2}
-    assert cpu_norm["mounts"] == {"network": [{"volumeId": "vol_123", "path": "/runpod-volume"}]}
+    assert cpu_norm["disk"] == 10
+    assert cpu_norm["mounts"] == {"network": [{"volumeId": "vol_123", "path": "/workspace"}]}
     for legacy_key in ("imageName", "computeType", "cpuFlavorIds", "networkVolumeId", "maintenance", "gpu"):
         assert legacy_key not in cpu_norm
 
@@ -332,10 +333,21 @@ def test_v2_pod_normalization_cpu_templates_and_generic_populate(monkeypatch):
         "gpuTypeIds": ["NVIDIA RTX A6000"],
         "gpuCount": 2,
         "networkVolumeId": "vol_456",
-    })
+    }, api_key="rpa_test_pod_key")
     assert gpu_norm["image"] == "marcoscmonteiro/iviai-server:latest"
-    assert gpu_norm["gpu"] == {"id": "NVIDIA RTX A6000", "count": 2}
-    assert gpu_norm["mounts"] == {"network": [{"volumeId": "vol_456", "path": "/runpod-volume"}]}
+    assert gpu_norm["gpu"] == {"id": "NVIDIA RTX A6000", "count": 2, "minCudaVersion": "13.0"}
+    assert gpu_norm["disk"] == 30
+    assert gpu_norm["mounts"] == {"network": [{"volumeId": "vol_456", "path": "/workspace"}]}
+    assert gpu_norm["env"]["POD_API_KEY"] == "rpa_test_pod_key"
+
+    sv_gpu_norm = runpod_client._normalize_serverless_create_spec({
+        "name": "sv-gpu",
+        "image": "marcoscmonteiro/iviai-server:iviai-server-v1.0",
+        "gpu": {"pools": ["ADA_48_PRO"], "count": 1},
+        "mounts": {"global": [{"volumeId": "gv_123"}]},
+    })
+    assert sv_gpu_norm["gpu"]["minCudaVersion"] == "13.0"
+    assert sv_gpu_norm["mounts"] == {"global": [{"volumeId": "gv_123"}]}
 
     sv_norm = runpod_client._normalize_serverless_create_spec({
         "name": "sv-cpu",
@@ -345,7 +357,7 @@ def test_v2_pod_normalization_cpu_templates_and_generic_populate(monkeypatch):
         "networkVolumeId": "vol_789",
     })
     assert sv_norm["cpu"] == [{"id": "cpu3c", "vcpuCount": 4}]
-    assert sv_norm["flashboot"] == "ON"
+    assert sv_norm["flashboot"] == "FLASHBOOT"
     assert sv_norm["networkVolumes"] == ["vol_789"]
 
     async def fake_cpu_tpls(api_key=None, force=False):
@@ -485,3 +497,72 @@ def test_parse_populate_logs_resumed_progress_and_error_reasons():
     assert fb["prep"]["file_pct"] == 50
     assert fb["prep"]["overall_pct"] == 48  # (10 + 0.5) / 22 = 47.7% -> 48%
     assert all("id:" not in l and "Download Progress Summary" not in l and "====" not in l for l in fb["clean_logs"])
+
+
+def test_runpod_billing_route_and_summary(monkeypatch):
+    async def fake_billing(start_time=None, end_time=None, bucket_size="day", api_key=None):
+        rec = runpod_client._summarize_billing_bucket({
+            "startTime": "2026-12-22T00:00:00Z",
+            "endTime": "2026-12-23T00:00:00Z",
+            "totalAmount": 3.739,
+            "podGpuAmount": 0,
+            "podCpuAmount": 0.061,
+            "podDiskAmount": 0,
+            "serverlessGpuAmount": 3.315,
+            "storageStandardAmount": 0.363,
+            "endpointAmount": 0,
+        })
+        return {
+            "records": [rec],
+            "totals": rec,
+            "query": {"startTime": start_time or "", "endTime": end_time or "", "bucketSize": bucket_size},
+            "recordCount": 1,
+        }
+
+    monkeypatch.setattr(runpod_client, "get_billing_history", fake_billing)
+    with TestClient(app) as client:
+        r = client.get("/runpod/billing?start_time=2026-12-01&end_time=2026-12-23&bucket_size=day")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["recordCount"] == 1
+        assert data["records"][0]["total"] == 3.739
+        assert data["records"][0]["cpuCloud"] == 0.061
+        assert data["records"][0]["serverless"] == 3.315
+        assert data["records"][0]["storage"] == 0.363
+
+
+def test_volume_profiles_and_offline_workflow_preflight(tmp_path, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "runpod_api_key", "rpa_test_key")
+
+    # Record only "core" on vol_1
+    merged = runpod_client.record_volume_profiles("vol_1", ["core"])
+    assert merged == ["core"]
+    # Also merges RunPod native tags
+    assert runpod_client.get_volume_profiles("vol_1", [{"name": "iviai:qwen21"}]) == ["qwen21", "core"]
+
+    # Create a custom workflow referencing a model from ltx25 (or mmh3)
+    wf_dir = SETTINGS.custom_workflows_dir
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    # Use a real model filename from manifests/mmh3.txt if present, or mock _load_manifest_model_to_profiles
+    (wf_dir / "wf_mmh3.json").write_text(
+        json.dumps({"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "mmh3_model.safetensors"}}}),
+        encoding="utf-8",
+    )
+
+    from forgehub_backend import main as main_mod
+    monkeypatch.setattr(main_mod, "_load_manifest_model_to_profiles", lambda: {"mmh3_model.safetensors": {"mmh3"}})
+
+    async def fake_eps(api_key=None, include_stopped=False):
+        return ([{"id": "ep_sv_1", "name": "sv-1", "networkVolumeId": "vol_1", "networkVolumeName": "vol-core"}], [])
+
+    monkeypatch.setattr(runpod_client, "list_endpoints_with_warnings", fake_eps)
+
+    with TestClient(app) as client:
+        r = client.post("/workflows/wf_mmh3/preflight?endpoint_id=ep_sv_1")
+        assert r.status_code == 200
+        d = r.json()
+        assert d["ready"] is False
+        assert d["missing_profiles"] == ["mmh3"]
+        assert d["missing_models"] == ["mmh3_model.safetensors (perfil: mmh3)"]
+        assert d["volume_profiles"] == ["core"]

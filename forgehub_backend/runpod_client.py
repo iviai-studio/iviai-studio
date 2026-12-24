@@ -99,7 +99,130 @@ def _extract_network_volume_id(obj: dict[str, Any]) -> str:
     return ""
 
 
-async def _fetch_network_volumes(session: aiohttp.ClientSession) -> dict[str, dict[str, str]]:
+def _volume_profiles_path():
+    return SETTINGS.storage_dir / "volume_profiles.json"
+
+
+def _expand_profile_names(profiles: list[str]) -> list[str]:
+    out: list[str] = []
+    for raw in profiles:
+        p = str(raw or "").strip().lower()
+        if not p:
+            continue
+        subs = ["qwen21", "krea2", "pimpmypony"] if p == "qwen-all" else [p]
+        for s in subs:
+            if s not in out:
+                out.append(s)
+    return out
+
+
+def _extract_profiles_from_tags(raw_tags: Any) -> list[str]:
+    if not isinstance(raw_tags, list):
+        return []
+    found: list[str] = []
+    for item in raw_tags:
+        name = item.get("name") if isinstance(item, dict) else str(item or "")
+        name_s = str(name or "").strip()
+        if name_s.lower().startswith("iviai:"):
+            found.append(name_s.split(":", 1)[1].strip())
+    return _expand_profile_names(found)
+
+
+def load_volume_profiles_map() -> dict[str, dict[str, Any]]:
+    path = _volume_profiles_path()
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def get_volume_profiles(volume_id: str, raw_tags: Any = None) -> list[str]:
+    vid = (volume_id or "").strip()
+    tag_profiles = _extract_profiles_from_tags(raw_tags)
+    local_map = load_volume_profiles_map()
+    local_entry = local_map.get(vid) if vid else None
+    local_profiles = (
+        _expand_profile_names(local_entry.get("profiles") or [])
+        if isinstance(local_entry, dict)
+        else []
+    )
+    return _expand_profile_names(tag_profiles + local_profiles)
+
+
+def record_volume_profiles(
+    volume_id: str,
+    profiles: list[str],
+    *,
+    replace: bool = False,
+) -> list[str]:
+    vid = (volume_id or "").strip()
+    if not vid:
+        return []
+    cleaned = _expand_profile_names(profiles)
+    if not cleaned:
+        return []
+    data = load_volume_profiles_map()
+    prev = data.get(vid) if isinstance(data.get(vid), dict) else {}
+    prev_list = [] if replace else list(prev.get("profiles") or [])
+    merged = _expand_profile_names(prev_list + cleaned)
+    data[vid] = {
+        "profiles": merged,
+        "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+    path = _volume_profiles_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
+    return merged
+
+
+async def sync_volume_profile_tags(
+    volume_id: str,
+    profiles: list[str],
+    api_key: str | None = None,
+) -> None:
+    """Best-effort sync of iviai:<profile> tags onto a RunPod Network Volume via /v2/tags."""
+    vid = (volume_id or "").strip()
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    cleaned = _expand_profile_names(profiles)
+    if not vid or not key or not cleaned:
+        return
+    try:
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=12),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        ) as session:
+            existing: dict[str, str] = {}
+            async with session.get("https://api.runpod.io/v2/tags") as resp:
+                if resp.ok:
+                    data = await resp.json(content_type=None)
+                    items = data.get("tags") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                    for t in items or []:
+                        if isinstance(t, dict) and t.get("id") and t.get("name"):
+                            existing[str(t["name"]).strip().lower()] = str(t["id"]).strip()
+            for prof in cleaned:
+                tag_name = f"iviai:{prof}"
+                tag_id = existing.get(tag_name.lower())
+                if not tag_id:
+                    async with session.post("https://api.runpod.io/v2/tags", json={"name": tag_name}) as cresp:
+                        if cresp.ok:
+                            cdata = await cresp.json(content_type=None)
+                            if isinstance(cdata, dict) and cdata.get("id"):
+                                tag_id = str(cdata["id"]).strip()
+                if tag_id:
+                    await session.post(f"https://api.runpod.io/v2/tags/{tag_id}/resources/NETWORK_VOLUME/{vid}")
+    except Exception:
+        pass
+
+
+async def _fetch_network_volumes(session: aiohttp.ClientSession) -> dict[str, dict[str, Any]]:
     async with session.get("https://api.runpod.io/v2/network-volumes") as resp:
         body = await resp.text()
         if not resp.ok:
@@ -130,6 +253,7 @@ async def _fetch_network_volumes(session: aiohttp.ClientSession) -> dict[str, di
             "createdAt": vol.get("createdAt"),
             "s3Supported": is_runpod_s3_datacenter(dc),
             "s3Endpoint": runpod_s3_endpoint_for(dc),
+            "profiles": get_volume_profiles(vol_id, vol.get("tags")),
         }
     return volumes
 
@@ -226,7 +350,7 @@ async def _fetch_pods(session: aiohttp.ClientSession, include_stopped: bool = Fa
             "gpus": _pod_gpu_label(pod),
             "workers": gpu_count,
             "gpuCount": gpu_count,
-            "costPerHr": pod.get("costPerHr"),
+            "costPerHr": pod.get("costPerHr") if pod.get("costPerHr") is not None else pod.get("cost"),
             "stopAt": pod.get("stopAt"),
             "lastStartedAt": pod.get("lastStartedAt") or pod.get("startedAt"),
             "uptimeSeconds": pod.get("uptimeSeconds"),
@@ -1140,7 +1264,37 @@ def _inject_download_acceleration_env(env: dict[str, Any] | None) -> dict[str, A
     return out
 
 
-def _normalize_pod_create_spec(spec: dict[str, Any]) -> dict[str, Any]:
+def _inject_pod_runtime_env(
+    env: dict[str, Any] | None,
+    *,
+    api_key: str | None = None,
+    include_pod_api_key: bool = False,
+) -> dict[str, Any]:
+    """Inject download acceleration, POD_API_KEY (for iviai-server pods), and S3 offload env vars."""
+    out = _inject_download_acceleration_env(env)
+    if include_pod_api_key and not out.get("POD_API_KEY"):
+        pod_key = (api_key or getattr(SETTINGS, "runpod_api_key", "") or "").strip()
+        if pod_key:
+            out["POD_API_KEY"] = pod_key
+
+    s3_mode = (getattr(SETTINGS, "runpod_s3_mode", "off") or "off").strip().lower()
+    if s3_mode != "off":
+        s3_ep = (getattr(SETTINGS, "runpod_s3_endpoint", "") or "").strip()
+        s3_bkt = (getattr(SETTINGS, "runpod_s3_bucket", "") or "").strip()
+        s3_id = (getattr(SETTINGS, "runpod_s3_access_id", "") or "").strip()
+        s3_sec = (getattr(SETTINGS, "runpod_s3_access_secret", "") or "").strip()
+        s3_reg = (getattr(SETTINGS, "runpod_s3_region", "") or "").strip()
+        if s3_ep and s3_bkt and s3_id and s3_sec:
+            out.setdefault("S3_ENDPOINT_URL", s3_ep)
+            out.setdefault("S3_BUCKET_NAME", s3_bkt)
+            out.setdefault("S3_ACCESS_KEY_ID", s3_id)
+            out.setdefault("S3_SECRET_ACCESS_KEY", s3_sec)
+            if s3_reg:
+                out.setdefault("S3_REGION", s3_reg)
+    return out
+
+
+def _normalize_pod_create_spec(spec: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
     """Normalize a Pod creation spec to RunPod REST API v2 (CreatePodRequest)."""
     out = dict(spec)
     # Strip legacy/internal fields not accepted by POST /v2/pods (unevaluatedProperties: false)
@@ -1175,16 +1329,40 @@ def _normalize_pod_create_spec(spec: dict[str, Any]) -> dict[str, Any]:
 
     if "mounts" not in out and net_vol_id:
         out["mounts"] = {
-            "network": [{"volumeId": str(net_vol_id).strip(), "path": "/runpod-volume"}],
+            "network": [{"volumeId": str(net_vol_id).strip(), "path": "/workspace"}],
         }
+
+    # RunPod POST /v2/pods requires `disk` (container disk in GB) when `templateId` is omitted.
+    if not out.get("templateId"):
+        raw_disk = out.get("disk")
+        try:
+            disk_gb = int(raw_disk) if raw_disk is not None else 0
+        except (TypeError, ValueError):
+            disk_gb = 0
+        if disk_gb < 1:
+            out["disk"] = 10 if "cpu" in out else 30
+        else:
+            out["disk"] = disk_gb
+
+    image_ref = str(out.get("image") or "").strip()
+    if isinstance(out.get("gpu"), dict) and _is_iviai_server_image(image_ref):
+        gpu_obj = dict(out["gpu"])
+        if not gpu_obj.get("minCudaVersion") and not gpu_obj.get("allowedCudaVersions"):
+            gpu_obj["minCudaVersion"] = "13.0"
+        out["gpu"] = gpu_obj
 
     reg_id = (getattr(SETTINGS, "runpod_registry_id", "") or "").strip()
     if reg_id and not out.get("registry"):
         out["registry"] = reg_id
 
-    accel_env = _inject_download_acceleration_env(out.get("env") if isinstance(out.get("env"), dict) else None)
-    if accel_env:
-        out["env"] = accel_env
+    is_iviai_pod = _is_iviai_server_image(image_ref) or ("gpu" in out)
+    runtime_env = _inject_pod_runtime_env(
+        out.get("env") if isinstance(out.get("env"), dict) else None,
+        api_key=api_key,
+        include_pod_api_key=is_iviai_pod,
+    )
+    if runtime_env:
+        out["env"] = runtime_env
 
     return out
 
@@ -1196,8 +1374,17 @@ def _normalize_serverless_create_spec(spec: dict[str, Any]) -> dict[str, Any]:
     if not out.get("image") and image_name:
         out["image"] = str(image_name).strip()
 
-    if isinstance(out.get("flashboot"), bool):
-        out["flashboot"] = "ON" if out["flashboot"] else "OFF"
+    fb = out.get("flashboot")
+    if isinstance(fb, bool):
+        out["flashboot"] = "FLASHBOOT" if fb else "OFF"
+    elif isinstance(fb, str):
+        fb_up = fb.strip().upper()
+        if fb_up in {"ON", "TRUE", "1", "FLASHBOOT"}:
+            out["flashboot"] = "FLASHBOOT"
+        elif fb_up == "PRIORITY_FLASHBOOT":
+            out["flashboot"] = "PRIORITY_FLASHBOOT"
+        else:
+            out["flashboot"] = "OFF"
 
     if isinstance(out.get("cpu"), list):
         norm_cpus: list[dict[str, Any]] = []
@@ -1214,11 +1401,21 @@ def _normalize_serverless_create_spec(spec: dict[str, Any]) -> dict[str, Any]:
     if net_vol_id and "mounts" not in out and "networkVolumes" not in out:
         out["networkVolumes"] = [str(net_vol_id).strip()]
 
+    image_ref = str(out.get("image") or "").strip()
+    if isinstance(out.get("gpu"), dict) and _is_iviai_server_image(image_ref):
+        gpu_obj = dict(out["gpu"])
+        if not gpu_obj.get("minCudaVersion") and not gpu_obj.get("allowedCudaVersions"):
+            gpu_obj["minCudaVersion"] = "13.0"
+        out["gpu"] = gpu_obj
+
     reg_id = (getattr(SETTINGS, "runpod_registry_id", "") or "").strip()
     if reg_id and not out.get("registry"):
         out["registry"] = reg_id
 
-    accel_env = _inject_download_acceleration_env(out.get("env") if isinstance(out.get("env"), dict) else None)
+    accel_env = _inject_pod_runtime_env(
+        out.get("env") if isinstance(out.get("env"), dict) else None,
+        include_pod_api_key=False,
+    )
     if accel_env:
         out["env"] = accel_env
 
@@ -1229,7 +1426,7 @@ async def create_pod(spec: dict[str, Any], api_key: str | None = None) -> dict[s
     key = (api_key or SETTINGS.runpod_api_key or "").strip()
     if not key:
         raise RuntimeError("RunPod API key not set")
-    payload = _normalize_pod_create_spec(spec)
+    payload = _normalize_pod_create_spec(spec, api_key=key)
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=25),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -1284,6 +1481,133 @@ async def list_runpod_registries(api_key: str | None = None) -> list[dict[str, A
             "name": str(item.get("name") or item["id"]).strip(),
         })
     return out
+
+
+_VALID_BILLING_BUCKETS = {"hour", "day", "week", "month", "year"}
+
+
+def _fnum(val: Any) -> float:
+    try:
+        return float(val or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _summarize_billing_bucket(raw: dict[str, Any]) -> dict[str, Any]:
+    total = _fnum(raw.get("totalAmount"))
+    gpu_cloud = _fnum(raw.get("podGpuAmount")) + _fnum(raw.get("podDiskAmount"))
+    cpu_cloud = _fnum(raw.get("podCpuAmount"))
+    endpoint = _fnum(raw.get("endpointAmount"))
+    serverless = (
+        _fnum(raw.get("serverlessGpuAmount"))
+        + _fnum(raw.get("serverlessCpuAmount"))
+        + _fnum(raw.get("serverlessDiskAmount"))
+        + _fnum(raw.get("serverlessFeeAmount"))
+    )
+    storage = _fnum(raw.get("storageStandardAmount")) + _fnum(raw.get("storageHighPerformanceAmount"))
+    cluster = (
+        _fnum(raw.get("clusterGpuAmount"))
+        + _fnum(raw.get("clusterDiskAmount"))
+        + _fnum(raw.get("clusterNetworkingAmount"))
+    )
+    # Any residual (e.g. Global Volumes billed in totalAmount) is surfaced cleanly
+    known = gpu_cloud + cpu_cloud + endpoint + serverless + storage + cluster
+    global_volumes = max(0.0, round(total - known, 6)) if total > known + 0.0005 else 0.0
+    return {
+        "startTime": str(raw.get("startTime") or ""),
+        "endTime": str(raw.get("endTime") or ""),
+        "total": round(total, 4),
+        "gpuCloud": round(gpu_cloud, 4),
+        "cpuCloud": round(cpu_cloud, 4),
+        "endpoint": round(endpoint, 4),
+        "serverless": round(serverless, 4),
+        "storage": round(storage, 4),
+        "globalVolumes": round(global_volumes, 4),
+        "cluster": round(cluster, 4),
+    }
+
+
+async def get_billing_history(
+    start_time: str | None = None,
+    end_time: str | None = None,
+    bucket_size: str = "day",
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Fetch aggregated RunPod billing history (GET /v2/billing) defaulting to the last 30 days."""
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        raise RuntimeError("RunPod API key not set")
+
+    norm_bucket = (bucket_size or "day").strip().lower()
+    if norm_bucket not in _VALID_BILLING_BUCKETS:
+        norm_bucket = "day"
+
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    if not end_time:
+        end_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    else:
+        et = end_time.strip()
+        end_iso = f"{et}T23:59:59Z" if len(et) == 10 else et
+
+    if not start_time:
+        start_dt = now_utc - dt.timedelta(days=30)
+        start_iso = start_dt.strftime("%Y-%m-%dT00:00:00Z")
+    else:
+        st = start_time.strip()
+        start_iso = f"{st}T00:00:00Z" if len(st) == 10 else st
+
+    params = {
+        "startTime": start_iso,
+        "endTime": end_iso,
+        "bucketSize": norm_bucket,
+    }
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        headers={"Authorization": f"Bearer {key}"},
+    ) as session:
+        async with session.get("https://api.runpod.io/v2/billing", params=params) as resp:
+            body = await resp.text()
+            if not resp.ok:
+                raise RuntimeError(f"Billing HTTP {resp.status}: {body[:240]}")
+            data = json.loads(body) if body else {}
+
+    raw_records = data.get("records") if isinstance(data, dict) else []
+    records = [
+        _summarize_billing_bucket(r)
+        for r in (raw_records if isinstance(raw_records, list) else [])
+        if isinstance(r, dict)
+    ]
+    records.sort(key=lambda r: r.get("startTime") or "", reverse=True)
+
+    meta = data.get("metadata") if isinstance(data, dict) and isinstance(data.get("metadata"), dict) else {}
+    raw_totals = meta.get("totals") if isinstance(meta.get("totals"), dict) else None
+    totals = (
+        _summarize_billing_bucket(raw_totals)
+        if raw_totals
+        else {
+            "startTime": start_iso,
+            "endTime": end_iso,
+            "total": round(sum(r["total"] for r in records), 4),
+            "gpuCloud": round(sum(r["gpuCloud"] for r in records), 4),
+            "cpuCloud": round(sum(r["cpuCloud"] for r in records), 4),
+            "endpoint": round(sum(r["endpoint"] for r in records), 4),
+            "serverless": round(sum(r["serverless"] for r in records), 4),
+            "storage": round(sum(r["storage"] for r in records), 4),
+            "globalVolumes": round(sum(r["globalVolumes"] for r in records), 4),
+            "cluster": round(sum(r["cluster"] for r in records), 4),
+        }
+    )
+
+    return {
+        "records": records,
+        "totals": totals,
+        "query": {
+            "startTime": start_iso,
+            "endTime": end_iso,
+            "bucketSize": norm_bucket,
+        },
+        "recordCount": len(records),
+    }
 
 
 async def create_serverless_endpoint(spec: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
@@ -1868,7 +2192,7 @@ def _build_generic_populate_script(
         "mkdir -p /tmp/iviai-pop; "
         f'_gh_get "{_IVIAI_SERVER_RAW_BASE}/update-models.sh" "/tmp/iviai-pop/update-models.sh"; '
         'chmod +x "/tmp/iviai-pop/update-models.sh"; '
-        'export VOL_ROOT="${VOL_ROOT:-/runpod-volume}"; '
+        'export VOL_ROOT="${VOL_ROOT:-/workspace}"; '
         f'if "/tmp/iviai-pop/update-models.sh" {flags_str}; then '
         'echo "IVIAI_POPULATE_DONE:ok"; '
         "else "
@@ -2142,6 +2466,13 @@ async def _monitor_populate_task(
                                 if not task_info.get("error"):
                                     task_info["error"] = "Pod encerrou com erro durante a carga (verifique os logs)."
                     if done_status:
+                        if done_status == "completed":
+                            vol_id_done = str(task_info.get("networkVolumeId") or "").strip()
+                            prof_list = [p.strip() for p in str(task_info.get("profiles") or "").split(",") if p.strip()]
+                            if vol_id_done and prof_list:
+                                pruned = bool(maintenance_opts and maintenance_opts.get("prune_models"))
+                                merged_profs = record_volume_profiles(vol_id_done, prof_list, replace=pruned)
+                                await sync_volume_profile_tags(vol_id_done, merged_profs, api_key=api_key)
                         if auto_terminate:
                             task_info["phase"] = "terminating"
                             try:

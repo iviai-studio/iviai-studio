@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Cpu, Download, Globe, HardDrive, Layers, Pencil, Play, RefreshCw, RotateCw, Server, Square, Terminal, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Cpu, Download, Globe, HardDrive, Layers, Pencil, Play, RefreshCw, RotateCw, Server, SlidersHorizontal, Square, Terminal, Trash2 } from "lucide-react";
 import type {
   ForgeHubClient,
+  RunpodBillingResponse,
   RunpodCpuTemplate,
   RunpodDatacenterInfo,
   RunpodEndpoint,
@@ -27,11 +28,53 @@ import CreateComputeModal, {
 interface Props {
   client: ForgeHubClient;
   activeEndpointId: string;
+  onEndpointSelected?: (endpointId: string) => void;
 }
 
-type SubTab = "compute" | "create" | "logs" | "volumes";
+type SubTab = "compute" | "create" | "logs" | "volumes" | "billing";
 
-export default function RunpodControlCenterView({ client, activeEndpointId }: Props) {
+function isoDateUtcOffset(daysAgo: number): string {
+  const d = new Date(Date.now() - daysAgo * 86400 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
+function formatUsdCell(val: number): string {
+  if (!val || Math.abs(val) < 0.0005) return "$0";
+  return `$${val.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
+}
+
+function formatBillingDate(iso: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function estimatePodSpend(ep: RunpodEndpoint): { elapsedLabel: string; spendUsd: number } | null {
+  if (ep.kind !== "pod" || ep.costPerHr == null || ep.costPerHr <= 0) return null;
+  let secs = typeof ep.uptimeSeconds === "number" && ep.uptimeSeconds > 0 ? ep.uptimeSeconds : 0;
+  if (secs <= 0) {
+    const refIso = ep.lastStartedAt || ep.createdAt;
+    if (refIso) {
+      const ts = Date.parse(refIso);
+      if (Number.isFinite(ts) && ts > 0) {
+        secs = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      }
+    }
+  }
+  if (secs <= 0) return null;
+  const hrs = Math.floor(secs / 3600);
+  const mins = Math.floor((secs % 3600) / 60);
+  const elapsedLabel = hrs > 0 ? `${hrs}h ${mins}m` : `${Math.max(1, mins)}m`;
+  return { elapsedLabel, spendUsd: (secs / 3600) * ep.costPerHr };
+}
+
+export default function RunpodControlCenterView({ client, activeEndpointId, onEndpointSelected }: Props) {
   const t = useT();
   const [tab, setTab] = useState<SubTab>("compute");
   const [endpoints, setEndpoints] = useState<RunpodEndpoint[]>([]);
@@ -70,6 +113,16 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
   const [editGlobalName, setEditGlobalName] = useState("");
   const [editingEpId, setEditingEpId] = useState<string | null>(null);
   const [editEpName, setEditEpName] = useState("");
+  const [configuringSvId, setConfiguringSvId] = useState<string | null>(null);
+  const [svCfgMin, setSvCfgMin] = useState("0");
+  const [svCfgMax, setSvCfgMax] = useState("1");
+  const [svCfgIdle, setSvCfgIdle] = useState("15");
+  const [svCfgTimeout, setSvCfgTimeout] = useState("600");
+  const [svCfgScalerType, setSvCfgScalerType] = useState<"QUEUE_DELAY" | "REQUEST_COUNT">("QUEUE_DELAY");
+  const [svCfgScalerVal, setSvCfgScalerVal] = useState("4");
+  const [svCfgSyncLocal, setSvCfgSyncLocal] = useState(true);
+  const [svCfgSaving, setSvCfgSaving] = useState(false);
+  const [svPurgingId, setSvPurgingId] = useState<string | null>(null);
   const [createPreset, setCreatePreset] = useState<ComputePreset>("pod_gpu");
   const [createVolumeId, setCreateVolumeId] = useState("");
   const [createResetSignal, setCreateResetSignal] = useState(0);
@@ -82,6 +135,14 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
   } | null>(null);
   const [expandedTaskLogs, setExpandedTaskLogs] = useState<Record<string, boolean>>({});
   const [dismissedTaskIds, setDismissedTaskIds] = useState<string[]>([]);
+  const [podHealthMap, setPodHealthMap] = useState<Record<string, RunpodPlatformHealth>>({});
+  const prevPodReadyRef = useRef<Record<string, boolean>>({});
+  const [billingStartDate, setBillingStartDate] = useState(() => isoDateUtcOffset(30));
+  const [billingEndDate, setBillingEndDate] = useState(() => isoDateUtcOffset(0));
+  const [billingBucket, setBillingBucket] = useState<"day" | "week" | "month">("day");
+  const [billingData, setBillingData] = useState<RunpodBillingResponse | null>(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [billingErr, setBillingErr] = useState("");
   const [logTargetId, setLogTargetId] = useState(activeEndpointId);
   const [svWorkers, setSvWorkers] = useState<RunpodServerlessWorker[]>([]);
   const [selectedWorkerId, setSelectedWorkerId] = useState("");
@@ -273,6 +334,133 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
     void loadLogs(targetId);
   };
 
+  const pollableEndpoints = useMemo(
+    () =>
+      endpoints.filter(
+        (ep) => ep.kind !== "pod" || !ep.status || ep.status === "RUNNING",
+      ),
+    [endpoints],
+  );
+
+  const pollRunningPodsHealth = useCallback(async () => {
+    if (pollableEndpoints.length === 0) return;
+    const entries = await Promise.all(
+      pollableEndpoints.map(async (ep) => {
+        try {
+          const h = await client.getRunpodEndpointHealth(ep.id, false);
+          return [ep.id, h, ep.name || ep.id, ep.kind === "pod"] as const;
+        } catch {
+          return [
+            ep.id,
+            {
+              kind: ep.kind === "pod" ? "pod" : "serverless",
+              endpointId: ep.id,
+              reachable: false,
+            } as RunpodPlatformHealth,
+            ep.name || ep.id,
+            ep.kind === "pod",
+          ] as const;
+        }
+      }),
+    );
+    setPodHealthMap((prev) => {
+      const next = { ...prev };
+      for (const [id, h, label, isPod] of entries) {
+        const isReady = isPod
+          ? Boolean(h.reachable && h.comfyui === "ready")
+          : Boolean(h.reachable && ((h.workers?.ready || 0) + (h.workers?.idle || 0) > 0));
+        if (prevPodReadyRef.current[id] === false && isReady) {
+          setMsg(`${isPod ? "Pod" : "Serverless"} "${label}" pronto para receber trabalhos!`);
+        }
+        prevPodReadyRef.current[id] = isReady;
+        next[id] = h;
+      }
+      return next;
+    });
+  }, [client, pollableEndpoints]);
+
+  const hasBootingPod = pollableEndpoints.some((ep) => {
+    const h = podHealthMap[ep.id];
+    if (ep.kind === "pod") {
+      return !h || !h.reachable || h.comfyui === "booting";
+    }
+    return Boolean(h?.workers?.initializing && h.workers.initializing > 0);
+  });
+
+  useEffect(() => {
+    if (tab !== "compute" || pollableEndpoints.length === 0) return;
+    void pollRunningPodsHealth();
+    const id = window.setInterval(
+      () => void pollRunningPodsHealth(),
+      hasBootingPod ? 5000 : 20000,
+    );
+    return () => window.clearInterval(id);
+  }, [tab, pollableEndpoints.length, hasBootingPod, pollRunningPodsHealth]);
+
+  const loadBilling = useCallback(
+    async (
+      start = billingStartDate,
+      end = billingEndDate,
+      bucket: "day" | "week" | "month" = billingBucket,
+    ) => {
+      setBillingLoading(true);
+      setBillingErr("");
+      try {
+        const res = await client.getRunpodBilling({
+          startTime: start,
+          endTime: end,
+          bucketSize: bucket,
+        });
+        setBillingData(res);
+      } catch (e) {
+        setBillingErr(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBillingLoading(false);
+      }
+    },
+    [client, billingStartDate, billingEndDate, billingBucket],
+  );
+
+  useEffect(() => {
+    if (tab === "billing") {
+      void loadBilling();
+    }
+  }, [tab, loadBilling]);
+
+  const handleDownloadBillingCsv = () => {
+    if (!billingData?.records?.length) return;
+    const header = [
+      "Start date (UTC)",
+      "Total",
+      "GPU cloud",
+      "CPU cloud",
+      "Endpoint",
+      "Serverless",
+      "Storage",
+      "Global volumes",
+      "Cluster",
+    ];
+    const rows = billingData.records.map((r) => [
+      r.startTime,
+      r.total.toFixed(4),
+      r.gpuCloud.toFixed(4),
+      r.cpuCloud.toFixed(4),
+      r.endpoint.toFixed(4),
+      r.serverless.toFixed(4),
+      r.storage.toFixed(4),
+      r.globalVolumes.toFixed(4),
+      r.cluster.toFixed(4),
+    ]);
+    const csv = [header, ...rows].map((cols) => cols.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `runpod-billing-${billingStartDate}-to-${billingEndDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handlePodAction = async (podId: string, action: "start" | "stop" | "restart") => {
     setErr("");
     setMsg("");
@@ -317,6 +505,71 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
       await refreshAll();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const openServerlessConfig = (ep: RunpodEndpoint) => {
+    if (configuringSvId === ep.id) {
+      setConfiguringSvId(null);
+      return;
+    }
+    setConfiguringSvId(ep.id);
+    setEditingEpId(null);
+    setSvCfgMin(String(ep.workersMin ?? 0));
+    setSvCfgMax(String(ep.workers ?? 1));
+    setSvCfgIdle(String(ep.idleTimeout ?? 15));
+    const execSec = ep.executionTimeout != null ? Math.round(ep.executionTimeout / 1000) : 600;
+    setSvCfgTimeout(String(execSec > 0 ? execSec : 600));
+    const st = (ep.scalerType || "QUEUE_DELAY").toUpperCase() === "REQUEST_COUNT" ? "REQUEST_COUNT" : "QUEUE_DELAY";
+    setSvCfgScalerType(st);
+    setSvCfgScalerVal(String(ep.scalerValue ?? (st === "QUEUE_DELAY" ? 4 : 1)));
+    setSvCfgSyncLocal(ep.id === activeEndpointId);
+  };
+
+  const handleApplyServerlessConfig = async (ep: RunpodEndpoint) => {
+    setSvCfgSaving(true);
+    setErr("");
+    setMsg("");
+    try {
+      const wMin = Math.max(0, parseInt(svCfgMin, 10) || 0);
+      const wMax = Math.max(1, Math.min(50, parseInt(svCfgMax, 10) || 1));
+      const idle = Math.max(1, parseInt(svCfgIdle, 10) || 15);
+      const execMs = Math.max(60, parseInt(svCfgTimeout, 10) || 600) * 1000;
+      const scalerVal = Math.max(1, parseInt(svCfgScalerVal, 10) || (svCfgScalerType === "QUEUE_DELAY" ? 4 : 1));
+      await client.updateServerlessConfig({
+        endpoint_id: ep.id,
+        workers_min: Math.min(wMin, wMax),
+        workers_max: wMax,
+        idle_timeout: idle,
+        execution_timeout: execMs,
+        scaler_type: svCfgScalerType,
+        scaler_value: scalerVal,
+      });
+      if (ep.id === activeEndpointId && svCfgSyncLocal) {
+        await client.saveSettings({ batch_concurrency: wMax });
+      }
+      setConfiguringSvId(null);
+      setMsg(`Configuração aplicada em "${ep.name || ep.id}".`);
+      await refreshAll();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSvCfgSaving(false);
+    }
+  };
+
+  const handlePurgeServerlessQueue = async (ep: RunpodEndpoint) => {
+    setSvPurgingId(ep.id);
+    setErr("");
+    setMsg("");
+    try {
+      const res = await client.purgeServerlessQueue(ep.id);
+      setMsg(`Fila limpa em "${ep.name || ep.id}" (${res.removed ?? 0} removidos).`);
+      await pollRunningPodsHealth();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSvPurgingId(null);
     }
   };
 
@@ -416,7 +669,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
           vcpuCount: Math.max(2, cpuObj?.vcpuCount ?? 2),
         },
         mounts: {
-          network: [{ volumeId: v.id, path: "/runpod-volume" }],
+          network: [{ volumeId: v.id, path: "/workspace" }],
         },
         ...(dc ? { dataCenterIds: [dc] } : {}),
         env: {
@@ -543,7 +796,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
           <h1 className="text-[14px] font-semibold text-text">{t.modeRunpod}</h1>
         </div>
         <div className="flex items-center gap-1.5">
-          {(["compute", "logs", "volumes"] as SubTab[]).map((st) => (
+          {(["compute", "volumes", "billing", "logs"] as SubTab[]).map((st) => (
             <button
               key={st}
               type="button"
@@ -561,7 +814,9 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                 ? t.runpodCenterCompute
                 : st === "logs"
                   ? t.runpodCenterLogs
-                  : t.runpodCenterVolumes}
+                  : st === "billing"
+                    ? "Custos"
+                    : t.runpodCenterVolumes}
             </button>
           ))}
           <Button
@@ -767,11 +1022,22 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
 
       <div className="flex-1 overflow-y-auto p-5">
         {tab === "compute" && (
+          loading && endpoints.length === 0 ? (
+            <div className="flex items-center justify-center gap-2.5 rounded-xl border border-border bg-panel/60 p-8 text-[12px] text-muted">
+              <RefreshCw size={15} className="animate-spin text-accent" />
+              <span>Carregando Pods e Serverless da RunPod...</span>
+            </div>
+          ) : endpoints.length === 0 ? (
+            <div className="rounded-xl border border-border bg-panel/60 p-6 text-center text-[12px] text-muted">
+              Nenhum Pod ou Serverless encontrado na conta RunPod.
+            </div>
+          ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {endpoints.map((ep) => {
               const isPod = ep.kind === "pod";
               const isStopped = isPod && ep.status && ep.status !== "RUNNING";
               const isRenaming = editingEpId === ep.id;
+              const isActiveEp = ep.id === activeEndpointId;
               return (
                 <div key={ep.id} className="space-y-2 rounded-xl border border-border bg-panel p-4">
                   <div className="flex items-center justify-between gap-2">
@@ -790,7 +1056,117 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                         <Pencil size={11} />
                       </button>
                     </div>
-                    <Badge tone={isStopped ? "muted" : "accent"}>{ep.status || ep.kind || "serverless"}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      {isPod && !isStopped && (() => {
+                        const h = podHealthMap[ep.id];
+                        if (h?.reachable && h.comfyui === "ready") {
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-[10px] font-medium text-success"
+                              title="ComfyUI pronto para receber trabalhos"
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-success" />
+                              Pronto
+                            </span>
+                          );
+                        }
+                        if (h?.reachable && h.comfyui === "failed") {
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger/15 px-2 py-0.5 text-[10px] font-medium text-danger"
+                              title={h.comfyui_error || "Falha ao iniciar ComfyUI"}
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+                              Erro ComfyUI
+                            </span>
+                          );
+                        }
+                        return (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200"
+                            title={h?.reachable ? "Container online, carregando ComfyUI..." : "Aguardando boot do container..."}
+                          >
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+                            {h?.reachable ? "Carregando ComfyUI..." : "Iniciando..."}
+                          </span>
+                        );
+                      })()}
+                      {!isPod && (() => {
+                        const h = podHealthMap[ep.id];
+                        if (!h) return null;
+                        if (!h.reachable) {
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger/15 px-2 py-0.5 text-[10px] font-medium text-danger"
+                              title={h.error || "Serverless indisponível"}
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+                              Indisponível
+                            </span>
+                          );
+                        }
+                        const w = h.workers || {};
+                        const readyCnt = (w.ready || 0) + (w.idle || 0);
+                        const initCnt = w.initializing || 0;
+                        const runCnt = w.running || 0;
+                        if (initCnt > 0 && readyCnt === 0 && runCnt === 0) {
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200"
+                              title="Baixando imagem / iniciando ComfyUI no worker"
+                            >
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+                              Carregando ({initCnt})...
+                            </span>
+                          );
+                        }
+                        if (runCnt > 0) {
+                          return (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-[10px] font-medium text-success">
+                              <span className="h-1.5 w-1.5 rounded-full bg-success" />
+                              Executando ({runCnt})
+                            </span>
+                          );
+                        }
+                        if (readyCnt > 0) {
+                          return (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/15 px-2 py-0.5 text-[10px] font-medium text-success">
+                              <span className="h-1.5 w-1.5 rounded-full bg-success" />
+                              Pronto ({readyCnt})
+                            </span>
+                          );
+                        }
+                        return (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full border border-border bg-bg-elev px-2 py-0.5 text-[10px] font-medium text-muted"
+                            title="0 workers ativos (min=0) — inicia sob demanda"
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                            Standby (0)
+                          </span>
+                        );
+                      })()}
+                      {isActiveEp ? (
+                        <Badge tone="accent">Ativo</Badge>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={async () => {
+                            try {
+                              await client.saveSettings({ runpod_endpoint_id: ep.id });
+                              onEndpointSelected?.(ep.id);
+                              setMsg(`Endpoint ativo alterado para "${ep.name || ep.id}".`);
+                            } catch (e) {
+                              setErr(e instanceof Error ? e.message : String(e));
+                            }
+                          }}
+                        >
+                          Usar
+                        </Button>
+                      )}
+                      <Badge tone={isStopped ? "muted" : "accent"}>{ep.status || ep.kind || "serverless"}</Badge>
+                    </div>
                   </div>
                   {isRenaming && (
                     <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-bg-elev p-2">
@@ -807,8 +1183,23 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                       </Button>
                     </div>
                   )}
-                  <div className="text-[11px] text-muted">
-                    {ep.gpus || "—"} {ep.costPerHr != null ? `· $${ep.costPerHr.toFixed(2)}/h` : ""}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
+                    <span>{ep.gpus || "—"}</span>
+                    {ep.costPerHr != null && ep.costPerHr > 0 && (
+                      <span className="font-mono text-text">· ${ep.costPerHr.toFixed(2)}/h</span>
+                    )}
+                    {isPod && !isStopped && (() => {
+                      const est = estimatePodSpend(ep);
+                      if (!est) return null;
+                      return (
+                        <span
+                          className="rounded bg-bg-elev px-1.5 py-0.5 font-mono text-[10px] text-accent"
+                          title="Estimativa baseada no tempo de atividade desde o último start/criação × taxa por hora"
+                        >
+                          ~${est.spendUsd.toFixed(2)} est. ({est.elapsedLabel})
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="truncate font-mono text-[10px] text-faint">{ep.id}</div>
                   {isPod && ep.podId && (
@@ -855,37 +1246,166 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                     </div>
                   )}
                   {!isPod && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <Button type="button" variant="ghost" onClick={() => openLogsFor(ep.id)}>
-                        <Terminal size={11} /> {t.runpodLogsOpenBtn}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() =>
-                          void client
-                            .purgeServerlessQueue(ep.id)
-                            .then((r) => setMsg(`Purged ${r.removed} queued job(s)`))
-                            .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
-                        }
-                        className="text-danger hover:bg-danger/10"
-                      >
-                        {t.runpodPurgeQueue}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => void handleDeleteServerless(ep)}
-                        className="ml-auto text-danger hover:bg-danger/10"
-                      >
-                        <Trash2 size={11} /> {t.runpodVolumeDeleteBtn}
-                      </Button>
+                    <div className="space-y-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant={configuringSvId === ep.id ? "primary" : "ghost"}
+                          onClick={() => openServerlessConfig(ep)}
+                        >
+                          <SlidersHorizontal size={11} /> Configurar
+                        </Button>
+                        <Button type="button" variant="ghost" onClick={() => openLogsFor(ep.id)}>
+                          <Terminal size={11} /> {t.runpodLogsOpenBtn}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => void handleDeleteServerless(ep)}
+                          className="ml-auto text-danger hover:bg-danger/10"
+                        >
+                          <Trash2 size={11} /> {t.runpodVolumeDeleteBtn}
+                        </Button>
+                      </div>
+
+                      {configuringSvId === ep.id && (() => {
+                        const qCount = podHealthMap[ep.id]?.jobs?.inQueue ?? 0;
+                        return (
+                          <div className="space-y-2.5 rounded-lg border border-accent/40 bg-bg-elev p-3 text-[11px]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-text">Configurar Serverless</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSvCfgMin("0");
+                                    setSvCfgMax("1");
+                                    setSvCfgIdle("5");
+                                    setSvCfgTimeout("600");
+                                    setSvCfgScalerType("QUEUE_DELAY");
+                                    setSvCfgScalerVal("4");
+                                  }}
+                                  className="rounded border border-border bg-panel px-2 py-0.5 text-[10px] text-muted hover:text-text"
+                                >
+                                  Econômico
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSvCfgMin("0");
+                                    setSvCfgMax("2");
+                                    setSvCfgIdle("60");
+                                    setSvCfgTimeout("600");
+                                    setSvCfgScalerType("QUEUE_DELAY");
+                                    setSvCfgScalerVal("4");
+                                  }}
+                                  className="rounded border border-border bg-panel px-2 py-0.5 text-[10px] text-muted hover:text-text"
+                                >
+                                  Sessão Interativa
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSvCfgMin("0");
+                                    setSvCfgMax("4");
+                                    setSvCfgIdle("30");
+                                    setSvCfgTimeout("1200");
+                                    setSvCfgScalerType("REQUEST_COUNT");
+                                    setSvCfgScalerVal("1");
+                                  }}
+                                  className="rounded border border-border bg-panel px-2 py-0.5 text-[10px] text-muted hover:text-text"
+                                >
+                                  Batch Turbo
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2">
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] text-muted">Workers mín</span>
+                                <TextInput type="number" min={0} value={svCfgMin} onChange={(e) => setSvCfgMin(e.target.value)} className="w-full" />
+                              </label>
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] text-muted">Workers máx</span>
+                                <TextInput type="number" min={1} max={50} value={svCfgMax} onChange={(e) => setSvCfgMax(e.target.value)} className="w-full" />
+                              </label>
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] text-muted">Idle timeout (s)</span>
+                                <TextInput type="number" min={1} value={svCfgIdle} onChange={(e) => setSvCfgIdle(e.target.value)} className="w-full" />
+                              </label>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2">
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] text-muted">Timeout exec. (s)</span>
+                                <TextInput type="number" min={60} max={86400} value={svCfgTimeout} onChange={(e) => setSvCfgTimeout(e.target.value)} className="w-full" />
+                              </label>
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] text-muted">Tipo de scaler</span>
+                                <select
+                                  value={svCfgScalerType}
+                                  onChange={(e) => {
+                                    const next = e.target.value as "QUEUE_DELAY" | "REQUEST_COUNT";
+                                    setSvCfgScalerType(next);
+                                    setSvCfgScalerVal(next === "QUEUE_DELAY" ? "4" : "1");
+                                  }}
+                                  className="w-full rounded-lg border border-border bg-panel px-2 py-1.5 text-[11px] text-text outline-none"
+                                >
+                                  <option value="QUEUE_DELAY">QUEUE_DELAY</option>
+                                  <option value="REQUEST_COUNT">REQUEST_COUNT</option>
+                                </select>
+                              </label>
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] text-muted">Valor do scaler</span>
+                                <TextInput type="number" min={1} max={1000} value={svCfgScalerVal} onChange={(e) => setSvCfgScalerVal(e.target.value)} className="w-full" />
+                              </label>
+                            </div>
+
+                            {isActiveEp && (
+                              <label className="flex items-center gap-2 text-[10px] text-muted">
+                                <input
+                                  type="checkbox"
+                                  checked={svCfgSyncLocal}
+                                  onChange={(e) => setSvCfgSyncLocal(e.target.checked)}
+                                />
+                                <span>Também definir o máximo local de jobs simultâneos do IVIAI Studio para este valor</span>
+                              </label>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="text-danger hover:bg-danger/10"
+                                disabled={svPurgingId === ep.id}
+                                onClick={() => void handlePurgeServerlessQueue(ep)}
+                              >
+                                <Trash2 size={11} /> {svPurgingId === ep.id ? "Limpando..." : `Limpar fila (${qCount})`}
+                              </Button>
+                              <div className="flex items-center gap-1.5">
+                                <Button type="button" variant="ghost" onClick={() => setConfiguringSvId(null)}>
+                                  {t.cancel}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="primary"
+                                  disabled={svCfgSaving}
+                                  onClick={() => void handleApplyServerlessConfig(ep)}
+                                >
+                                  {svCfgSaving ? "Aplicando..." : "Aplicar config"}
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
               );
             })}
           </div>
+          )
         )}
 
         {tab === "logs" && (
@@ -1060,7 +1580,9 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
           active={tab === "create"}
           client={client}
           volumes={volumes}
+          globalVolumes={globalVolumes}
           manifests={manifests}
+          existingNames={endpoints.map((e) => e.name || e.id)}
           initialPreset={createPreset}
           externalVolumeId={createVolumeId}
           resetSignal={createResetSignal}
@@ -1068,9 +1590,17 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
             setReturnToCreate(false);
             setTab("compute");
           }}
-          onCreated={() => {
+          onCreated={async (createdEndpointId) => {
             setReturnToCreate(false);
             setTab("compute");
+            if (createdEndpointId) {
+              try {
+                await client.saveSettings({ runpod_endpoint_id: createdEndpointId });
+                onEndpointSelected?.(createdEndpointId);
+              } catch {
+                /* ignore */
+              }
+            }
             void refreshAll();
           }}
           onRequestCreateVolume={(profiles) => {
@@ -1080,6 +1610,161 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
             setTab("volumes");
           }}
         />
+
+        {tab === "billing" && (
+          <div className="space-y-4">
+            {/* Billing Explorer Header & Filters */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-panel p-4">
+              <div>
+                <h2 className="text-[14px] font-semibold text-text">Billing explorer</h2>
+                <p className="text-[11px] text-muted">
+                  Dados de faturamento têm atraso de ~1 hora. Períodos diários, semanais e mensais usam UTC.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <div className="inline-flex rounded-lg border border-border bg-bg-elev p-0.5 text-[10px]">
+                  {([7, 30, 90] as const).map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      onClick={() => {
+                        const s = isoDateUtcOffset(days);
+                        const e = isoDateUtcOffset(0);
+                        setBillingStartDate(s);
+                        setBillingEndDate(e);
+                        void loadBilling(s, e, billingBucket);
+                      }}
+                      className="rounded-md px-2 py-1 text-muted hover:bg-panel-hover hover:text-text"
+                    >
+                      {days}d
+                    </button>
+                  ))}
+                </div>
+                <TextInput
+                  type="date"
+                  value={billingStartDate}
+                  onChange={(e) => setBillingStartDate(e.target.value)}
+                  className="w-36"
+                />
+                <span className="text-muted">→</span>
+                <TextInput
+                  type="date"
+                  value={billingEndDate}
+                  onChange={(e) => setBillingEndDate(e.target.value)}
+                  className="w-36"
+                />
+                <select
+                  value={billingBucket}
+                  onChange={(e) => {
+                    const b = e.target.value as "day" | "week" | "month";
+                    setBillingBucket(b);
+                    void loadBilling(billingStartDate, billingEndDate, b);
+                  }}
+                  className="rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 text-[11px] text-text outline-none focus:border-accent"
+                >
+                  <option value="day">Daily</option>
+                  <option value="week">Weekly</option>
+                  <option value="month">Monthly</option>
+                </select>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={billingLoading}
+                  onClick={() => void loadBilling()}
+                >
+                  <RefreshCw size={11} className={billingLoading ? "animate-spin" : ""} /> Filtrar
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={!billingData?.records?.length}
+                  onClick={handleDownloadBillingCsv}
+                >
+                  <Download size={11} /> Download CSV
+                </Button>
+              </div>
+            </div>
+
+            {billingErr && (
+              <div className="rounded-lg bg-danger/10 px-3 py-2 text-[11px] text-danger">{billingErr}</div>
+            )}
+
+            {/* Totals Summary Strip */}
+            {billingData?.totals && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+                {(
+                  [
+                    ["Total", billingData.totals.total, true],
+                    ["GPU cloud", billingData.totals.gpuCloud, false],
+                    ["CPU cloud", billingData.totals.cpuCloud, false],
+                    ["Endpoint", billingData.totals.endpoint, false],
+                    ["Serverless", billingData.totals.serverless, false],
+                    ["Storage", billingData.totals.storage, false],
+                    ["Global volumes", billingData.totals.globalVolumes, false],
+                    ["Cluster", billingData.totals.cluster, false],
+                  ] as Array<[string, number, boolean]>
+                ).map(([label, amount, highlight]) => (
+                  <div
+                    key={label}
+                    className={`rounded-xl border px-3 py-2 ${
+                      highlight ? "border-accent/40 bg-accent/10" : "border-border bg-panel"
+                    }`}
+                  >
+                    <div className="text-[10px] text-muted">{label}</div>
+                    <div className={`font-mono text-[13px] font-semibold ${highlight ? "text-accent" : "text-text"}`}>
+                      {formatUsdCell(amount)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Billing Table */}
+            <div className="overflow-x-auto rounded-xl border border-border bg-panel">
+              {billingLoading && !billingData ? (
+                <div className="flex items-center justify-center gap-2 p-8 text-[12px] text-muted">
+                  <RefreshCw size={14} className="animate-spin text-accent" />
+                  <span>Carregando histórico de custos da RunPod...</span>
+                </div>
+              ) : !billingData?.records?.length ? (
+                <div className="p-6 text-center text-[11px] text-muted">
+                  Nenhum registro de faturamento encontrado no período selecionado.
+                </div>
+              ) : (
+                <table className="w-full border-collapse text-left text-[11px]">
+                  <thead>
+                    <tr className="border-b border-border bg-bg-elev/60 text-[10px] font-medium text-muted">
+                      <th className="px-3 py-2.5">Start date (UTC)</th>
+                      <th className="px-3 py-2.5">Total</th>
+                      <th className="px-3 py-2.5">GPU cloud</th>
+                      <th className="px-3 py-2.5">CPU cloud</th>
+                      <th className="px-3 py-2.5">Endpoint</th>
+                      <th className="px-3 py-2.5">Serverless</th>
+                      <th className="px-3 py-2.5">Storage</th>
+                      <th className="px-3 py-2.5">Global volumes</th>
+                      <th className="px-3 py-2.5">Cluster</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60 font-mono">
+                    {billingData.records.map((row) => (
+                      <tr key={row.startTime} className="hover:bg-panel-hover/60">
+                        <td className="px-3 py-2 font-sans text-text">{formatBillingDate(row.startTime)}</td>
+                        <td className="px-3 py-2 font-semibold text-text">{formatUsdCell(row.total)}</td>
+                        <td className="px-3 py-2 text-muted">{formatUsdCell(row.gpuCloud)}</td>
+                        <td className="px-3 py-2 text-muted">{formatUsdCell(row.cpuCloud)}</td>
+                        <td className="px-3 py-2 text-muted">{formatUsdCell(row.endpoint)}</td>
+                        <td className="px-3 py-2 text-muted">{formatUsdCell(row.serverless)}</td>
+                        <td className="px-3 py-2 text-muted">{formatUsdCell(row.storage)}</td>
+                        <td className="px-3 py-2 text-muted">{formatUsdCell(row.globalVolumes)}</td>
+                        <td className="px-3 py-2 text-muted">{formatUsdCell(row.cluster)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        )}
 
         {tab === "volumes" && (
           <div className="space-y-5">
@@ -1442,6 +2127,14 @@ export default function RunpodControlCenterView({ client, activeEndpointId }: Pr
                         {v.s3Supported ? " · S3" : ""}
                         {v.size != null ? ` · ~$${(v.size * rate).toFixed(2)}/mo` : ""}
                       </div>
+                      {v.profiles && v.profiles.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                          <span className="text-faint">Perfis:</span>
+                          {v.profiles.map((p) => (
+                            <Badge key={p} tone="accent">{p}</Badge>
+                          ))}
+                        </div>
+                      )}
                       <div className="font-mono text-[10px] text-faint">{v.id}</div>
 
                       {isPopulating && (() => {

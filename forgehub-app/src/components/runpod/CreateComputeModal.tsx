@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Cpu, HardDrive, Layers, Plus, RefreshCw, Server, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Cpu, HardDrive, Plus, RefreshCw, Server, Sparkles } from "lucide-react";
 import type {
   ForgeHubClient,
   RunpodCpuTemplate,
   RunpodDatacenterInfo,
   RunpodDockerTag,
+  RunpodGlobalVolume,
   RunpodHardwareCatalog,
   RunpodServerlessPool,
   RunpodVolume,
@@ -26,16 +27,68 @@ interface Props {
   active: boolean;
   client: ForgeHubClient;
   volumes: RunpodVolume[];
+  globalVolumes?: RunpodGlobalVolume[];
   manifests: ManifestProfile[];
+  existingNames?: string[];
   initialPreset?: ComputePreset;
   externalVolumeId?: string;
   resetSignal?: number;
   onCancel: () => void;
-  onCreated: () => void;
+  onCreated: (createdEndpointId?: string) => void;
   onRequestCreateVolume: (selectedProfiles: string[]) => void;
 }
 
 const STOCK_RANK: Record<string, number> = { high: 3, medium: 2, low: 1, none: 0 };
+const SERVER_VER_TAG_RE = /^(?:iviai-server-)?v(\d+(?:\.\d+)*)(?:-build\.(\d+))?$/i;
+
+function parseVerTuple(ver: string, build?: string): number[] {
+  const parts = ver.split(".").map((n) => parseInt(n, 10) || 0);
+  // Stable releases (no -build.N) rank slightly higher than pre-release build tags of the same base version
+  parts.push(build ? 0 : 1, build ? parseInt(build, 10) || 0 : 0);
+  return parts;
+}
+
+function compareVerDesc(a: number[], b: number[]): number {
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (b[i] ?? 0) - (a[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export function pickPreferredServerTag(tags: RunpodDockerTag[]): RunpodDockerTag | null {
+  if (!tags.length) return null;
+  const versioned = tags
+    .map((t) => ({ tag: t, m: t.tag.match(SERVER_VER_TAG_RE) }))
+    .filter((x): x is { tag: RunpodDockerTag; m: RegExpMatchArray } => Boolean(x.m));
+  if (versioned.length > 0) {
+    versioned.sort((a, b) => compareVerDesc(parseVerTuple(a.m[1], a.m[2]), parseVerTuple(b.m[1], b.m[2])));
+    return versioned[0].tag;
+  }
+  // Avoid floating `latest` if any immutable tag (e.g. sha-*) exists
+  const nonLatest = tags.find((t) => t.tag.toLowerCase() !== "latest");
+  return nonLatest ?? tags[0];
+}
+
+export function suggestUniqueName(baseName: string, existingNames: string[] = []): string {
+  const taken = new Set(existingNames.map((n) => n.trim().toLowerCase()).filter(Boolean));
+  if (!taken.has(baseName.toLowerCase())) return baseName;
+  let seq = 2;
+  while (taken.has(`${baseName}-${seq}`.toLowerCase())) {
+    seq += 1;
+  }
+  return `${baseName}-${seq}`;
+}
+
+export function suggestSequentialName(prefix: string, existingNames: string[] = []): string {
+  const taken = new Set(existingNames.map((n) => n.trim().toLowerCase()).filter(Boolean));
+  let seq = 1;
+  while (taken.has(`${prefix}-${String(seq).padStart(2, "0")}`.toLowerCase())) {
+    seq += 1;
+  }
+  return `${prefix}-${String(seq).padStart(2, "0")}`;
+}
 
 export function parseEstimateGb(estimate: string): number {
   const gbMatch = estimate.match(/([\d.]+)\s*GB/i);
@@ -106,7 +159,8 @@ export default function CreateComputeModal({
   active,
   client,
   volumes,
-  manifests,
+  globalVolumes = [],
+  existingNames = [],
   initialPreset = "pod_gpu",
   externalVolumeId = "",
   resetSignal = 0,
@@ -117,7 +171,6 @@ export default function CreateComputeModal({
   const t = useT();
   const [serviceType, setServiceType] = useState<ComputeServiceType>("pod");
   const [computeMode, setComputeMode] = useState<"gpu" | "cpu">("gpu");
-  const [autoPopulate, setAutoPopulate] = useState(false);
   const [name, setName] = useState("iviai-gpu-pod");
 
   // Docker Hub tags + RunPod official CPU templates
@@ -125,8 +178,8 @@ export default function CreateComputeModal({
   const [cpuTemplates, setCpuTemplates] = useState<RunpodCpuTemplate[]>([]);
   const [loadingTags, setLoadingTags] = useState(false);
   const [useCustomImage, setUseCustomImage] = useState(false);
-  const [selectedImage, setSelectedImage] = useState("marcoscmonteiro/iviai-server:latest");
-  const [customImage, setCustomImage] = useState("marcoscmonteiro/iviai-server:latest");
+  const [selectedImage, setSelectedImage] = useState("");
+  const [customImage, setCustomImage] = useState("");
 
   // Volume selection (creation is delegated to Volumes & Storage tab)
   const [selectedVolumeId, setSelectedVolumeId] = useState("");
@@ -141,55 +194,56 @@ export default function CreateComputeModal({
   const [selectedCpuId, setSelectedCpuId] = useState("cpu3c");
   const [gpuCount, setGpuCount] = useState("1");
 
-  // Profiles
-  const [selectedProfiles, setSelectedProfiles] = useState<string[]>(["core", "mmh3"]);
-
   // Pod-specific
-  const [readOnly, setReadOnly] = useState(true);
   const [portsText, setPortsText] = useState("8000/http, 8188/http, 22/tcp");
+  const [containerDiskGb, setContainerDiskGb] = useState("30");
+  const [minCudaVersion, setMinCudaVersion] = useState("13.0");
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Serverless-specific
   const [workersMin, setWorkersMin] = useState("0");
-  const [workersMax, setWorkersMax] = useState("2");
+  const [workersMax, setWorkersMax] = useState("1");
   const [idleTimeout, setIdleTimeout] = useState("15");
+  const [execTimeoutSec, setExecTimeoutSec] = useState("600");
   const [flashboot, setFlashboot] = useState(true);
   const [scalerType, setScalerType] = useState<"QUEUE_DELAY" | "REQUEST_COUNT">("QUEUE_DELAY");
+  const [scalerValue, setScalerValue] = useState("4");
 
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
-  const applyPreset = useCallback((preset: ComputePreset) => {
-    if (preset === "pod_cpu") {
-      setServiceType("pod");
-      setComputeMode("cpu");
-      setAutoPopulate(false);
-      setName("iviai-cpu-maintenance");
-      setReadOnly(false);
-    } else if (preset === "serverless") {
-      setServiceType("serverless");
-      setComputeMode("gpu");
-      setAutoPopulate(false);
-      setName("iviai-serverless");
-      setReadOnly(true);
-      setWorkersMin("0");
-      setWorkersMax("2");
-      setIdleTimeout("15");
-      setFlashboot(true);
-    } else {
-      setServiceType("pod");
-      setComputeMode("gpu");
-      setAutoPopulate(false);
-      setName("iviai-gpu-pod");
-      setReadOnly(true);
-    }
-  }, []);
+  const applyPreset = useCallback(
+    (preset: ComputePreset) => {
+      if (preset === "pod_cpu") {
+        setServiceType("pod");
+        setComputeMode("cpu");
+        setName(suggestUniqueName("iviai-cpu-maintenance", existingNames));
+        setContainerDiskGb("10");
+      } else if (preset === "serverless") {
+        setServiceType("serverless");
+        setComputeMode("gpu");
+        setName(suggestSequentialName("iviai-gpu-serverless", existingNames));
+        setWorkersMin("0");
+        setWorkersMax("1");
+        setIdleTimeout("15");
+        setExecTimeoutSec("600");
+        setScalerType("QUEUE_DELAY");
+        setScalerValue("4");
+        setFlashboot(true);
+      } else {
+        setServiceType("pod");
+        setComputeMode("gpu");
+        setName(suggestUniqueName("iviai-gpu-pod", existingNames));
+        setContainerDiskGb("30");
+      }
+    },
+    [existingNames],
+  );
 
   // Reset draft only when resetSignal increments (new session / cancel / created)
   useEffect(() => {
     setErr("");
     applyPreset(initialPreset);
-    setSelectedProfiles(["core", "mmh3"]);
     if (volumes.length > 0) {
       setSelectedVolumeId(volumes[0].id);
     } else {
@@ -217,11 +271,12 @@ export default function CreateComputeModal({
         const cpuTpls = cpuTplRes.status === "fulfilled" ? cpuTplRes.value.templates || [] : [];
         setDockerTags(tags);
         setCpuTemplates(cpuTpls);
-        if (tags.length > 0) {
+        const preferredTag = pickPreferredServerTag(tags);
+        if (preferredTag) {
           setSelectedImage((prev) =>
             prev && (tags.some((t) => t.image === prev) || cpuTpls.some((c) => c.image === prev))
               ? prev
-              : tags[0].image,
+              : preferredTag.image,
           );
           setUseCustomImage(false);
         } else if (cpuTpls.length > 0) {
@@ -253,17 +308,26 @@ export default function CreateComputeModal({
         setSelectedImage(cpuTemplates[0].image);
       }
     } else if (!isCpuPodMode && dockerTags.length > 0) {
+      const preferred = pickPreferredServerTag(dockerTags) ?? dockerTags[0];
       if (!selectedImage || cpuTemplates.some((c) => c.image === selectedImage)) {
-        setSelectedImage(dockerTags[0].image);
+        setSelectedImage(preferred.image);
       }
     }
   }, [active, isCpuPodMode, cpuTemplates, dockerTags, selectedImage, useCustomImage]);
 
+  const isGlobalVolumeSelected = selectedVolumeId.startsWith("global:");
+  const rawGlobalVolumeId = isGlobalVolumeSelected ? selectedVolumeId.slice("global:".length) : "";
   const selectedVolume = useMemo(
-    () => volumes.find((v) => v.id === selectedVolumeId) ?? null,
-    [volumes, selectedVolumeId],
+    () => (isGlobalVolumeSelected ? null : volumes.find((v) => v.id === selectedVolumeId) ?? null),
+    [volumes, selectedVolumeId, isGlobalVolumeSelected],
   );
-  const volumeDatacenter = (selectedVolume?.dataCenterId || selectedVolume?.datacenter || "").toUpperCase();
+  const selectedGlobalVolume = useMemo(
+    () => (isGlobalVolumeSelected ? globalVolumes.find((g) => g.id === rawGlobalVolumeId) ?? null : null),
+    [globalVolumes, rawGlobalVolumeId, isGlobalVolumeSelected],
+  );
+  const volumeDatacenter = isGlobalVolumeSelected
+    ? ""
+    : (selectedVolume?.dataCenterId || selectedVolume?.datacenter || "").toUpperCase();
 
   const loadHardware = useCallback(
     async (force = false) => {
@@ -291,14 +355,6 @@ export default function CreateComputeModal({
     if (!active) return;
     void loadHardware(false);
   }, [active, loadHardware]);
-
-  const totalProfilesGb = useMemo(() => {
-    return manifests
-      .filter((m) => selectedProfiles.includes(m.name))
-      .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
-  }, [manifests, selectedProfiles]);
-
-  const recommendedGb = useMemo(() => recommendedVolumeGb(totalProfilesGb), [totalProfilesGb]);
 
   const selectedGpuObj = useMemo(
     () => catalog?.gpus.find((g) => g.id === selectedGpuId) ?? null,
@@ -334,12 +390,6 @@ export default function CreateComputeModal({
 
   const effectiveImage = useCustomImage ? customImage.trim() : selectedImage.trim();
 
-  const toggleProfile = (profileName: string) => {
-    setSelectedProfiles((prev) =>
-      prev.includes(profileName) ? prev.filter((p) => p !== profileName) : [...prev, profileName],
-    );
-  };
-
   const togglePool = (poolId: string) => {
     setSelectedPools((prev) =>
       prev.includes(poolId)
@@ -358,13 +408,12 @@ export default function CreateComputeModal({
     setSaving(true);
     setErr("");
     try {
+      const volumeProfiles = selectedVolume?.profiles || [];
       const env: Record<string, string> = {
-        MODEL_PROFILES: selectedProfiles.length > 0 ? selectedProfiles.join(",") : "core",
-        VOLUME_READ_ONLY: readOnly ? "true" : "false",
+        VOLUME_READ_ONLY: "true",
+        VOLUME_AUTOPOPULATE: "false",
+        ...(volumeProfiles.length > 0 ? { MODEL_PROFILES: volumeProfiles.join(",") } : {}),
       };
-      if (serviceType === "pod" && autoPopulate) {
-        env.VOLUME_AUTOPOPULATE = "true";
-      }
 
       if (serviceType === "pod") {
         const ports = portsText
@@ -376,6 +425,10 @@ export default function CreateComputeModal({
             name.trim() ||
             (computeMode === "cpu" ? "iviai-cpu-maintenance" : "iviai-gpu-pod"),
           image: effectiveImage,
+          disk: Math.max(
+            1,
+            parseInt(containerDiskGb, 10) || (computeMode === "cpu" ? 10 : 30),
+          ),
           ports: ports.length > 0 ? ports : ["8000/http", "8188/http", "22/tcp"],
           env,
         };
@@ -385,23 +438,35 @@ export default function CreateComputeModal({
             vcpuCount: Math.max(2, selectedCpuObj?.vcpuCount ?? 2),
           };
         } else {
+          const cudaFloor = minCudaVersion.trim();
           spec.gpu = {
             id: selectedGpuId || "NVIDIA RTX A6000",
             count: Math.max(1, parseInt(gpuCount, 10) || 1),
+            ...(cudaFloor && /^\d+\.\d+$/.test(cudaFloor) ? { minCudaVersion: cudaFloor } : {}),
           };
         }
-        if (selectedVolumeId) {
+        if (isGlobalVolumeSelected && rawGlobalVolumeId) {
           spec.mounts = {
-            network: [{ volumeId: selectedVolumeId, path: "/runpod-volume" }],
+            global: [{ volumeId: rawGlobalVolumeId, path: "/workspace" }],
+          };
+        } else if (selectedVolumeId) {
+          spec.mounts = {
+            network: [{ volumeId: selectedVolumeId, path: "/workspace" }],
           };
           if (volumeDatacenter) spec.dataCenterIds = [volumeDatacenter];
         }
-        await client.createRunpodPod(spec);
+        const created = (await client.createRunpodPod(spec)) as { id?: string };
+        const createdEp = created?.id ? `https://${created.id}-8000.proxy.runpod.net` : undefined;
+        onCreated(createdEp);
+        return;
       } else {
+        const timeoutS = Math.max(60, parseInt(execTimeoutSec, 10) || 600);
+        const scalerVal = Math.max(1, parseInt(scalerValue, 10) || (scalerType === "QUEUE_DELAY" ? 4 : 1));
         const spec: Record<string, unknown> = {
-          name: name.trim() || "iviai-serverless",
+          name: name.trim() || suggestSequentialName("iviai-gpu-serverless", existingNames),
           image: effectiveImage,
           type: "QUEUE",
+          timeout: timeoutS * 1000,
           workers: {
             min: Math.max(0, parseInt(workersMin, 10) || 0),
             max: Math.max(1, parseInt(workersMax, 10) || 1),
@@ -409,36 +474,39 @@ export default function CreateComputeModal({
           },
           scaling: {
             type: scalerType,
-            ...(scalerType === "QUEUE_DELAY" ? { queueDelay: 4 } : { requestCount: 1 }),
+            ...(scalerType === "QUEUE_DELAY" ? { queueDelay: scalerVal } : { requestCount: scalerVal }),
           },
-          flashboot: flashboot ? "ON" : "OFF",
+          flashboot: flashboot ? "FLASHBOOT" : "OFF",
           env,
         };
         if (computeMode === "cpu") {
           spec.cpu = [{ id: selectedCpuId || "cpu3c", vcpuCount: Math.max(2, selectedCpuObj?.vcpuCount ?? 4) }];
         } else {
+          const cudaFloor = minCudaVersion.trim();
           spec.gpu = {
             pools: orderedSelectedPools.length > 0 ? orderedSelectedPools : ["ADA_48_PRO"],
             count: Math.max(1, parseInt(gpuCount, 10) || 1),
+            ...(cudaFloor && /^\d+\.\d+$/.test(cudaFloor) ? { minCudaVersion: cudaFloor } : {}),
           };
         }
-        if (selectedVolumeId) {
+        if (isGlobalVolumeSelected && rawGlobalVolumeId) {
+          spec.mounts = {
+            global: [{ volumeId: rawGlobalVolumeId }],
+          };
+        } else if (selectedVolumeId) {
           spec.networkVolumes = [selectedVolumeId];
           if (volumeDatacenter) spec.dataCenterIds = [volumeDatacenter];
         }
-        await client.createRunpodServerless(spec);
+        const created = (await client.createRunpodServerless(spec)) as { id?: string };
+        onCreated(created?.id || undefined);
+        return;
       }
-
-      onCreated();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
   };
-
-  const volumeExceeds =
-    selectedVolume?.size != null && totalProfilesGb > 0 && totalProfilesGb > selectedVolume.size;
 
   const modalTitle =
     serviceType === "pod" ? t.runpodModalCreatePod : t.runpodModalCreateServerless;
@@ -468,7 +536,12 @@ export default function CreateComputeModal({
           <div className="inline-flex rounded-xl border border-border bg-bg-elev p-1">
             <button
               type="button"
-              onClick={() => setServiceType("pod")}
+              onClick={() => {
+                setServiceType("pod");
+                if (!name.trim() || name.startsWith("iviai-gpu-serverless")) {
+                  setName(suggestUniqueName("iviai-gpu-pod", existingNames));
+                }
+              }}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-medium transition-colors ${
                 serviceType === "pod"
                   ? "bg-accent text-white shadow-sm"
@@ -481,7 +554,9 @@ export default function CreateComputeModal({
               type="button"
               onClick={() => {
                 setServiceType("serverless");
-                setReadOnly(true);
+                if (!name.trim() || name.startsWith("iviai-gpu-pod") || name.startsWith("iviai-cpu-")) {
+                  setName(suggestSequentialName("iviai-gpu-serverless", existingNames));
+                }
               }}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-medium transition-colors ${
                 serviceType === "serverless"
@@ -617,7 +692,7 @@ export default function CreateComputeModal({
               </div>
               <button
                 type="button"
-                onClick={() => onRequestCreateVolume(selectedProfiles)}
+                onClick={() => onRequestCreateVolume(selectedVolume?.profiles || [])}
                 className="flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
               >
                 <Plus size={11} /> {t.runpodNewVolumeBtn} (em Volumes e Storage)
@@ -631,14 +706,27 @@ export default function CreateComputeModal({
                 className="min-w-[240px] flex-1 rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 text-[11px] text-text outline-none focus:border-accent"
               >
                 <option value="">{t.runpodNoVolumeOption}</option>
-                {volumes.map((v) => {
-                  const dc = (v.dataCenterId || v.datacenter || "—").toUpperCase();
-                  return (
-                    <option key={v.id} value={v.id}>
-                      {v.name || v.id} ({v.size != null ? `${v.size} GB` : "?"} · {dc})
-                    </option>
-                  );
-                })}
+                {volumes.length > 0 && (
+                  <optgroup label="Network Volumes (Regional · Alta velocidade)">
+                    {volumes.map((v) => {
+                      const dc = (v.dataCenterId || v.datacenter || "—").toUpperCase();
+                      return (
+                        <option key={v.id} value={v.id}>
+                          {v.name || v.id} ({v.size != null ? `${v.size} GB` : "?"} · {dc})
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                )}
+                {globalVolumes.length > 0 && (
+                  <optgroup label="Global Volumes (Multi-região · Menor velocidade)">
+                    {globalVolumes.map((gv) => (
+                      <option key={`global:${gv.id}`} value={`global:${gv.id}`}>
+                        🌐 {gv.name || gv.id} (Global)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
               {selectedVolume && (
                 <div className="flex items-center gap-1.5">
@@ -646,10 +734,27 @@ export default function CreateComputeModal({
                   {selectedVolume.s3Supported && <Badge tone="muted">S3</Badge>}
                 </div>
               )}
+              {selectedGlobalVolume && <Badge tone="muted">Global</Badge>}
             </div>
+            {isGlobalVolumeSelected && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" />
+                <span>
+                  <strong>Global Volume selecionado:</strong> a taxa de transferência é menor do que em um Network Volume regional, podendo causar lentidão na inicialização (cold start) e no carregamento de modelos grandes.
+                </span>
+              </div>
+            )}
             <div className="text-[10px] text-faint">
-              Precisa de um volume novo ou popular modelos? Clique em &ldquo;+ {t.runpodNewVolumeBtn}&rdquo; — seus dados preenchidos aqui serão preservados ao retornar.
+              O volume é montado em modo somente leitura (<code className="text-[9px]">VOLUME_READ_ONLY=true</code>). Para carregar ou atualizar modelos, use <strong>Volumes e Storage → Popular</strong> (Pod CPU).
             </div>
+            {selectedVolume?.profiles && selectedVolume.profiles.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+                <span className="text-muted">Perfis registrados neste volume:</span>
+                {selectedVolume.profiles.map((p) => (
+                  <Badge key={p} tone="accent">{p}</Badge>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Compute Type & Region-Aware Hardware */}
@@ -825,50 +930,99 @@ export default function CreateComputeModal({
 
           {/* Conditional Service Fields */}
           {serviceType === "pod" ? (
-            <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="flex items-center gap-2 text-muted">
-                  <input
-                    type="checkbox"
-                    checked={readOnly}
-                    onChange={(e) => {
-                      setReadOnly(e.target.checked);
-                      if (e.target.checked) setAutoPopulate(false);
-                    }}
+            <div className="space-y-2.5 rounded-xl border border-border bg-panel p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-text">Container Disk (GB)</span>
+                  <TextInput
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={containerDiskGb}
+                    onChange={(e) => setContainerDiskGb(e.target.value)}
+                    className="w-24"
                   />
-                  <span>{t.runpodReadOnlyLabel}</span>
+                  <span className="text-[10px] text-faint">efêmero (padrão 30 GB)</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => setShowAdvanced((v) => !v)}
                   className="text-[10px] text-accent hover:underline"
                 >
-                  {showAdvanced ? t.runpodHidePorts : t.runpodShowPorts}
+                  {showAdvanced ? t.runpodHidePorts : `${t.runpodShowPorts} / Avançado`}
                 </button>
               </div>
-              {!readOnly && (
-                <label className="flex items-center gap-2 text-muted">
-                  <input
-                    type="checkbox"
-                    checked={autoPopulate}
-                    onChange={(e) => setAutoPopulate(e.target.checked)}
-                  />
-                  <span>{t.runpodAutoPopulateLabel}</span>
-                </label>
-              )}
               {showAdvanced && (
-                <label className="block space-y-1">
-                  <span className="text-muted">{t.runpodExposedPorts}</span>
-                  <TextInput
-                    value={portsText}
-                    onChange={(e) => setPortsText(e.target.value)}
-                    className="w-full font-mono"
-                  />
-                </label>
+                <div className="space-y-2.5 border-t border-border/60 pt-2">
+                  <div className="grid gap-2 md:grid-cols-[1fr_140px]">
+                    <label className="block space-y-1">
+                      <span className="text-muted">{t.runpodExposedPorts}</span>
+                      <TextInput
+                        value={portsText}
+                        onChange={(e) => setPortsText(e.target.value)}
+                        className="w-full font-mono"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-muted">CUDA mínimo</span>
+                      <TextInput
+                        value={minCudaVersion}
+                        onChange={(e) => setMinCudaVersion(e.target.value)}
+                        placeholder="13.0"
+                        className="w-full font-mono"
+                      />
+                    </label>
+                  </div>
+                </div>
               )}
             </div>
           ) : (
-            <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
+            <div className="space-y-3 rounded-xl border border-border bg-panel p-4">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] text-faint">Perfis rápidos:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWorkersMin("0");
+                    setWorkersMax("1");
+                    setIdleTimeout("5");
+                    setExecTimeoutSec("600");
+                    setScalerType("QUEUE_DELAY");
+                    setScalerValue("4");
+                  }}
+                  className="rounded-md border border-border bg-bg-elev px-2 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-text"
+                >
+                  Econômico
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWorkersMin("0");
+                    setWorkersMax("2");
+                    setIdleTimeout("60");
+                    setExecTimeoutSec("600");
+                    setScalerType("QUEUE_DELAY");
+                    setScalerValue("4");
+                  }}
+                  className="rounded-md border border-border bg-bg-elev px-2 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-text"
+                >
+                  Sessão Interativa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWorkersMin("0");
+                    setWorkersMax("4");
+                    setIdleTimeout("30");
+                    setExecTimeoutSec("1200");
+                    setScalerType("REQUEST_COUNT");
+                    setScalerValue("1");
+                  }}
+                  className="rounded-md border border-border bg-bg-elev px-2 py-0.5 text-[10px] text-muted hover:border-accent/50 hover:text-text"
+                >
+                  Batch Turbo
+                </button>
+              </div>
               <div className="grid grid-cols-3 gap-2">
                 <label className="block space-y-1">
                   <span className="text-muted">{t.runpodWorkersMinLabel}</span>
@@ -883,74 +1037,48 @@ export default function CreateComputeModal({
                   <TextInput type="number" min={1} value={idleTimeout} onChange={(e) => setIdleTimeout(e.target.value)} className="w-full" />
                 </label>
               </div>
+              <div className="grid grid-cols-3 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-muted">Timeout exec. (s)</span>
+                  <TextInput type="number" min={60} max={86400} value={execTimeoutSec} onChange={(e) => setExecTimeoutSec(e.target.value)} className="w-full" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-muted">Tipo de scaler</span>
+                  <select
+                    value={scalerType}
+                    onChange={(e) => {
+                      const next = e.target.value as "QUEUE_DELAY" | "REQUEST_COUNT";
+                      setScalerType(next);
+                      setScalerValue(next === "QUEUE_DELAY" ? "4" : "1");
+                    }}
+                    className="w-full rounded-lg border border-border bg-bg-elev px-2 py-1.5 text-[11px] text-text outline-none focus:border-accent"
+                  >
+                    <option value="QUEUE_DELAY">QUEUE_DELAY</option>
+                    <option value="REQUEST_COUNT">REQUEST_COUNT</option>
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-muted">Valor do scaler</span>
+                  <TextInput type="number" min={1} max={1000} value={scalerValue} onChange={(e) => setScalerValue(e.target.value)} className="w-full" />
+                </label>
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <label className="flex items-center gap-2 text-muted">
                   <input type="checkbox" checked={flashboot} onChange={(e) => setFlashboot(e.target.checked)} />
                   <span>{t.runpodEnableFlashboot}</span>
                 </label>
-                <select
-                  value={scalerType}
-                  onChange={(e) => setScalerType(e.target.value as "QUEUE_DELAY" | "REQUEST_COUNT")}
-                  className="rounded-lg border border-border bg-bg-elev px-2 py-1 text-[10px] text-text outline-none"
-                >
-                  <option value="QUEUE_DELAY">Scaler: QUEUE_DELAY</option>
-                  <option value="REQUEST_COUNT">Scaler: REQUEST_COUNT</option>
-                </select>
+                <label className="flex items-center gap-1 text-[10px] text-muted">
+                  <span>CUDA mín.:</span>
+                  <TextInput
+                    value={minCudaVersion}
+                    onChange={(e) => setMinCudaVersion(e.target.value)}
+                    placeholder="13.0"
+                    className="w-16 font-mono text-[10px]"
+                  />
+                </label>
               </div>
             </div>
           )}
-
-          {/* MODEL_PROFILES multi-select */}
-          <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-medium text-text">
-                <Layers size={13} className="text-accent" />
-                <span>{t.runpodProfilesSection}</span>
-              </div>
-              <span className={`text-[10px] font-medium ${volumeExceeds ? "text-danger" : "text-muted"}`}>
-                {t.runpodEstimatedLabel} {totalProfilesGb.toFixed(1)} GB
-                {selectedVolume?.size != null ? ` / ${selectedVolume.size} GB` : ""}
-                {volumeExceeds ? ` ${t.runpodExceedsVolume}` : ""}
-              </span>
-            </div>
-
-            <div className="text-[10px] text-faint">
-              {serviceType === "serverless"
-                ? t.runpodProfilesServerlessHint
-                : t.runpodProfilesPodHint}
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {(manifests.length > 0
-                ? manifests
-                : [
-                    { name: "core", estimate: "16.79 GiB (18.03 GB)" },
-                    { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
-                  ]
-              ).map((prof) => {
-                const activeProf = selectedProfiles.includes(prof.name);
-                return (
-                  <button
-                    key={prof.name}
-                    type="button"
-                    onClick={() => toggleProfile(prof.name)}
-                    className={`rounded-lg border px-2.5 py-1 text-left transition-colors ${
-                      activeProf
-                        ? "border-accent bg-accent/15 text-text"
-                        : "border-border bg-bg-elev text-muted hover:text-text"
-                    }`}
-                  >
-                    <span className="font-mono text-[11px] font-semibold">{prof.name}</span>
-                    {prof.estimate && (
-                      <span className="ml-1.5 text-[10px] text-faint">
-                        {prof.estimate.split("(")[0].trim()}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
         </div>
 
         {/* Right: Sticky Summary + Actions */}
@@ -974,27 +1102,31 @@ export default function CreateComputeModal({
               <span className="text-muted">Hardware</span>
               <div className="rounded bg-bg-elev px-2 py-1 text-[10px] text-text">{hardwareSummary}</div>
             </div>
+            {computeMode === "gpu" && minCudaVersion.trim() && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted">CUDA mínimo</span>
+                <span className="font-mono text-[10px] text-accent">≥ {minCudaVersion.trim()}</span>
+              </div>
+            )}
             <div className="space-y-0.5">
               <span className="text-muted">Volume</span>
               <div className="rounded bg-bg-elev px-2 py-1 text-[10px] text-text">
-                {selectedVolume
-                  ? `${selectedVolume.name || selectedVolume.id} (${selectedVolume.size ?? "?"} GB · ${volumeDatacenter || "—"})`
-                  : t.runpodNoVolumeOption}
+                {selectedGlobalVolume
+                  ? `🌐 ${selectedGlobalVolume.name || selectedGlobalVolume.id} (Global)`
+                  : selectedVolume
+                    ? `${selectedVolume.name || selectedVolume.id} (${selectedVolume.size ?? "?"} GB · ${volumeDatacenter || "—"})`
+                    : t.runpodNoVolumeOption}
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">Perfis estimados</span>
-              <span className={`font-mono text-[10px] ${volumeExceeds ? "text-danger" : "text-accent"}`}>
-                ~{totalProfilesGb.toFixed(1)} GB (rec. {recommendedGb} GB)
-              </span>
-            </div>
+            {selectedVolume?.profiles && selectedVolume.profiles.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted">Perfis no volume</span>
+                <span className="font-mono text-[10px] text-accent">
+                  {selectedVolume.profiles.join(", ")}
+                </span>
+              </div>
+            )}
           </div>
-
-          {volumeExceeds && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-[10px] text-amber-200">
-              O volume selecionado ({selectedVolume?.size} GB) é menor que os perfis estimados (~{totalProfilesGb.toFixed(1)} GB). Expanda ou crie um volume com pelo menos <strong>{recommendedGb} GB</strong> em Volumes e Storage.
-            </div>
-          )}
 
           {err && <div className="rounded-lg bg-danger/10 px-3 py-2 text-[11px] text-danger">{err}</div>}
 

@@ -467,19 +467,35 @@ export default function RecipeForm({
 }: Props) {
   const t = useT();
   const [preflightMissing, setPreflightMissing] = useState<string[]>([]);
+  const [preflightMissingProfiles, setPreflightMissingProfiles] = useState<string[]>([]);
+  const [preflightMissingModels, setPreflightMissingModels] = useState<string[]>([]);
+  const [preflightVolumeName, setPreflightVolumeName] = useState<string>("");
   useEffect(() => {
     if (!workflowId || !endpointId) {
       setPreflightMissing([]);
+      setPreflightMissingProfiles([]);
+      setPreflightMissingModels([]);
+      setPreflightVolumeName("");
       return;
     }
     let cancelled = false;
     client
       .preflightWorkflow(workflowId, endpointId)
       .then((res) => {
-        if (!cancelled) setPreflightMissing(res.ready ? [] : res.missing_nodes || []);
+        if (!cancelled) {
+          setPreflightMissing(res.missing_nodes || []);
+          setPreflightMissingProfiles(res.missing_profiles || []);
+          setPreflightMissingModels(res.missing_models || []);
+          setPreflightVolumeName(res.volume_name || "");
+        }
       })
       .catch(() => {
-        if (!cancelled) setPreflightMissing([]);
+        if (!cancelled) {
+          setPreflightMissing([]);
+          setPreflightMissingProfiles([]);
+          setPreflightMissingModels([]);
+          setPreflightVolumeName("");
+        }
       });
     return () => {
       cancelled = true;
@@ -1252,6 +1268,23 @@ export default function RecipeForm({
         <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
           Missing custom node(s) on endpoint: {preflightMissing.slice(0, 3).join(", ")}
           {preflightMissing.length > 3 ? ` (+${preflightMissing.length - 3})` : ""}
+        </div>
+      )}
+      {preflightMissingProfiles.length > 0 && (
+        <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
+          <div className="font-semibold">
+            Perfil(is) ausente(s) no volume{preflightVolumeName ? ` "${preflightVolumeName}"` : ""}:{" "}
+            <span className="font-mono">{preflightMissingProfiles.join(", ")}</span>
+          </div>
+          {preflightMissingModels.length > 0 && (
+            <div className="mt-0.5 text-[10px] text-amber-100/80">
+              Modelos: {preflightMissingModels.slice(0, 3).join(", ")}
+              {preflightMissingModels.length > 3 ? ` (+${preflightMissingModels.length - 3})` : ""}
+            </div>
+          )}
+          <div className="mt-0.5 text-[10px] text-amber-100/80">
+            Popule o(s) perfil(is) na aba RunPod Control Center → Volumes e Storage antes de executar.
+          </div>
         </div>
       )}
       {sections.map((s) => (
