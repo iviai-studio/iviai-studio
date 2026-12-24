@@ -1160,10 +1160,21 @@ async def runpod_manifests():
 
 @app.post("/runpod/pod/update-models")
 async def runpod_pod_update_models(body: PodUpdateModelsRequest):
-    from forgehub_backend.runpod_client import trigger_pod_model_update
+    from forgehub_backend.runpod_client import get_storage_populate_tasks, trigger_pod_model_update
     target = (body.endpoint_id or SETTINGS.runpod_endpoint_id or "").strip()
     if not target:
         raise HTTPException(status_code=400, detail="Endpoint ID or Pod URL not set")
+    m_pod = re.match(r"^https?://([a-z0-9]+)-8000\.proxy\.runpod\.net", target, re.I)
+    if m_pod:
+        pod_id = m_pod.group(1)
+        if any(
+            t.get("podId") == pod_id and t.get("phase") in {"booting", "populating"}
+            for t in get_storage_populate_tasks()
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Uma carga de modelos já está em andamento neste Pod. Aguarde a conclusão antes de iniciar outra.",
+            )
     try:
         return await trigger_pod_model_update(
             target,
@@ -1437,9 +1448,14 @@ async def runpod_delete_global_volume(volume_id: str, body: DeleteVolumeRequest)
 
 @app.post("/runpod/pods")
 async def runpod_create_pod(body: CreatePodRequest):
-    from forgehub_backend.runpod_client import create_pod
+    from forgehub_backend.runpod_client import create_pod, register_ephemeral_pod_monitor
     try:
-        return await create_pod(body.spec, body.api_key or None)
+        created = await create_pod(body.spec, body.api_key or None)
+        env = body.spec.get("env") if isinstance(body.spec.get("env"), dict) else {}
+        autopop = str(env.get("VOLUME_AUTOPOPULATE") or "").strip().lower() in {"1", "true", "yes", "on"}
+        if autopop and isinstance(created, dict) and created.get("id"):
+            register_ephemeral_pod_monitor(str(created["id"]), body.spec, body.api_key or None)
+        return created
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 

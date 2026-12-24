@@ -104,6 +104,19 @@ export function recommendedVolumeGb(estimatedGb: number): number {
   return Math.min(4096, Math.max(10, Math.ceil(withMargin / 10) * 10));
 }
 
+export function estimatePopulateMinutes(totalGb: number): number {
+  const gb = Math.max(0, totalGb);
+  if (gb <= 0) return 2;
+  // ~1.5 min pod boot/setup + ~9 GB/min (~150 MB/s) effective sustained download/write throughput
+  return Math.max(2, Math.round(1.5 + gb / 9));
+}
+
+export function formatEstPopulateCost(pricePerHr: number | null | undefined, minutes: number): string {
+  if (pricePerHr == null || !Number.isFinite(pricePerHr)) return "—";
+  const cost = (pricePerHr * Math.max(1, minutes)) / 60;
+  return cost < 0.01 ? cost.toFixed(3) : cost.toFixed(2);
+}
+
 function formatBytesGiB(bytes?: number | null): string {
   if (!bytes || bytes <= 0) return "";
   return `${(bytes / (1024 ** 3)).toFixed(1)} GiB`;
@@ -160,6 +173,7 @@ export default function CreateComputeModal({
   client,
   volumes,
   globalVolumes = [],
+  manifests = [],
   existingNames = [],
   initialPreset = "pod_gpu",
   externalVolumeId = "",
@@ -183,6 +197,9 @@ export default function CreateComputeModal({
 
   // Volume selection (creation is delegated to Volumes & Storage tab)
   const [selectedVolumeId, setSelectedVolumeId] = useState("");
+  const [userChoseEphemeral, setUserChoseEphemeral] = useState(false);
+  const [ephemeralProfiles, setEphemeralProfiles] = useState<string[]>(["core", "mmh3"]);
+  const [ephemeralVolGb, setEphemeralVolGb] = useState("130");
 
   // Hardware catalog
   const [catalog, setCatalog] = useState<RunpodHardwareCatalog | null>(null);
@@ -400,35 +417,92 @@ export default function CreateComputeModal({
     );
   };
 
+  useEffect(() => {
+    if (serviceType === "serverless") {
+      if (!selectedVolumeId) {
+        if (volumes[0]?.id) setSelectedVolumeId(volumes[0].id);
+        else if (globalVolumes[0]?.id) setSelectedVolumeId(`global:${globalVolumes[0].id}`);
+      }
+      return;
+    }
+    if (serviceType === "pod" && !selectedVolumeId && !userChoseEphemeral && !externalVolumeId) {
+      if (volumes[0]?.id) setSelectedVolumeId(volumes[0].id);
+      else if (globalVolumes[0]?.id) setSelectedVolumeId(`global:${globalVolumes[0].id}`);
+    }
+  }, [serviceType, volumes, globalVolumes, selectedVolumeId, userChoseEphemeral, externalVolumeId]);
+
+  const isEphemeralPod = serviceType === "pod" && !selectedVolumeId;
+  const serverlessMissingVolume = serviceType === "serverless" && !selectedVolumeId;
+
+  const availManifests = useMemo(
+    () =>
+      manifests.length > 0
+        ? manifests
+        : [
+            { name: "core", estimate: "16.79 GiB (18.03 GB)" },
+            { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
+          ],
+    [manifests],
+  );
+  const ephemeralEstGb = useMemo(
+    () =>
+      availManifests
+        .filter((m) => ephemeralProfiles.includes(m.name))
+        .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0),
+    [availManifests, ephemeralProfiles],
+  );
+  const ephemeralRecGb = recommendedVolumeGb(ephemeralEstGb);
+
   const handleSubmit = async () => {
     if (!effectiveImage) {
       setErr(t.runpodImageRequiredError);
+      return;
+    }
+    if (serverlessMissingVolume) {
+      setErr(t.runpodServerlessVolumeRequired);
+      return;
+    }
+    if (isEphemeralPod && ephemeralProfiles.length === 0) {
+      setErr(t.runpodEphemeralProfileRequired);
       return;
     }
     setSaving(true);
     setErr("");
     try {
       const volumeProfiles = selectedVolume?.profiles || [];
-      const env: Record<string, string> = {
-        VOLUME_READ_ONLY: "true",
-        VOLUME_AUTOPOPULATE: "false",
-        ...(volumeProfiles.length > 0 ? { MODEL_PROFILES: volumeProfiles.join(",") } : {}),
-      };
+      const prepTimeoutSec = Math.min(
+        7200,
+        Math.max(3600, estimatePopulateMinutes(ephemeralEstGb) * 60 * 3),
+      );
+      const env: Record<string, string> = isEphemeralPod
+        ? {
+            VOLUME_READ_ONLY: "false",
+            VOLUME_AUTOPOPULATE: "true",
+            MODEL_PROFILES: ephemeralProfiles.join(","),
+            COMFY_PREP_TIMEOUT_S: String(prepTimeoutSec),
+          }
+        : {
+            VOLUME_READ_ONLY: "true",
+            VOLUME_AUTOPOPULATE: "false",
+            ...(volumeProfiles.length > 0 ? { MODEL_PROFILES: volumeProfiles.join(",") } : {}),
+          };
 
       if (serviceType === "pod") {
         const ports = portsText
           .split(",")
           .map((p) => p.trim())
           .filter(Boolean);
+        const ephSize = Math.max(10, parseInt(ephemeralVolGb, 10) || ephemeralRecGb);
+        const baseDisk = Math.max(
+          1,
+          parseInt(containerDiskGb, 10) || (computeMode === "cpu" ? 10 : 30),
+        );
         const spec: Record<string, unknown> = {
           name:
             name.trim() ||
             (computeMode === "cpu" ? "iviai-cpu-maintenance" : "iviai-gpu-pod"),
           image: effectiveImage,
-          disk: Math.max(
-            1,
-            parseInt(containerDiskGb, 10) || (computeMode === "cpu" ? 10 : 30),
-          ),
+          disk: isEphemeralPod && computeMode === "cpu" ? Math.max(ephSize, baseDisk) : baseDisk,
           ports: ports.length > 0 ? ports : ["8000/http", "8188/http", "22/tcp"],
           env,
         };
@@ -454,6 +528,10 @@ export default function CreateComputeModal({
             network: [{ volumeId: selectedVolumeId, path: "/workspace" }],
           };
           if (volumeDatacenter) spec.dataCenterIds = [volumeDatacenter];
+        } else if (isEphemeralPod && computeMode === "gpu") {
+          spec.mounts = {
+            persistent: { size: ephSize, path: "/workspace" },
+          };
         }
         const created = (await client.createRunpodPod(spec)) as { id?: string };
         const createdEp = created?.id ? `https://${created.id}-8000.proxy.runpod.net` : undefined;
@@ -702,10 +780,14 @@ export default function CreateComputeModal({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={selectedVolumeId}
-                onChange={(e) => setSelectedVolumeId(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setUserChoseEphemeral(val === "");
+                  setSelectedVolumeId(val);
+                }}
                 className="min-w-[240px] flex-1 rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 text-[11px] text-text outline-none focus:border-accent"
               >
-                <option value="">{t.runpodNoVolumeOption}</option>
+                {serviceType === "pod" && <option value="">{t.runpodNoVolumeOption}</option>}
                 {volumes.length > 0 && (
                   <optgroup label="Network Volumes (Regional · Alta velocidade)">
                     {volumes.map((v) => {
@@ -744,16 +826,134 @@ export default function CreateComputeModal({
                 </span>
               </div>
             )}
-            <div className="text-[10px] text-faint">
-              O volume é montado em modo somente leitura (<code className="text-[9px]">VOLUME_READ_ONLY=true</code>). Para carregar ou atualizar modelos, use <strong>Volumes e Storage → Popular</strong> (Pod CPU).
-            </div>
-            {selectedVolume?.profiles && selectedVolume.profiles.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
-                <span className="text-muted">Perfis registrados neste volume:</span>
-                {selectedVolume.profiles.map((p) => (
-                  <Badge key={p} tone="accent">{p}</Badge>
-                ))}
+            {serverlessMissingVolume ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2.5 text-[10px] text-danger">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                  <span>{t.runpodServerlessVolumeRequired}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => onRequestCreateVolume([])}
+                >
+                  <Plus size={11} /> {t.runpodCreateVolumeNowBtn}
+                </Button>
               </div>
+            ) : isEphemeralPod ? (
+              <div className="space-y-2.5 rounded-lg border border-amber-500/35 bg-amber-500/5 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                  <span className="font-semibold text-text">
+                    MODEL_PROFILES (Pod efêmero · VOLUME_READ_ONLY=false)
+                  </span>
+                  <span className="font-mono text-muted">
+                    ~{ephemeralEstGb.toFixed(1)} GB · Rec.: {ephemeralRecGb} GB
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {availManifests.map((prof) => {
+                    const activeProf = ephemeralProfiles.includes(prof.name);
+                    return (
+                      <button
+                        key={prof.name}
+                        type="button"
+                        onClick={() =>
+                          setEphemeralProfiles((prev) =>
+                            prev.includes(prof.name)
+                              ? prev.filter((p) => p !== prof.name)
+                              : [...prev, prof.name],
+                          )
+                        }
+                        className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
+                          activeProf
+                            ? "border-accent bg-accent/15 text-text"
+                            : "border-border bg-panel text-muted hover:text-text"
+                        }`}
+                      >
+                        <span className="font-mono font-semibold">{prof.name}</span>
+                        {prof.estimate && (
+                          <span className="ml-1 text-[9px] text-faint">
+                            {prof.estimate.split("(")[0].trim()}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {computeMode === "gpu" ? (
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                      <label className="flex items-center gap-2 font-medium text-text">
+                        <span>Pod Volume (/workspace, GB):</span>
+                        <TextInput
+                          type="number"
+                          min={10}
+                          max={4096}
+                          value={ephemeralVolGb}
+                          onChange={(e) => setEphemeralVolGb(e.target.value)}
+                          className="w-20"
+                        />
+                      </label>
+                      {(parseInt(ephemeralVolGb, 10) || 0) < ephemeralRecGb && (
+                        <button
+                          type="button"
+                          onClick={() => setEphemeralVolGb(String(ephemeralRecGb))}
+                          className="rounded bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/30"
+                        >
+                          Ajustar para {ephemeralRecGb} GB
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-[9.5px] text-faint">
+                      Armazena os modelos; sobrevive a Parar/Iniciar e é apagado ao Terminar (~$0.10/GB·mês).
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                    <span className="text-muted">
+                      Pods CPU usam o Container Disk ({containerDiskGb} GB) para <span className="font-mono">/workspace</span>.
+                    </span>
+                    {(parseInt(containerDiskGb, 10) || 0) < ephemeralRecGb && (
+                      <button
+                        type="button"
+                        onClick={() => setContainerDiskGb(String(ephemeralRecGb))}
+                        className="rounded bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/30"
+                      >
+                        Ajustar Container Disk para {ephemeralRecGb} GB
+                      </button>
+                    )}
+                  </div>
+                )}
+                {(() => {
+                  const estMin = estimatePopulateMinutes(ephemeralEstGb);
+                  const gpuPrice = computeMode === "gpu" ? selectedGpuObj?.pricePerHr : selectedCpuObj?.pricePerHr;
+                  return (
+                    <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                      <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-300" />
+                      <span>
+                        {t.runpodEphemeralPodWarn
+                          .replace("{0}", ephemeralEstGb.toFixed(1))
+                          .replace("{1}", String(estMin))
+                          .replace("{2}", formatEstPopulateCost(gpuPrice, estMin))}
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+              <>
+                <div className="text-[10px] text-faint">
+                  O volume é montado em modo somente leitura (<code className="text-[9px]">VOLUME_READ_ONLY=true</code>). Para carregar ou atualizar modelos, use <strong>Volumes e Storage → Popular</strong> (Pod CPU).
+                </div>
+                {selectedVolume?.profiles && selectedVolume.profiles.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+                    <span className="text-muted">Perfis registrados neste volume:</span>
+                    {selectedVolume.profiles.map((p) => (
+                      <Badge key={p} tone="accent">{p}</Badge>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -933,7 +1133,7 @@ export default function CreateComputeModal({
             <div className="space-y-2.5 rounded-xl border border-border bg-panel p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <label className="flex items-center gap-2">
-                  <span className="text-[11px] font-medium text-text">Container Disk (GB)</span>
+                  <span className="text-[11px] font-medium text-text">Container Disk (/, GB)</span>
                   <TextInput
                     type="number"
                     min={1}
@@ -942,7 +1142,9 @@ export default function CreateComputeModal({
                     onChange={(e) => setContainerDiskGb(e.target.value)}
                     className="w-24"
                   />
-                  <span className="text-[10px] text-faint">efêmero (padrão 30 GB)</span>
+                  <span className="text-[10px] text-faint">
+                    sistema/temporários (padrão {computeMode === "cpu" ? 10 : 30} GB; apagado ao Parar)
+                  </span>
                 </label>
                 <button
                   type="button"
@@ -1115,10 +1317,22 @@ export default function CreateComputeModal({
                   ? `🌐 ${selectedGlobalVolume.name || selectedGlobalVolume.id} (Global)`
                   : selectedVolume
                     ? `${selectedVolume.name || selectedVolume.id} (${selectedVolume.size ?? "?"} GB · ${volumeDatacenter || "—"})`
-                    : t.runpodNoVolumeOption}
+                    : isEphemeralPod
+                      ? computeMode === "gpu"
+                        ? `Pod Volume (${ephemeralVolGb} GB · R/W)`
+                        : `Container Disk (${containerDiskGb} GB · R/W)`
+                      : "—"}
               </div>
             </div>
-            {selectedVolume?.profiles && selectedVolume.profiles.length > 0 && (
+            {isEphemeralPod && ephemeralProfiles.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted">MODEL_PROFILES</span>
+                <span className="font-mono text-[10px] text-amber-300">
+                  {ephemeralProfiles.join(", ")}
+                </span>
+              </div>
+            )}
+            {!isEphemeralPod && selectedVolume?.profiles && selectedVolume.profiles.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-muted">Perfis no volume</span>
                 <span className="font-mono text-[10px] text-accent">
@@ -1131,7 +1345,13 @@ export default function CreateComputeModal({
           {err && <div className="rounded-lg bg-danger/10 px-3 py-2 text-[11px] text-danger">{err}</div>}
 
           <div className="flex flex-col gap-2 pt-2">
-            <Button type="button" variant="primary" disabled={saving} onClick={() => void handleSubmit()} className="w-full justify-center">
+            <Button
+              type="button"
+              variant="primary"
+              disabled={saving || serverlessMissingVolume || (isEphemeralPod && ephemeralProfiles.length === 0)}
+              onClick={() => void handleSubmit()}
+              className="w-full justify-center"
+            >
               {saving ? t.runpodCreatingAction : t.runpodCreateAction}
             </Button>
             <Button type="button" variant="ghost" onClick={onCancel} className="w-full justify-center">

@@ -179,6 +179,11 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
   const [svCfgSyncLocal, setSvCfgSyncLocal] = useState(true);
   const [svCfgSaving, setSvCfgSaving] = useState(false);
   const [svPurgingId, setSvPurgingId] = useState<string | null>(null);
+  const [updatingModelsPodId, setUpdatingModelsPodId] = useState<string | null>(null);
+  const [podModProfiles, setPodModProfiles] = useState<string[]>(["core"]);
+  const [podModMissingOnly, setPodModMissingOnly] = useState(true);
+  const [podModStarting, setPodModStarting] = useState(false);
+  const [podModStatus, setPodModStatus] = useState<Record<string, Record<string, unknown>>>({});
   const [createPreset, setCreatePreset] = useState<ComputePreset>("pod_gpu");
   const [createVolumeId, setCreateVolumeId] = useState("");
   const [createResetSignal, setCreateResetSignal] = useState(0);
@@ -749,6 +754,34 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
     }
   };
 
+  const handleTriggerPodModels = async (ep: RunpodEndpoint) => {
+    if (podModProfiles.length === 0) return;
+    const busyPop = populateTasks.some(
+      (pt) => pt.podId === ep.podId && ["booting", "populating"].includes(pt.phase),
+    );
+    if (busyPop || podModStatus[ep.id]?.running === true) {
+      setErr("Uma carga de modelos já está em andamento neste Pod. Aguarde a conclusão.");
+      return;
+    }
+    setPodModStarting(true);
+    setErr("");
+    setMsg("");
+    try {
+      await client.triggerPodModelUpdate({
+        endpoint_id: ep.id,
+        profiles: podModProfiles.join(","),
+        missing_only: podModMissingOnly,
+      });
+      setMsg(`Atualização de modelos (${podModProfiles.join(", ")}) iniciada em "${ep.name || ep.id}".`);
+      const st = await client.getPodMaintenanceStatus(ep.id).catch(() => null);
+      if (st) setPodModStatus((prev) => ({ ...prev, [ep.id]: st }));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPodModStarting(false);
+    }
+  };
+
   const handleFreeVram = async (epId: string) => {
     setErr("");
     setMsg("");
@@ -1258,19 +1291,33 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                         </Button>
                       )}
                       {active ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="text-danger hover:bg-danger/10"
-                          onClick={() =>
-                            void client
-                              .cancelRunpodStoragePopulate(task.podId)
-                              .then(() => refreshAll())
-                              .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
-                          }
-                        >
-                          {t.runpodPopulateCancelBtn}
-                        </Button>
+                        task.autoTerminate ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="text-danger hover:bg-danger/10"
+                            onClick={() =>
+                              void client
+                                .cancelRunpodStoragePopulate(task.podId)
+                                .then(() => refreshAll())
+                                .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+                            }
+                          >
+                            {t.runpodPopulateCancelBtn}
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() =>
+                              setDismissedTaskIds((prev) =>
+                                prev.includes(task.podId) ? prev : [...prev, task.podId],
+                              )
+                            }
+                          >
+                            Ocultar
+                          </Button>
+                        )
                       ) : (
                         <Button
                           type="button"
@@ -1416,6 +1463,32 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                             </span>
                           );
                         }
+                        const activePop = populateTasks.find(
+                          (pt) => pt.podId === ep.podId && ["booting", "populating"].includes(pt.phase),
+                        );
+                        if (activePop && (activePop.phase === "populating" || (activePop.prep?.total ?? 0) > 0)) {
+                          const total = activePop.prep?.total || 0;
+                          const done = (activePop.prep?.downloaded || 0) + (activePop.prep?.skipped || 0);
+                          const pct =
+                            typeof activePop.prep?.overall_pct === "number"
+                              ? activePop.prep.overall_pct
+                              : total > 0
+                                ? Math.min(100, Math.round((done / total) * 100))
+                                : 0;
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200"
+                              title={
+                                activePop.prep?.current_file
+                                  ? `Baixando: ${activePop.prep.current_file}`
+                                  : "Baixando modelos no Pod..."
+                              }
+                            >
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+                              {total > 0 ? `Baixando modelos (${done}/${total} · ${pct}%)` : "Baixando modelos..."}
+                            </span>
+                          );
+                        }
                         return (
                           <span
                             className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200"
@@ -1500,6 +1573,11 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                           Usar
                         </Button>
                       )}
+                      {isPod && !ep.networkVolumeId && (
+                        <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          {t.runpodEphemeralBadge}
+                        </span>
+                      )}
                       <Badge tone={isStopped ? "muted" : "accent"}>{ep.status || ep.kind || "serverless"}</Badge>
                     </div>
                   </div>
@@ -1554,6 +1632,32 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                           <Button type="button" variant="ghost" onClick={() => void handleFreeVram(ep.id)}>
                             {t.runpodFreeVram}
                           </Button>
+                          {!ep.networkVolumeId && (() => {
+                            const busy =
+                              populateTasks.some(
+                                (pt) => pt.podId === ep.podId && ["booting", "populating"].includes(pt.phase),
+                              ) || podModStatus[ep.id]?.running === true;
+                            return (
+                              <Button
+                                type="button"
+                                variant={updatingModelsPodId === ep.id ? "primary" : "ghost"}
+                                disabled={busy}
+                                title={busy ? "Aguarde a conclusão da carga de modelos em andamento neste Pod" : undefined}
+                                onClick={() => {
+                                  const next = updatingModelsPodId === ep.id ? null : ep.id;
+                                  setUpdatingModelsPodId(next);
+                                  if (next) {
+                                    void client
+                                      .getPodMaintenanceStatus(ep.id)
+                                      .then((st) => setPodModStatus((prev) => ({ ...prev, [ep.id]: st })))
+                                      .catch(() => {});
+                                  }
+                                }}
+                              >
+                                <Download size={11} /> + {t.runpodPodAddModelsBtn}
+                              </Button>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() =>
@@ -1580,6 +1684,91 @@ export default function RunpodControlCenterView({ client, activeEndpointId, onEn
                       </Button>
                     </div>
                   )}
+                  {isPod && ep.podId && !isStopped && !ep.networkVolumeId && updatingModelsPodId === ep.id && (() => {
+                    const estGb = estimateProfilesGb(podModProfiles, manifests);
+                    const estMin = estimatePopulateMinutes(estGb);
+                    const st = podModStatus[ep.id];
+                    const isPodDownloading =
+                      populateTasks.some(
+                        (pt) => pt.podId === ep.podId && ["booting", "populating"].includes(pt.phase),
+                      ) || st?.running === true;
+                    return (
+                      <div className="space-y-2 rounded-lg border border-amber-500/35 bg-bg-elev p-2.5 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-text">
+                            Baixar / atualizar modelos no Pod efêmero
+                          </span>
+                          <span className="font-mono text-[10px] text-muted">
+                            ~{estGb.toFixed(1)} GB · ~{estMin} min
+                            {ep.costPerHr ? ` (~$${formatEstPopulateCost(ep.costPerHr, estMin)})` : ""}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(manifests.length > 0 ? manifests : DEFAULT_MANIFEST_ESTIMATES).map((prof) => {
+                            const activeProf = podModProfiles.includes(prof.name);
+                            return (
+                              <button
+                                key={prof.name}
+                                type="button"
+                                onClick={() =>
+                                  setPodModProfiles((prev) =>
+                                    prev.includes(prof.name)
+                                      ? prev.filter((p) => p !== prof.name)
+                                      : [...prev, prof.name],
+                                  )
+                                }
+                                className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
+                                  activeProf
+                                    ? "border-accent bg-accent/15 text-text"
+                                    : "border-border bg-panel text-muted hover:text-text"
+                                }`}
+                              >
+                                <span className="font-mono font-semibold">{prof.name}</span>
+                                {prof.estimate && (
+                                  <span className="ml-1 text-[9px] text-faint">
+                                    {prof.estimate.split("(")[0].trim()}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted">
+                          <label className="flex items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={podModMissingOnly}
+                              onChange={(e) => setPodModMissingOnly(e.target.checked)}
+                            />
+                            <span className="font-mono">--missing-only</span>
+                          </label>
+                          {st && typeof st.phase === "string" && (
+                            <span className="font-mono text-[10px] text-accent">
+                              Status: {st.phase}
+                            </span>
+                          )}
+                        </div>
+                        {isPodDownloading && (
+                          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                            Uma carga de modelos já está em andamento neste Pod. Aguarde a conclusão.
+                          </div>
+                        )}
+                        <div className="flex justify-end gap-1.5">
+                          <Button type="button" variant="ghost" onClick={() => setUpdatingModelsPodId(null)}>
+                            {t.cancel}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            disabled={podModStarting || podModProfiles.length === 0 || isPodDownloading}
+                            onClick={() => void handleTriggerPodModels(ep)}
+                          >
+                            <Download size={11} /> {t.runpodPodDownloadModelsBtn}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {!isPod && (
                     <div className="space-y-2 pt-1">
                       <div className="flex flex-wrap items-center gap-1.5">

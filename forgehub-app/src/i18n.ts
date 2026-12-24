@@ -450,6 +450,16 @@ export interface Translations {
   runpodFinTopUpBtn: string;
   runpodFinDaysShort: string;
   runpodFinOverYear: string;
+  runpodServerlessVolumeRequired: string;
+  runpodCreateVolumeNowBtn: string;
+  runpodEphemeralBadge: string;
+  runpodEphemeralPodWarn: string;
+  runpodEphemeralProfileRequired: string;
+  runpodPodAddModelsBtn: string;
+  runpodPodDownloadModelsBtn: string;
+  podPreparingBanner: string;
+  podUnavailableTooltip: string;
+  openRunpodControlCenterBtn: string;
   runpodHighPerfBadge: string;
   runpodVolumeEstMonthly: string;
   runpodVolumeTypeRegional: string;
@@ -1586,6 +1596,16 @@ export const translations: Record<Language, Translations> = {
     runpodFinTopUpBtn: "Add credits",
     runpodFinDaysShort: "d",
     runpodFinOverYear: "> 1y",
+    runpodServerlessVolumeRequired: "Serverless endpoints require a pre-populated Network Volume or Global Volume so workers do not re-download models on every cold start.",
+    runpodCreateVolumeNowBtn: "Create Volume now",
+    runpodEphemeralBadge: "Ephemeral",
+    runpodEphemeralPodWarn: "Ephemeral Pod: models (~{0} GB) will be downloaded on first boot using this GPU (~{1} min · ~${2}) with VOLUME_READ_ONLY=false and deleted when the Pod is terminated.",
+    runpodEphemeralProfileRequired: "Select at least one MODEL_PROFILES entry for an ephemeral Pod.",
+    runpodPodAddModelsBtn: "Models",
+    runpodPodDownloadModelsBtn: "Download on Pod",
+    podPreparingBanner: "Selected Pod is still preparing ({0}) — workflow submission is temporarily unavailable until it is ready.",
+    podUnavailableTooltip: "Pod unavailable: waiting for boot / model loading to complete",
+    openRunpodControlCenterBtn: "Open Control Center",
     runpodHighPerfBadge: "High-Perf",
     runpodVolumeEstMonthly: "~${0}/mo (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",
@@ -2704,6 +2724,16 @@ export const translations: Record<Language, Translations> = {
     runpodFinTopUpBtn: "Ricarica",
     runpodFinDaysShort: "g",
     runpodFinOverYear: "> 1 anno",
+    runpodServerlessVolumeRequired: "Gli endpoint Serverless richiedono un Network Volume o Global Volume pre-popolato per evitare il download dei modelli a ogni avvio a freddo.",
+    runpodCreateVolumeNowBtn: "Crea Volume ora",
+    runpodEphemeralBadge: "Effimero",
+    runpodEphemeralPodWarn: "Pod effimero: i modelli (~{0} GB) verranno scaricati al primo avvio usando questa GPU (~{1} min · ~${2}) con VOLUME_READ_ONLY=false ed eliminati alla terminazione del Pod.",
+    runpodEphemeralProfileRequired: "Seleziona almeno un profilo MODEL_PROFILES per un Pod effimero.",
+    runpodPodAddModelsBtn: "Modelli",
+    runpodPodDownloadModelsBtn: "Scarica sul Pod",
+    podPreparingBanner: "Il Pod selezionato è ancora in preparazione ({0}) — l'invio di workflow è temporaneamente non disponibile finché non è pronto.",
+    podUnavailableTooltip: "Pod non disponibile: in attesa del completamento dell'avvio / caricamento modelli",
+    openRunpodControlCenterBtn: "Apri Control Center",
     runpodHighPerfBadge: "Alta velocità",
     runpodVolumeEstMonthly: "~${0}/mese (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regionale)",
@@ -3822,6 +3852,16 @@ export const translations: Record<Language, Translations> = {
     runpodFinTopUpBtn: "Recargar",
     runpodFinDaysShort: "d",
     runpodFinOverYear: "> 1 año",
+    runpodServerlessVolumeRequired: "Los endpoints Serverless requieren un Network Volume o Global Volume pre-poblado para evitar descargar modelos en cada inicio en frío.",
+    runpodCreateVolumeNowBtn: "Crear Volumen ahora",
+    runpodEphemeralBadge: "Efímero",
+    runpodEphemeralPodWarn: "Pod efímero: los modelos (~{0} GB) se descargarán en el primer arranque usando esta GPU (~{1} min · ~${2}) con VOLUME_READ_ONLY=false y se eliminarán al terminar el Pod.",
+    runpodEphemeralProfileRequired: "Selecciona al menos un perfil MODEL_PROFILES para un Pod efímero.",
+    runpodPodAddModelsBtn: "Modelos",
+    runpodPodDownloadModelsBtn: "Descargar en el Pod",
+    podPreparingBanner: "El Pod seleccionado aún se está preparando ({0}) — el envío de workflows no está disponible hasta que esté listo.",
+    podUnavailableTooltip: "Pod no disponible: esperando que finalice el arranque / carga de modelos",
+    openRunpodControlCenterBtn: "Abrir Control Center",
     runpodHighPerfBadge: "Alto rendimiento",
     runpodVolumeEstMonthly: "~${0}/mes (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",
@@ -4940,6 +4980,16 @@ export const translations: Record<Language, Translations> = {
     runpodFinTopUpBtn: "Recarregar",
     runpodFinDaysShort: "d",
     runpodFinOverYear: "> 1 ano",
+    runpodServerlessVolumeRequired: "Endpoints Serverless exigem um Network Volume ou Global Volume pré-populado para evitar o download de modelos a cada inicialização.",
+    runpodCreateVolumeNowBtn: "Criar Volume agora",
+    runpodEphemeralBadge: "Efêmero",
+    runpodEphemeralPodWarn: "Pod efêmero: os modelos (~{0} GB) serão baixados no 1º boot usando esta GPU (~{1} min · ~${2}) com VOLUME_READ_ONLY=false e apagados ao terminar o Pod.",
+    runpodEphemeralProfileRequired: "Selecione ao menos um perfil em MODEL_PROFILES para um Pod efêmero.",
+    runpodPodAddModelsBtn: "Modelos",
+    runpodPodDownloadModelsBtn: "Baixar no Pod",
+    podPreparingBanner: "O Pod selecionado ainda está em preparação ({0}) — a submissão de workflows fica indisponível até concluir.",
+    podUnavailableTooltip: "Pod indisponível: aguardando conclusão do boot / carga de modelos",
+    openRunpodControlCenterBtn: "Abrir Control Center",
     runpodHighPerfBadge: "Alta velocidade",
     runpodVolumeEstMonthly: "~${0}/mês (${1}/GB)",
     runpodVolumeTypeRegional: "Network Volume (Regional)",

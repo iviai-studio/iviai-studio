@@ -2296,6 +2296,10 @@ _ARIA2_PROG_RE = re.compile(
     r"\((\d{1,3})%\).*?DL:([^\s\]]+)(?:.*?ETA:([^\s\]]+))?"
 )
 _STEP_RE = re.compile(r"\[(\d+)/(\d+)\]\s+(MISSING|RESUMING|OK|UPDATE|WARN)\s+(.+)")
+_LEGACY_POPULATE_RE = re.compile(
+    r"populate:\s*\[(\d+)/(\d+)\]\s*(downloading|skipping|cached|exists|ok|failed)\s+([^\s]+)",
+    re.IGNORECASE,
+)
 _FILE_TMP_RE = re.compile(r"FILE:\s+\S*/models/(.+?)(?:\.tmp)?\s*$")
 _TS_PREFIX_RE = re.compile(r"^\[\d{4}-\d{2}-\d{2}T[\d:.]+Z\]\s*")
 _NOISY_LOG_SUBSTRS = (
@@ -2418,6 +2422,41 @@ def _parse_populate_logs(lines: list[str], prev_prep: dict[str, Any] | None = No
                     file_pct = None
                     speed = None
                     eta = None
+
+        m_leg = _LEGACY_POPULATE_RE.search(body)
+        if m_leg:
+            idx = int(m_leg.group(1))
+            tot = int(m_leg.group(2))
+            verb = m_leg.group(3).lower()
+            fname = m_leg.group(4).strip()
+            if tot > 0:
+                total = max(total, tot)
+            if not saw_events:
+                if verb == "downloading":
+                    fallback_dl = max(fallback_dl, max(0, idx - 1))
+                    current_file = fname
+                    resuming = False
+                    file_pct = None
+                    speed = None
+                    eta = None
+                elif verb in {"skipping", "cached", "exists", "ok"}:
+                    fallback_max_done = max(fallback_max_done, idx)
+                    current_file = None
+                elif verb == "failed":
+                    entry = f"{fname} — Falha no download"
+                    if entry not in seen_failed:
+                        seen_failed.add(entry)
+                        failed_models.append(entry)
+                    failed = max(failed, len(failed_models))
+
+        if not saw_events and "populate: done" in body.lower():
+            if total > 0 and failed == 0:
+                fallback_dl = max(fallback_dl, max(0, total - fallback_skip))
+            current_file = None
+            resuming = False
+            file_pct = None
+            speed = None
+            eta = None
 
         if not saw_events and body.startswith("DONE:"):
             fallback_dl += 1
@@ -2593,28 +2632,101 @@ async def _monitor_populate_task(
                         return
                     continue
 
-                res = await get_pod_logs(pod_url, tail=30, api_key=api_key)
-                lines = res.get("lines") if isinstance(res.get("lines"), list) else []
-                prep = res.get("prep") if isinstance(res.get("prep"), dict) else None
-                task_info["logs"] = lines[-15:]
-                task_info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
-                if prep:
-                    task_info["prep"] = prep
-                    st = str(prep.get("status") or "").lower()
-                    if st in {"running", "downloading"}:
+                v2_lines: list[str] = []
+                if key:
+                    try:
+                        v2_lines = await _fetch_v2_log_snapshot(
+                            f"https://api.runpod.io/v2/pods/{pod_id}/logs",
+                            key,
+                            tail=200,
+                        )
+                    except Exception:
+                        v2_lines = []
+                if v2_lines:
+                    parsed = _parse_populate_logs(
+                        v2_lines,
+                        prev_prep=task_info.get("prep") if isinstance(task_info.get("prep"), dict) else None,
+                    )
+                    if parsed["clean_logs"]:
+                        task_info["logs"] = parsed["clean_logs"]
+                    else:
+                        task_info["logs"] = v2_lines[-15:]
+                    if parsed["prep"]:
+                        task_info["prep"] = parsed["prep"]
+                    if parsed["error"]:
+                        task_info["error"] = parsed["error"]
+                    joined_v2 = "\n".join(v2_lines)
+                    if task_info["phase"] == "booting" and (
+                        parsed["prep"]
+                        or "populate:" in joined_v2
+                        or "[IVIAI_EVENT]" in joined_v2
+                    ):
                         task_info["phase"] = "populating"
-                    elif st in {"ok", "skipped", "partial", "error"}:
-                        task_info["phase"] = "terminating" if auto_terminate else ("completed" if st in {"ok", "skipped"} else "failed")
-                        if auto_terminate:
-                            try:
-                                await terminate_pod(pod_id, api_key)
-                                task_info["terminated"] = True
-                            except Exception as exc:
-                                task_info["error"] = f"Auto-terminate failed: {exc}"
-                        task_info["phase"] = "completed" if st in {"ok", "skipped"} else ("partial" if st == "partial" else "failed")
-                        if prep.get("error"):
-                            task_info["error"] = str(prep["error"])
-                        return
+                else:
+                    joined_v2 = ""
+
+                prep_file: dict[str, Any] | None = None
+                try:
+                    res = await get_pod_logs(pod_url, tail=30, api_key=api_key)
+                    lines = res.get("lines") if isinstance(res.get("lines"), list) else []
+                    if lines and not v2_lines:
+                        task_info["logs"] = lines[-15:]
+                    if isinstance(res.get("prep"), dict):
+                        prep_file = res.get("prep")
+                except Exception:
+                    pass
+
+                health: dict[str, Any] = {}
+                try:
+                    health = await get_serverless_platform_health(pod_url, api_key=api_key, force=True)
+                except Exception:
+                    health = {}
+
+                task_info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+                st = str((prep_file or {}).get("status") or "").lower()
+                if st in {"running", "downloading"} and task_info["phase"] == "booting":
+                    task_info["phase"] = "populating"
+
+                is_ready = (
+                    st in {"ok", "skipped"}
+                    or str(health.get("comfyui") or "").lower() == "ready"
+                    or "IVIAI_POPULATE_DONE:ok" in joined_v2
+                    or "update-models.sh finished (rc=0)" in joined_v2
+                    or "populate: done" in joined_v2.lower()
+                )
+                if is_ready:
+                    if isinstance(task_info.get("prep"), dict) and (task_info["prep"].get("total") or 0) > 0:
+                        tot = int(task_info["prep"]["total"])
+                        skip = int(task_info["prep"].get("skipped") or 0)
+                        fail_cnt = int(task_info["prep"].get("failed") or 0)
+                        if fail_cnt == 0:
+                            task_info["prep"]["downloaded"] = max(
+                                int(task_info["prep"].get("downloaded") or 0),
+                                max(0, tot - skip),
+                            )
+                        task_info["prep"]["overall_pct"] = 100
+                        task_info["prep"]["current_file"] = None
+                    if auto_terminate:
+                        task_info["phase"] = "terminating"
+                        try:
+                            await terminate_pod(pod_id, api_key)
+                            task_info["terminated"] = True
+                        except Exception as exc:
+                            task_info["error"] = f"Auto-terminate failed: {exc}"
+                    task_info["phase"] = "completed"
+                    return
+                if st in {"error", "partial"}:
+                    if auto_terminate:
+                        task_info["phase"] = "terminating"
+                        try:
+                            await terminate_pod(pod_id, api_key)
+                            task_info["terminated"] = True
+                        except Exception as exc:
+                            task_info["error"] = f"Auto-terminate failed: {exc}"
+                    task_info["phase"] = "partial" if st == "partial" else "failed"
+                    if prep_file and prep_file.get("error"):
+                        task_info["error"] = str(prep_file["error"])
+                    return
             except Exception:
                 # Pod may still be booting / proxy not yet ready
                 task_info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -2713,6 +2825,41 @@ async def start_storage_populate(
             auto_terminate,
             maintenance_opts,
             is_generic_cpu=is_generic_cpu,
+        )
+    )
+    return info
+
+
+def register_ephemeral_pod_monitor(
+    pod_id: str,
+    spec: dict[str, Any],
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Attach the live populate monitor to an ephemeral Pod (auto_terminate=False)."""
+    pid = str(pod_id or "").strip()
+    env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
+    info: dict[str, Any] = {
+        "podId": pid,
+        "podName": str(spec.get("name") or pid),
+        "networkVolumeId": "",
+        "profiles": str(env.get("MODEL_PROFILES") or ""),
+        "autoTerminate": False,
+        "phase": "booting",
+        "terminated": False,
+        "prep": None,
+        "logs": [],
+        "error": None,
+        "startedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+    _POPULATE_TASKS[pid] = info
+    _POPULATE_BG[pid] = asyncio.create_task(
+        _monitor_populate_task(
+            pid,
+            api_key,
+            auto_terminate=False,
+            maintenance_opts=None,
+            is_generic_cpu=False,
         )
     )
     return info

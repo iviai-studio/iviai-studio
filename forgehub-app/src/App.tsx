@@ -2581,8 +2581,15 @@ export default function App() {
     }
   };
 
+  const podNotReadyForSubmit = Boolean(
+    workflow &&
+      workflow.provider !== "comfy_cloud" &&
+      activePodHealth?.kind === "pod" &&
+      activePodHealth.state !== "ready",
+  );
+
   const execute = async () => {
-    if (!workflow) return;
+    if (!workflow || podNotReadyForSubmit) return;
     const count = parseRepeatCount(repeatInput);
     if (String(count) !== repeatInput) setRepeatInput(String(count));
     if (batchConfirmThreshold > 0 && count >= batchConfirmThreshold) {
@@ -2723,11 +2730,37 @@ export default function App() {
             });
           } else if (h.reachable) {
             prevActivePodReadyRef.current = false;
+            const podIdMatch = epTrim.match(/^https?:\/\/([a-z0-9]+)-8000\.proxy\.runpod\.net/i);
+            let label = "Carregando ComfyUI...";
+            let detail = "Container online, carregando ComfyUI...";
+            if (podIdMatch?.[1]) {
+              const popRes = await client.getRunpodStoragePopulateStatus().catch(() => null);
+              if (cancelled) return;
+              const task = popRes?.tasks?.find(
+                (pt) => pt.podId === podIdMatch[1] && ["booting", "populating"].includes(pt.phase),
+              );
+              if (task?.prep) {
+                const total = task.prep.total || 0;
+                const done = (task.prep.downloaded || 0) + (task.prep.skipped || 0);
+                const pct =
+                  typeof task.prep.overall_pct === "number"
+                    ? task.prep.overall_pct
+                    : total > 0
+                      ? Math.min(100, Math.round((done / total) * 100))
+                      : 0;
+                if (total > 0) {
+                  label = `Baixando modelos (${pct}% · ${done}/${total})`;
+                  detail = task.prep.current_file
+                    ? `Baixando: ${task.prep.current_file}`
+                    : `Preparando modelos (${done}/${total})...`;
+                }
+              }
+            }
             setActivePodHealth({
               kind: "pod",
               state: "booting",
-              label: "Carregando ComfyUI...",
-              detail: "Container online, carregando ComfyUI...",
+              label,
+              detail,
             });
           } else {
             prevActivePodReadyRef.current = false;
@@ -3294,8 +3327,8 @@ export default function App() {
             </div>
             <button
               onClick={execute}
-              disabled={!workflow}
-              title={`${t.execute} (Ctrl+Alt+Enter)`}
+              disabled={!workflow || podNotReadyForSubmit}
+              title={podNotReadyForSubmit ? t.podUnavailableTooltip : `${t.execute} (Ctrl+Alt+Enter)`}
               className="ml-1 flex items-center gap-2 rounded-lg bg-gradient-to-b from-accent-hover to-accent px-5 py-2 text-[13px] font-bold text-white shadow-[0_1px_0_rgb(255_255_255/0.18)_inset,0_4px_18px_rgb(124_92_255/0.35)] transition-all duration-150 hover:shadow-[0_1px_0_rgb(255_255_255/0.25)_inset,0_6px_26px_rgb(124_92_255/0.5)] hover:brightness-110 active:scale-[0.98] disabled:cursor-default disabled:opacity-50 disabled:shadow-none"
             >
               <Play size={14} />
@@ -3354,6 +3387,24 @@ export default function App() {
             )}
           </div>
         </header>
+
+        {podNotReadyForSubmit && (
+          <div className="flex items-center justify-between gap-3 border-b border-amber-500/35 bg-amber-500/10 px-6 py-2 text-[12px] text-amber-200 backdrop-blur-md">
+            <span className="flex min-w-0 items-center gap-2">
+              <AlertTriangle size={14} className="shrink-0 text-amber-300" />
+              <span className="min-w-0 truncate">
+                {format(t.podPreparingBanner, activePodHealth?.label || "...")}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setAppMode("runpod")}
+              className="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[10px] font-semibold text-amber-100 transition-colors hover:bg-amber-500/25"
+            >
+              {t.openRunpodControlCenterBtn}
+            </button>
+          </div>
+        )}
 
         {/* Fallback warning banner — appears when configured/--data-dir folder is unavailable */}
         {dataDirFallback && (

@@ -663,3 +663,75 @@ def test_start_storage_populate_gpu_fallback_and_cpu_default(monkeypatch):
     assert cpu_spec["cpu"] == {"id": "cpu3c", "vcpuCount": 2}
     assert "gpu" not in cpu_spec
 
+
+def test_create_ephemeral_pod_registers_non_terminating_monitor(monkeypatch):
+    runpod_client._POPULATE_TASKS.clear()
+    runpod_client._POPULATE_BG.clear()
+
+    async def fake_create_pod(spec, api_key=None):
+        name = spec.get("name", "")
+        return {"id": "pod_eph_1" if "eph" in name else "pod_ro_1", "name": name}
+
+    async def fake_monitor(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(runpod_client, "create_pod", fake_create_pod)
+    monkeypatch.setattr(runpod_client, "_monitor_populate_task", fake_monitor)
+
+    with TestClient(app) as client:
+        r_eph = client.post("/runpod/pods", json={
+            "spec": {
+                "name": "iviai-eph-pod",
+                "image": "marcoscmonteiro/iviai-server:v1.0",
+                "gpu": {"id": "NVIDIA RTX A6000", "count": 1},
+                "env": {"VOLUME_AUTOPOPULATE": "true", "MODEL_PROFILES": "core,mmh3"},
+            },
+        })
+        assert r_eph.status_code == 200
+        assert r_eph.json()["id"] == "pod_eph_1"
+
+        r_ro = client.post("/runpod/pods", json={
+            "spec": {
+                "name": "iviai-ro-pod",
+                "image": "marcoscmonteiro/iviai-server:v1.0",
+                "gpu": {"id": "NVIDIA RTX A6000", "count": 1},
+                "env": {"VOLUME_AUTOPOPULATE": "false"},
+            },
+        })
+        assert r_ro.status_code == 200
+
+        tasks = client.get("/runpod/storage/populate/status").json()["tasks"]
+        ids = {t["podId"]: t for t in tasks}
+        assert "pod_eph_1" in ids
+        assert ids["pod_eph_1"]["autoTerminate"] is False
+        assert ids["pod_eph_1"]["profiles"] == "core,mmh3"
+        assert "pod_ro_1" not in ids
+
+
+def test_parse_populate_logs_legacy_container_stdout():
+    lines = [
+        "14:04:33 populate: profiles=core,qwen21 free space on /workspace: 47G of 47G",
+        "14:04:33 populate: [1/13] downloading rife425_ensemble_False_scale_1_sim.onnx -> models/onnx/",
+        "14:04:34 populate: [2/13] downloading face_yolov8m.pt -> models/ultralytics/bbox/",
+        "14:04:35 populate: [3/13] downloading sam_vit_b_01ec64.pth -> models/sams/",
+        "14:04:45 populate: [4/13] downloading Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf -> models/LLM/GGUF/",
+    ]
+    parsed = runpod_client._parse_populate_logs(lines)
+    prep = parsed["prep"]
+    assert prep is not None
+    assert prep["total"] == 13
+    assert prep["downloaded"] == 3
+    assert prep["current_file"] == "Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf"
+    assert prep["overall_pct"] == 23
+
+    lines.extend([
+        "14:36:14 populate: [13/13] downloading elusarcas-qwen2-1-detailer-v1.safetensors -> models/loras/",
+        "14:36:15 populate: done — /workspace/models",
+    ])
+    done_parsed = runpod_client._parse_populate_logs(lines)
+    done_prep = done_parsed["prep"]
+    assert done_prep["total"] == 13
+    assert done_prep["downloaded"] == 13
+    assert done_prep["overall_pct"] == 100
+    assert done_prep["current_file"] is None
+
