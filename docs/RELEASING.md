@@ -61,6 +61,9 @@ Commands:
 
 # Full release-style package (executable + versioned .zip + SHA256SUMS.txt)
 .\iviai-studio-build.ps1 -Package
+
+# Local test build with a temporary version override (repo SSoT is restored automatically)
+.\iviai-studio-build.ps1 -Version 0.2.0
 ```
 
 ---
@@ -84,3 +87,10 @@ Two workspace skills in `.agents/skills/` automate the human-in-the-loop release
    - `IVIai-Studio.exe` (direct download / in-place replacement)
    - `IVIai-Studio-v<version>-win-x64.zip` (containing `IVIai-Studio.exe`)
    - `SHA256SUMS.txt`
+
+---
+
+## 7. Built-In Update Check & Windows Self-Updater
+
+- **Resilient Check (`forgehub_backend/updater.py`):** Uses `ETag` (`304 Not Modified`), a 6-hour local cache for automatic startup checks, optional `github_token`, and a zero-rate-limit web redirect fallback on `HTTP 403`. Automatic startup checks are skipped in dev mode (`not sys.frozen`).
+- **Windows Self-Update:** Frozen Windows builds in writable directories verify `IVIai-Studio.exe` against `SHA256SUMS.txt`, perform an atomic PowerShell swap with `.bak` rollback, relaunch cleanly, and auto-reload the browser tab. Non-Windows, dev, and read-only installations display Release Notes with a manual download link.

@@ -30,6 +30,8 @@ def _load_version_sync():
 _version_sync = _load_version_sync()
 check_versions = _version_sync.check_versions
 read_pyproject_version = _version_sync.read_pyproject_version
+set_versions = _version_sync.set_versions
+SEMVER_RE = _version_sync.SEMVER_RE
 
 
 def get_platform_key() -> str:
@@ -177,6 +179,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--package", action="store_true")
     parser.add_argument("--skip-smoke-test", action="store_true")
+    parser.add_argument(
+        "--version-override",
+        default=None,
+        help="Temporarily override the build version (restored automatically after build)",
+    )
     args = parser.parse_args(argv)
 
     ok, versions = check_versions()
@@ -186,7 +193,27 @@ def main(argv: list[str] | None = None) -> int:
             "Run `python packaging/version_sync.py --check`."
         )
 
-    version = read_pyproject_version()
+    original_version = read_pyproject_version()
+    override = (args.version_override or "").strip()
+    if override:
+        if not SEMVER_RE.match(override):
+            raise ValueError(
+                f"Invalid SemVer '{override}'. Expected X.Y.Z or X.Y.Z-prerelease."
+            )
+        version = override
+        set_versions(override)
+    else:
+        version = original_version
+
+    try:
+        return _run_build(args, version)
+    finally:
+        if override:
+            set_versions(original_version)
+            print(f"\nRestored repository version SSoT to {original_version}")
+
+
+def _run_build(args: argparse.Namespace, version: str) -> int:
     plat = get_platform_key()
     arch = normalize_arch(platform.machine())
     git_commit = get_git_short_commit()

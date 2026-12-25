@@ -82,7 +82,8 @@ def configure_frozen_environment(
             ("FORGEHUB_WORKFLOW_DIR", ("workflows",)),
             ("FORGEHUB_BUNDLED_WILDCARDS", ("wildcards",)),
         ):
-            if not os.environ.get(env_key):
+            existing = os.environ.get(env_key)
+            if existing is None or (existing != "" and not Path(existing).is_dir()):
                 for rel in rel_candidates:
                     cand = root / rel
                     if cand.is_dir():
@@ -295,9 +296,12 @@ def run_standalone(argv: Sequence[str] | None = None) -> int:
     os.environ.setdefault("SSL_CERT_FILE", certifi.where())
     os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
 
+    from forgehub_backend import updater
     from forgehub_backend.config import SETTINGS, load_overrides
     from forgehub_backend.desktop_native import open_path_native
     from forgehub_backend.main import app
+
+    updater.cleanup_previous_update_backup()
 
     load_overrides()
 
@@ -361,6 +365,7 @@ def run_standalone(argv: Sequence[str] | None = None) -> int:
             tray_module = None
 
     if tray_module is None:
+        updater.register_shutdown_callback(lambda: setattr(server, "should_exit", True))
         server.run()
         return 0
 
@@ -390,14 +395,27 @@ def run_standalone(argv: Sequence[str] | None = None) -> int:
         server.should_exit = True
         icon.stop()
 
+    from forgehub_backend._version import APP_VERSION
+
     menu = tray_module.Menu(
+        tray_module.MenuItem(f"IVIai Studio v{APP_VERSION}", None, enabled=False),
+        tray_module.Menu.SEPARATOR,
         tray_module.MenuItem("Open IVIai Studio", _on_open, default=True),
         tray_module.MenuItem("Open Data Folder", _on_open_data),
         tray_module.MenuItem("Open Logs", _on_open_logs),
         tray_module.Menu.SEPARATOR,
         tray_module.MenuItem("Quit", _on_quit),
     )
-    icon = tray_module.Icon("IVIai Studio", _load_tray_icon(), "IVIai Studio", menu)
+    icon = tray_module.Icon("IVIai Studio", _load_tray_icon(), f"IVIai Studio v{APP_VERSION}", menu)
+
+    def _shutdown_all() -> None:
+        server.should_exit = True
+        try:
+            icon.stop()
+        except Exception:
+            pass
+
+    updater.register_shutdown_callback(_shutdown_all)
 
     try:
         icon.run()

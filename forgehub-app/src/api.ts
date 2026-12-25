@@ -263,7 +263,22 @@ export interface UpdateInfo {
   latest?: string;
   releaseUrl?: string;
   downloadUrl?: string;
+  checksumUrl?: string | null;
+  assetName?: string | null;
+  assetSize?: number | null;
   notes?: string;
+  canSelfUpdate?: boolean;
+  selfUpdateReason?: string | null;
+}
+
+export interface UpdateDownloadStatus {
+  state: "idle" | "downloading" | "verifying" | "ready" | "applying" | "error";
+  version?: string | null;
+  downloaded_bytes: number;
+  total_bytes: number;
+  progress: number;
+  staged_path?: string | null;
+  error?: string | null;
 }
 
 export interface ForgehubBridge {
@@ -2403,8 +2418,20 @@ export class ForgeHubClient {
     });
   }
 
-  async checkForUpdates(): Promise<UpdateInfo> {
-    return this.request<UpdateInfo>("/system/update-check");
+  async checkForUpdates(force = false): Promise<UpdateInfo> {
+    return this.request<UpdateInfo>(`/system/update-check?force=${force ? "1" : "0"}`);
+  }
+
+  async startUpdateDownload(): Promise<{ ok: boolean; status?: UpdateDownloadStatus; error?: string }> {
+    return this.request("/system/update-download", { method: "POST" });
+  }
+
+  async getUpdateStatus(): Promise<UpdateDownloadStatus> {
+    return this.request<UpdateDownloadStatus>("/system/update-status");
+  }
+
+  async applyUpdate(): Promise<{ ok: boolean; restarting?: boolean; error?: string }> {
+    return this.request("/system/update-apply", { method: "POST" });
   }
 
   async selectDirectory(defaultPath?: string): Promise<{ canceled: boolean; path?: string }> {

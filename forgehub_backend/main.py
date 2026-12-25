@@ -4017,11 +4017,39 @@ async def open_outputs_dir_route(
 
 
 @app.get("/system/update-check")
-async def system_update_check(request: Request):
-    from forgehub_backend.desktop_native import check_for_updates, require_local_request
+async def system_update_check(request: Request, force: bool = False):
+    from forgehub_backend.desktop_native import require_local_request
+    from forgehub_backend.updater import check_for_updates
 
     require_local_request(request)
-    return await asyncio.to_thread(check_for_updates)
+    return await asyncio.to_thread(check_for_updates, force=force)
+
+
+@app.post("/system/update-download")
+async def system_update_download(request: Request):
+    from forgehub_backend.desktop_native import require_local_request
+    from forgehub_backend.updater import start_update_download
+
+    require_local_request(request)
+    return start_update_download()
+
+
+@app.get("/system/update-status")
+async def system_update_status(request: Request):
+    from forgehub_backend.desktop_native import require_local_request
+    from forgehub_backend.updater import get_update_status
+
+    require_local_request(request)
+    return get_update_status()
+
+
+@app.post("/system/update-apply")
+async def system_update_apply(request: Request):
+    from forgehub_backend.desktop_native import require_local_request
+    from forgehub_backend.updater import apply_staged_update
+
+    require_local_request(request)
+    return apply_staged_update()
 
 
 @app.post("/system/select-directory")

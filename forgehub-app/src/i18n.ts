@@ -604,6 +604,20 @@ export interface Translations {
 
   // Updates
   updateAvailable: string;
+  updateIgnoreVersion: string;
+  updateIgnoredNotice: string;
+  updateDismissedNotice: string;
+  updateWhatsNew: string;
+  updateInstallNow: string;
+  updateManualDownload: string;
+  updateDownloading: string;
+  updateVerifying: string;
+  updateRestarting: string;
+  updateActiveJobsWarning: string;
+  updateAutoCheckLabel: string;
+  updateAutoCheckDesc: string;
+  updateLater: string;
+  updateNoNotes: string;
   updateDownload: string;
   updateDetails: string;
   updateCheck: string;
@@ -1749,6 +1763,20 @@ export const translations: Record<Language, Translations> = {
     storageCleanupSkipped: "{0} file(s) could not be removed (possibly in use).",
     storageCleanupFilesCount: "{0} files",
     updateAvailable: "IVIai Studio v{0} is available",
+    updateIgnoreVersion: "Ignore this version",
+    updateIgnoredNotice: "Version v{0} ignored. You can resume updates anytime in Settings → App.",
+    updateDismissedNotice: "Reminder dismissed for this session. You can also update anytime in Settings → App.",
+    updateWhatsNew: "What's new",
+    updateInstallNow: "Update now",
+    updateManualDownload: "Manual download",
+    updateDownloading: "Downloading update...",
+    updateVerifying: "Verifying SHA-256...",
+    updateRestarting: "Restarting IVIai Studio...",
+    updateActiveJobsWarning: "Active jobs or renders are running. Updating now will interrupt local processing and restart the app.",
+    updateAutoCheckLabel: "Check for updates automatically on startup",
+    updateAutoCheckDesc: "Checks once when opening IVIai Studio and shows a discreet banner if a newer version is available.",
+    updateLater: "Later",
+    updateNoNotes: "No release notes provided for this version.",
     updateDownload: "Download",
     updateDetails: "Changelog",
     updateCheck: "Check for updates",
@@ -2882,6 +2910,20 @@ export const translations: Record<Language, Translations> = {
     storageCleanupSkipped: "Impossibile rimuovere {0} file (forse in uso).",
     storageCleanupFilesCount: "{0} file",
     updateAvailable: "IVIai Studio v{0} disponibile",
+    updateIgnoreVersion: "Ignora questa versione",
+    updateIgnoredNotice: "Versione v{0} ignorata. Puoi riprendere l'aggiornamento in qualsiasi momento in Impostazioni → Applicazione.",
+    updateDismissedNotice: "Avviso chiuso per questa sessione. Puoi aggiornare in qualsiasi momento in Impostazioni → Applicazione.",
+    updateWhatsNew: "Novità",
+    updateInstallNow: "Aggiorna ora",
+    updateManualDownload: "Download manuale",
+    updateDownloading: "Download aggiornamento...",
+    updateVerifying: "Verifica SHA-256...",
+    updateRestarting: "Riavvio di IVIai Studio...",
+    updateActiveJobsWarning: "Ci sono job o render attivi. Aggiornare ora interromperà i processi locali e riavvierà l'app.",
+    updateAutoCheckLabel: "Controlla aggiornamenti automaticamente all'avvio",
+    updateAutoCheckDesc: "Controlla una volta all'apertura di IVIai Studio e mostra un banner discreto se è disponibile una nuova versione.",
+    updateLater: "Più tardi",
+    updateNoNotes: "Nessuna nota di rilascio disponibile per questa versione.",
     updateDownload: "Scarica",
     updateDetails: "Novità",
     updateCheck: "Controlla aggiornamenti",
@@ -4014,7 +4056,21 @@ export const translations: Record<Language, Translations> = {
     storageCleanupDone: "Se eliminaron {0} archivo(s) ({1}) y se reinició la base de generaciones.",
     storageCleanupSkipped: "No se pudieron eliminar {0} archivo(s) (posiblemente en uso).",
     storageCleanupFilesCount: "{0} archivos",
-    updateAvailable: "ForgeHub v{0} disponible",
+    updateAvailable: "IVIai Studio v{0} disponible",
+    updateIgnoreVersion: "Ignorar esta versión",
+    updateIgnoredNotice: "Versión v{0} ignorada. Puedes retomar la actualización en cualquier momento en Configuración → Aplicación.",
+    updateDismissedNotice: "Aviso cerrado para esta sesión. También puedes actualizar en cualquier momento en Configuración → Aplicación.",
+    updateWhatsNew: "Novedades",
+    updateInstallNow: "Actualizar ahora",
+    updateManualDownload: "Descarga manual",
+    updateDownloading: "Descargando actualización...",
+    updateVerifying: "Verificando SHA-256...",
+    updateRestarting: "Reiniciando IVIai Studio...",
+    updateActiveJobsWarning: "Hay trabajos o renders activos. Actualizar ahora interrumpirá los procesos locales y reiniciará la app.",
+    updateAutoCheckLabel: "Buscar actualizaciones automáticamente al iniciar",
+    updateAutoCheckDesc: "Comprueba una vez al abrir IVIai Studio y muestra un banner discreto si hay una nueva versión disponible.",
+    updateLater: "Más tarde",
+    updateNoNotes: "No hay notas de lanzamiento disponibles para esta versión.",
     updateDownload: "Descargar",
     updateDetails: "Novedades",
     updateCheck: "Buscar actualizaciones",
@@ -5148,6 +5204,20 @@ export const translations: Record<Language, Translations> = {
     storageCleanupSkipped: "{0} arquivo(s) não puderam ser removidos (possivelmente em uso).",
     storageCleanupFilesCount: "{0} arquivos",
     updateAvailable: "IVIai Studio v{0} disponível",
+    updateIgnoreVersion: "Ignorar esta versão",
+    updateIgnoredNotice: "Versão v{0} ignorada. Você pode retomar a atualização a qualquer momento em Configurações → Aplicativo.",
+    updateDismissedNotice: "Aviso dispensado nesta sessão. Você também pode atualizar a qualquer momento em Configurações → Aplicativo.",
+    updateWhatsNew: "Novidades",
+    updateInstallNow: "Atualizar agora",
+    updateManualDownload: "Download manual",
+    updateDownloading: "Baixando atualização...",
+    updateVerifying: "Verificando SHA-256...",
+    updateRestarting: "Reiniciando o IVIai Studio...",
+    updateActiveJobsWarning: "Há jobs ou renderizações em andamento. Atualizar agora interromperá os processos locais e reiniciará o app.",
+    updateAutoCheckLabel: "Verificar atualizações automaticamente ao iniciar",
+    updateAutoCheckDesc: "Verifica uma vez ao abrir o IVIai Studio e exibe um banner discreto se houver uma nova versão disponível.",
+    updateLater: "Depois",
+    updateNoNotes: "Nenhuma nota de lançamento disponível para esta versão.",
     updateDownload: "Baixar",
     updateDetails: "Novidades",
     updateCheck: "Verificar atualizações",

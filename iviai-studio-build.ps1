@@ -4,7 +4,8 @@ param(
     [string]$Target = "portable",
     [switch]$SkipFrontend,
     [switch]$Clean,
-    [switch]$Package
+    [switch]$Package,
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,6 +54,7 @@ $pyArgs = @($BuildScript, "--target", $Target)
 if ($SkipFrontend) { $pyArgs += "--skip-frontend" }
 if ($Clean)        { $pyArgs += "--clean" }
 if ($Package)      { $pyArgs += "--package" }
+if ($Version)      { $pyArgs += @("--version-override", $Version) }
 
 & $VenvPython @pyArgs
 exit $LASTEXITCODE

@@ -94,6 +94,11 @@ interface Props {
   open: boolean;
   initialSection?: SettingsSection | null;
   onClose: () => void;
+  availableUpdate?: UpdateInfo | null;
+  autoUpdateCheck?: boolean;
+  onAutoUpdateCheckChange?: (enabled: boolean) => void;
+  onOpenUpdateModal?: (info: UpdateInfo) => void;
+  onClearSkippedUpdate?: () => void;
   onSaved: (endpointId: string, settings?: ForgeHubSettings) => void;
   onDataDirChanged?: (settings: ForgeHubSettings) => void;
   onStorageCleaned?: (settings: ForgeHubSettings) => void;
@@ -129,6 +134,11 @@ export default function SettingsDialog({
   open,
   initialSection = null,
   onClose,
+  availableUpdate = null,
+  autoUpdateCheck = true,
+  onAutoUpdateCheckChange,
+  onOpenUpdateModal,
+  onClearSkippedUpdate,
   onSaved,
   onDataDirChanged,
   onStorageCleaned,
@@ -321,6 +331,11 @@ export default function SettingsDialog({
 
   const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  useEffect(() => {
+    if (open && !upd && availableUpdate) {
+      setUpd(availableUpdate);
+    }
+  }, [open, upd, availableUpdate]);
   const [updChecking, setUpdChecking] = useState(false);
   const [legalDocTab, setLegalDocTab] = useState<"license" | "notice">("license");
   const [legalCopied, setLegalCopied] = useState(false);
@@ -1282,6 +1297,106 @@ export default function SettingsDialog({
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
             {activeSection === "local" && (
               <div className="space-y-4">
+                <div className={`space-y-3 rounded-xl border px-4 py-3 ${
+                  upd && !upd.upToDate && !upd.noReleases && !upd.error
+                    ? "border-accent/50 bg-accent/10"
+                    : "border-border bg-bg-elev/40"
+                }`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                        {t.appUpdatesSection}
+                        {upd && !upd.upToDate && !upd.noReleases && !upd.error && upd.latest && (
+                          <span className="rounded-full bg-accent/20 px-2 py-0.5 text-[10px] font-bold text-accent-hover">
+                            v{upd.latest}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[12px] font-medium text-text">
+                        IVIai Studio v{upd?.current ?? appPackage.version}
+                      </div>
+                    </div>
+                    <span className="flex items-center gap-2 text-[11px]">
+                      {upd?.error && (
+                        <span className="text-danger" title={upd.error}>
+                          {t.updateFailed}
+                          {upd.error !== "failed" ? ` (${upd.error})` : ""}
+                        </span>
+                      )}
+                      {upd?.noReleases && (
+                        <span className="text-muted">{format(t.updateNoReleases, upd.current)}</span>
+                      )}
+                      {upd?.upToDate && !upd?.noReleases && (
+                        <span className="text-muted">{format(t.updateUpToDate, upd.current)}</span>
+                      )}
+                      {upd && !upd.upToDate && !upd.noReleases && !upd.error && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onOpenUpdateModal) {
+                              onOpenUpdateModal(upd);
+                              return;
+                            }
+                            const url = upd.downloadUrl ?? upd.releaseUrl ?? "";
+                            if (!url) return;
+                            if (bridge?.openExternal) bridge.openExternal(url);
+                            else window.open(url, "_blank", "noopener,noreferrer");
+                          }}
+                          className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-accent-hover"
+                        >
+                          {upd.canSelfUpdate ? t.updateInstallNow : t.updateDownload}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          onClearSkippedUpdate?.();
+                          setUpdChecking(true);
+                          setUpd(null);
+                          try {
+                            setUpd(
+                              bridge?.checkForUpdates
+                                ? await bridge.checkForUpdates()
+                                : await client.checkForUpdates(true)
+                            );
+                          } catch {
+                            setUpd({ error: "failed" });
+                          } finally {
+                            setUpdChecking(false);
+                          }
+                        }}
+                        disabled={updChecking}
+                        className="flex items-center gap-1 font-semibold text-accent hover:underline disabled:opacity-50"
+                      >
+                        <RefreshCw size={10} className={updChecking ? "animate-spin" : ""} />
+                        {t.updateCheck}
+                      </button>
+                    </span>
+                  </div>
+                  {onAutoUpdateCheckChange && (
+                    <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2.5">
+                      <div>
+                        <div className="text-[12px] font-medium text-text">{t.updateAutoCheckLabel}</div>
+                        <div className="text-[11px] text-faint">{t.updateAutoCheckDesc}</div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={autoUpdateCheck}
+                        onClick={() => onAutoUpdateCheckChange(!autoUpdateCheck)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                          autoUpdateCheck ? "bg-accent" : "bg-border"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                            autoUpdateCheck ? "translate-x-4" : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elev/40 px-4 py-3">
                   <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                     {t.language}
@@ -1643,67 +1758,6 @@ export default function SettingsDialog({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elev/40 px-4 py-3">
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-                      {t.appUpdatesSection}
-                    </div>
-                    <div className="text-[12px] font-medium text-text">
-                      IVIai Studio{upd?.current ? ` v${upd.current}` : ""}
-                    </div>
-                  </div>
-                  <span className="flex items-center gap-2 text-[11px]">
-                    {upd?.error && (
-                      <span className="text-danger" title={upd.error}>
-                        {t.updateFailed}
-                        {upd.error !== "failed" ? ` (${upd.error})` : ""}
-                      </span>
-                    )}
-                    {upd?.noReleases && (
-                      <span className="text-muted">{format(t.updateNoReleases, upd.current)}</span>
-                    )}
-                    {upd?.upToDate && !upd?.noReleases && (
-                      <span className="text-muted">{format(t.updateUpToDate, upd.current)}</span>
-                    )}
-                    {upd && !upd.upToDate && !upd.noReleases && !upd.error && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const url = upd.downloadUrl ?? upd.releaseUrl ?? "";
-                          if (!url) return;
-                          if (bridge?.openExternal) bridge.openExternal(url);
-                          else window.open(url, "_blank", "noopener,noreferrer");
-                        }}
-                        className="font-semibold text-accent hover:underline"
-                      >
-                        v{upd.latest} → {t.updateDownload}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setUpdChecking(true);
-                        setUpd(null);
-                        try {
-                          setUpd(
-                            bridge?.checkForUpdates
-                              ? await bridge.checkForUpdates()
-                              : await client.checkForUpdates()
-                          );
-                        } catch {
-                          setUpd({ error: "failed" });
-                        } finally {
-                          setUpdChecking(false);
-                        }
-                      }}
-                      disabled={updChecking}
-                      className="flex items-center gap-1 font-semibold text-accent hover:underline disabled:opacity-50"
-                      >
-                      <RefreshCw size={10} className={updChecking ? "animate-spin" : ""} />
-                      {t.updateCheck}
-                    </button>
-                  </span>
-                </div>
               </div>
             )}
 

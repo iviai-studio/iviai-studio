@@ -51,6 +51,7 @@ import WildcardManagerModal from "./components/wildcards/WildcardManagerModal";
 import RestoreProjectConfirmModal from "./components/editor/RestoreProjectConfirmModal";
 import VideoEditorView from "./components/editor/VideoEditorView";
 import RunpodControlCenterView from "./components/runpod/RunpodControlCenterView";
+import { UpdateModal } from "./components/UpdateModal";
 import WorkflowStudioView from "./components/studio/WorkflowStudioView";
 import {
   buildEditorProjectPayload,
@@ -65,7 +66,7 @@ import {
   type TimelineSegment,
   type TrimDraft,
 } from "./components/editor/types";
-import { LangContext, Language, format, getStoredLang, storeLang, useT } from "./i18n";
+import { LangContext, Language, format, getStoredLang, storeLang, translations } from "./i18n";
 import appPackage from "../package.json";
 
 interface PendingImport {
@@ -199,7 +200,7 @@ function restoreWorkflowDraft(wf: Workflow, draft: WorkflowDraft | undefined): W
 
 export default function App() {
   const [lang, setLangState] = useState<Language>(getStoredLang);
-  const t = useT();
+  const t = translations[lang];
 
   const [backendUrl] = useState(
     () =>
@@ -1145,6 +1146,24 @@ export default function App() {
     initialJob?: JobRecord | null;
   } | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateToast, setUpdateToast] = useState<string | null>(null);
+  const [autoUpdateCheck, setAutoUpdateCheck] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("iviai.autoUpdateCheck") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [skippedUpdateVersion, setSkippedUpdateVersion] = useState<string>(() => {
+    try {
+      return localStorage.getItem("iviai.skippedUpdateVersion") || "";
+    } catch {
+      return "";
+    }
+  });
+  const startupUpdateCheckedRef = useRef(false);
   const [dataDirFallback, setDataDirFallback] = useState<{
     requested: string;
     active: string;
@@ -1194,13 +1213,20 @@ export default function App() {
 
   const bridge = (window as { forgehub?: ForgehubBridge }).forgehub;
   useEffect(() => {
+    if (startupUpdateCheckedRef.current) return;
+    startupUpdateCheckedRef.current = true;
+    if (!autoUpdateCheck) return;
     const check = bridge?.checkForUpdates
       ? bridge.checkForUpdates()
-      : client.checkForUpdates();
+      : client.checkForUpdates(false);
     check
-      .then((i) => { if (!i.upToDate && !i.error) setUpdate(i); })
+      .then((i) => {
+        if (!i.upToDate && !i.error && i.latest && i.latest !== skippedUpdateVersion) {
+          setUpdate(i);
+        }
+      })
       .catch(() => {});
-  }, [client]);
+  }, [client, autoUpdateCheck, skippedUpdateVersion, bridge]);
 
   // Two-note completion chime — Web Audio, no asset needed.
   const playDone = useCallback(() => {
@@ -3470,7 +3496,7 @@ export default function App() {
         )}
 
         {/* Update banner — appears when a newer GitHub release exists */}
-        {update && (
+        {update && !updateBannerDismissed && (
           <div className="flex items-center justify-between border-b border-border bg-accent/10 px-6 py-2 text-[12px] backdrop-blur-md">
             <span className="flex items-center gap-2 text-accent-hover">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
@@ -3478,18 +3504,26 @@ export default function App() {
             </span>
             <span className="flex items-center gap-2">
               <button
-                onClick={() => bridge?.openExternal?.(update.downloadUrl ?? update.releaseUrl ?? "")}
+                onClick={() => setUpdateModalOpen(true)}
                 className="rounded-md border border-accent/50 bg-accent/15 px-2.5 py-1 text-[10px] font-semibold text-accent-hover transition-colors hover:bg-accent/25"
               >
-                {t.updateDownload}
+                {update.canSelfUpdate ? t.updateInstallNow : t.updateWhatsNew}
               </button>
               <button
-                onClick={() => bridge?.openExternal?.(update.releaseUrl ?? "")}
+                onClick={() => {
+                  setUpdateBannerDismissed(true);
+                  setUpdateToast(t.updateDismissedNotice);
+                  window.setTimeout(() => setUpdateToast(null), 5000);
+                }}
                 className="rounded-md border border-border px-2.5 py-1 text-[10px] font-medium text-muted transition-colors hover:text-text"
               >
-                {t.updateDetails}
+                {t.updateLater}
               </button>
-              <button onClick={() => setUpdate(null)} className="rounded p-1 text-faint transition-colors hover:text-text">
+              <button
+                onClick={() => setUpdateBannerDismissed(true)}
+                aria-label="Close"
+                className="rounded p-1 text-faint transition-colors hover:text-text"
+              >
                 <X size={12} />
               </button>
             </span>
@@ -3972,11 +4006,58 @@ export default function App() {
         />
       )}
 
+      {updateToast && (
+        <div className="fixed bottom-10 right-5 z-50 flex items-center gap-2.5 rounded-xl border border-border bg-bg-elev/95 px-4 py-2.5 text-[12px] text-text shadow-xl backdrop-blur-md">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
+          <span>{updateToast}</span>
+          <button
+            type="button"
+            onClick={() => setUpdateToast(null)}
+            className="ml-1 rounded p-0.5 text-muted hover:text-text"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      {update && updateModalOpen && (
+        <UpdateModal
+          client={client}
+          update={update}
+          hasActiveJobs={activeJobs.length > 0}
+          onClose={() => setUpdateModalOpen(false)}
+          onIgnoreVersion={(ver) => {
+            setSkippedUpdateVersion(ver);
+            try { localStorage.setItem("iviai.skippedUpdateVersion", ver); } catch { /* ignore */ }
+            setUpdate(null);
+            setUpdateModalOpen(false);
+            setUpdateToast(format(t.updateIgnoredNotice, ver));
+            window.setTimeout(() => setUpdateToast(null), 5000);
+          }}
+        />
+      )}
+
       <SettingsDialog
         client={client}
         open={settingsOpen}
         initialSection={settingsInitialSection}
         onClose={() => setSettingsOpen(false)}
+        availableUpdate={update}
+        autoUpdateCheck={autoUpdateCheck}
+        onAutoUpdateCheckChange={(enabled) => {
+          setAutoUpdateCheck(enabled);
+          try { localStorage.setItem("iviai.autoUpdateCheck", enabled ? "1" : "0"); } catch { /* ignore */ }
+        }}
+        onOpenUpdateModal={(info) => {
+          setSettingsOpen(false);
+          setUpdate(info);
+          setUpdateModalOpen(true);
+        }}
+        onClearSkippedUpdate={() => {
+          setSkippedUpdateVersion("");
+          setUpdateBannerDismissed(false);
+          try { localStorage.removeItem("iviai.skippedUpdateVersion"); } catch { /* ignore */ }
+        }}
         onSaved={(epId, s) => {
           void refreshBalances(true);
           setSettingsSavedSeq((n) => n + 1);
