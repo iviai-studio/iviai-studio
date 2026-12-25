@@ -70,6 +70,10 @@ def test_check_for_updates_403_falls_back_to_web_redirect(tmp_path: Path, monkey
     def fake_urlopen(req, *, timeout, context):
         if "api.github.com" in req.full_url:
             raise urllib.error.HTTPError(req.full_url, 403, "rate limit", {}, None)
+        if "raw.githubusercontent.com" in req.full_url:
+            return _FakeResp(
+                b"## [Unreleased]\n\n## [0.5.0] - 2026-12-25\n\n### Added\n- Splash screen\n\n## [0.4.0] - 2026-12-24\n- Old\n"
+            )
         return _FakeResp(
             b"",
             url="https://github.com/iviai-studio/iviai-studio/releases/tag/v0.5.0",
@@ -82,6 +86,23 @@ def test_check_for_updates_403_falls_back_to_web_redirect(tmp_path: Path, monkey
     assert info["latest"] == "0.5.0"
     assert info["downloadUrl"].endswith("/v0.5.0/IVIai-Studio.exe")
     assert info["checksumUrl"].endswith("/v0.5.0/SHA256SUMS.txt")
+    assert "Splash screen" in info["notes"]
+    assert "Old" not in info["notes"]
+
+    # Graceful fallback to empty notes if CHANGELOG.md fetch fails
+    def fake_urlopen_no_changelog(req, *, timeout, context):
+        if "api.github.com" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 403, "rate limit", {}, None)
+        if "raw.githubusercontent.com" in req.full_url:
+            raise OSError("network error")
+        return _FakeResp(
+            b"",
+            url="https://github.com/iviai-studio/iviai-studio/releases/tag/v0.5.0",
+        )
+
+    monkeypatch.setattr(updater, "_urlopen", fake_urlopen_no_changelog)
+    info2 = updater.check_for_updates("0.3.0", force=True)
+    assert info2["notes"] == ""
 
 
 def test_can_self_update_guards(tmp_path: Path, monkeypatch):
@@ -164,3 +185,51 @@ def test_render_windows_apply_script():
     assert "_PYI_*" in script
     assert "FORGEHUB_FRONTEND_DIR" in script
     assert "Start-Process -FilePath $TargetExe -ArgumentList '--no-browser'" in script
+
+
+def test_cached_empty_body_backfills_notes_from_changelog(tmp_path: Path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(SETTINGS, "default_data_dir", tmp_path)
+    monkeypatch.setattr(updater.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+
+    cache_file = tmp_path / "update_check_cache.json"
+    cache_file.write_text(
+        json.dumps(
+            {
+                "etag": '"etag-1"',
+                "checked_at": time.time(),
+                "release": {
+                    "tag_name": "v0.4.1",
+                    "html_url": "https://github.com/iviai-studio/iviai-studio/releases/tag/v0.4.1",
+                    "body": "",
+                    "assets": [
+                        {
+                            "name": "IVIai-Studio.exe",
+                            "browser_download_url": "https://github.com/iviai-studio/iviai-studio/releases/download/v0.4.1/IVIai-Studio.exe",
+                        },
+                        {
+                            "name": "SHA256SUMS.txt",
+                            "browser_download_url": "https://github.com/iviai-studio/iviai-studio/releases/download/v0.4.1/SHA256SUMS.txt",
+                        },
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_urlopen(req, *, timeout, context):
+        assert "raw.githubusercontent.com" in req.full_url
+        return _FakeResp(b"## [Unreleased]\n\n## [0.4.1] - 2026-12-25\n\n### Added\n- Bootloader splash\n")
+
+    monkeypatch.setattr(updater, "_urlopen", fake_urlopen)
+
+    info = updater.check_for_updates("0.4.0", force=False)
+    assert info["upToDate"] is False
+    assert info["latest"] == "0.4.1"
+    assert "Bootloader splash" in info["notes"]
+
+    healed = json.loads(cache_file.read_text(encoding="utf-8"))
+    assert "Bootloader splash" in healed["release"]["body"]

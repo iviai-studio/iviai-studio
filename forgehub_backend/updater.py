@@ -25,6 +25,7 @@ logger = logging.getLogger("forgehub.updater")
 _RELEASES_API_URL = "https://api.github.com/repos/iviai-studio/iviai-studio/releases/latest"
 _RELEASES_WEB_URL = "https://github.com/iviai-studio/iviai-studio/releases/latest"
 _RELEASES_DOWNLOAD_BASE = "https://github.com/iviai-studio/iviai-studio/releases/download"
+_RAW_CHANGELOG_BASE = "https://raw.githubusercontent.com/iviai-studio/iviai-studio"
 _CACHE_TTL_S = 6 * 3600
 
 _DOWNLOAD_LOCK = threading.Lock()
@@ -164,6 +165,22 @@ def _pick_assets(assets: list[dict[str, Any]]) -> tuple[str | None, str | None, 
     return url, name, size, checksum_url
 
 
+def _fetch_release_notes_from_changelog(tag: str) -> str:
+    """Fetch release notes for `tag` from raw CHANGELOG.md (no GitHub API rate limit)."""
+    ver = tag.lstrip("v").strip()
+    if not tag or not ver:
+        return ""
+    url = f"{_RAW_CHANGELOG_BASE}/{tag}/CHANGELOG.md"
+    req = urllib.request.Request(url, headers={"User-Agent": "IVIAI-Studio"})
+    try:
+        with _urlopen(req, timeout=10, context=_ssl_context()) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+        m = re.search(rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+        return m.group(1).strip() if m else ""
+    except Exception:
+        return ""
+
+
 def _fetch_latest_via_web_redirect() -> dict[str, Any]:
     req = urllib.request.Request(
         _RELEASES_WEB_URL,
@@ -192,7 +209,7 @@ def _fetch_latest_via_web_redirect() -> dict[str, Any]:
     return {
         "tag_name": tag,
         "html_url": final_url,
-        "body": "",
+        "body": _fetch_release_notes_from_changelog(tag),
         "assets": assets,
     }
 
@@ -226,6 +243,20 @@ def _build_response(rel: dict[str, Any], current_version: str) -> dict[str, Any]
     return info
 
 
+def _ensure_release_notes(rel: dict[str, Any]) -> bool:
+    """Backfill empty release notes from raw CHANGELOG.md; returns True if updated."""
+    if str(rel.get("body") or "").strip():
+        return False
+    tag = str(rel.get("tag_name") or "").strip()
+    if not tag:
+        return False
+    notes = _fetch_release_notes_from_changelog(tag)
+    if notes:
+        rel["body"] = notes
+        return True
+    return False
+
+
 def check_for_updates(current_version: str = APP_VERSION, *, force: bool = False) -> dict[str, Any]:
     """Check GitHub releases for a newer version of IVIai Studio."""
     if not force and not getattr(sys, "frozen", False):
@@ -237,6 +268,8 @@ def check_for_updates(current_version: str = APP_VERSION, *, force: bool = False
     checked_at = float(cache.get("checked_at") or 0.0)
 
     if not force and isinstance(cached_rel, dict) and (now - checked_at) < _CACHE_TTL_S:
+        if _ensure_release_notes(cached_rel):
+            _write_cache({"etag": str(cache.get("etag") or ""), "checked_at": checked_at, "release": cached_rel})
         return _build_response(cached_rel, current_version)
 
     headers = {
@@ -254,11 +287,13 @@ def check_for_updates(current_version: str = APP_VERSION, *, force: bool = False
     try:
         with _urlopen(req, timeout=10, context=_ssl_context()) as resp:
             rel = json.loads(resp.read().decode("utf-8", errors="replace"))
+            _ensure_release_notes(rel)
             new_etag = resp.headers.get("ETag") or etag
             _write_cache({"etag": new_etag, "checked_at": now, "release": rel})
             return _build_response(rel, current_version)
     except urllib.error.HTTPError as exc:
         if exc.code == 304 and isinstance(cached_rel, dict):
+            _ensure_release_notes(cached_rel)
             _write_cache({"etag": etag, "checked_at": now, "release": cached_rel})
             return _build_response(cached_rel, current_version)
         if exc.code == 404:
