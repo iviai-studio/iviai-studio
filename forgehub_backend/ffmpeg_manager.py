@@ -16,12 +16,14 @@ import os
 import platform
 import shutil
 import ssl
+import subprocess
 import sys
 import threading
 import time
 import urllib.request
 import uuid
 from pathlib import Path
+from typing import Any
 
 from forgehub_backend.config import SETTINGS
 
@@ -196,3 +198,12 @@ def get_ffprobe_exe() -> str:
         if sib.is_file():
             return str(sib)
     return "ffprobe"
+
+
+def subprocess_no_window_kwargs() -> dict[str, Any]:
+    """Return subprocess kwargs that suppress console window flashes on Windows."""
+    if sys.platform.startswith("win"):
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if flags:
+            return {"creationflags": flags}
+    return {}

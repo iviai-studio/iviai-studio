@@ -23,6 +23,7 @@ from typing import Any
 from PIL import Image
 
 from forgehub_backend.config import SETTINGS
+from forgehub_backend.ffmpeg_manager import subprocess_no_window_kwargs
 
 _STORE_LOCK = threading.Lock()
 _STREAM_CHUNK_BYTES = 256 * 1024  # 256 KB chunks keep RAM low and cancellation responsive
@@ -496,6 +497,7 @@ def _embed_container(path: Path, payload: str) -> bool:
             [_ffmpeg_bin(), "-y", "-i", str(path), "-map", "0", "-c", "copy",
              *mov_tags, "-metadata", f"{META_KEYWORD}={payload}", str(tmp)],
             capture_output=True, timeout=180,
+            **subprocess_no_window_kwargs(),
         )
         if r.returncode != 0:
             tmp.unlink(missing_ok=True)
@@ -579,6 +581,7 @@ def probe_media_tech_info(path: Path, media_type: str) -> dict[str, Any]:
                 encoding="utf-8",
                 errors="replace",
                 timeout=8,
+                **subprocess_no_window_kwargs(),
             )
             if proc.returncode == 0 and proc.stdout:
                 data = json.loads(proc.stdout)
@@ -627,6 +630,7 @@ def probe_media_tech_info(path: Path, media_type: str) -> dict[str, Any]:
             encoding="utf-8",
             errors="replace",
             timeout=8,
+            **subprocess_no_window_kwargs(),
         )
         text = (proc.stderr or "") + "\n" + (proc.stdout or "")
         if not text.strip():
@@ -660,6 +664,7 @@ def _read_container_meta(path: Path) -> dict | None:
             [_ffprobe_bin(), "-v", "quiet", "-show_entries", "format_tags",
              "-of", "json", str(path)],
             capture_output=True, timeout=15,
+            **subprocess_no_window_kwargs(),
         )
         tags = json.loads(r.stdout).get("format", {}).get("tags", {})
         for key, val in tags.items():
@@ -827,14 +832,19 @@ def delete_output_file(filename: str, subfolder: str = "") -> None:
     if not path.is_file():
         raise FileNotFoundError(f"Output not found: {filename}")
     path.unlink()
-    (path.parent / f"{path.name}{_META_SUFFIX}").unlink(missing_ok=True)
-    proj_path = find_project_path_for(path)
-    if proj_path is not None:
-        proj_path.unlink(missing_ok=True)
+    for aux in (path.parent / f"{path.name}{_META_SUFFIX}", find_project_path_for(path)):
+        if aux is not None:
+            try:
+                aux.unlink(missing_ok=True)
+            except OSError:
+                pass
     thumb_dir = SETTINGS.storage_dir / "thumbs"
     if thumb_dir.is_dir():
         for t in thumb_dir.glob(f"{_thumb_name(path)}_*.jpg"):
-            t.unlink(missing_ok=True)
+            try:
+                t.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def reveal_path_on_host(path: Path, *, is_dir: bool = False) -> bool:
@@ -1050,7 +1060,7 @@ def _extract_video_frame(path: Path, target: Path) -> bool:
         target.unlink(missing_ok=True)
         cmd = [ff, "-y", "-ss", seek, "-i", str(path),
                "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(target)]
-        r = subprocess.run(cmd, capture_output=True, timeout=30)
+        r = subprocess.run(cmd, capture_output=True, timeout=30, **subprocess_no_window_kwargs())
         if r.returncode == 0 and target.is_file() and target.stat().st_size > 0:
             return True
     return False

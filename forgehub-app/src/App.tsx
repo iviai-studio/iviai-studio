@@ -2100,6 +2100,23 @@ export default function App() {
     collectionId?: string;
   }>({ open: false, scope: "favorites", items: [] });
 
+  const deleteOutputFile = useCallback(
+    async (o: OutputFile) => {
+      try {
+        await client.deleteOutput(o);
+        const k = `${o.subfolder}/${o.filename}`;
+        setOutputs((prev) => prev.filter((item) => `${item.subfolder}/${item.filename}` !== k));
+        setLightboxState((prev) =>
+          prev ? { ...prev, list: prev.list.filter((item) => `${item.subfolder}/${item.filename}` !== k) } : null
+        );
+      } catch (err) {
+        showUiToast(err instanceof Error ? err.message : `Failed to delete ${o.filename}`, false);
+        throw err;
+      }
+    },
+    [client, showUiToast]
+  );
+
   const revealOutputFile = useCallback(
     async (o: OutputFile) => {
       try {
@@ -3178,14 +3195,7 @@ export default function App() {
           onCreateAndAddCollection={createAndAddCollection}
           onCreateAndAddBatchCollection={createAndAddBatchCollection}
           onBatchRemoveFromCollection={batchRemoveFromCollection}
-          onDelete={async (o) => {
-            await client.deleteOutput(o);
-            const k = `${o.subfolder}/${o.filename}`;
-            setOutputs((prev) => prev.filter((item) => `${item.subfolder}/${item.filename}` !== k));
-            setLightboxState((prev) =>
-              prev ? { ...prev, list: prev.list.filter((item) => `${item.subfolder}/${item.filename}` !== k) } : null
-            );
-          }}
+          onDelete={deleteOutputFile}
           onDeleteJob={async (jobId) => {
             await client.deleteJob(jobId, false);
             setHistoryRefreshToken((n) => n + 1);
@@ -3875,7 +3885,7 @@ export default function App() {
           })
         }
         onNotify={(msg) => showUiToast(msg, false)}
-        onDelete={(o) => client.deleteOutput(o)}
+        onDelete={deleteOutputFile}
         onChanged={() => {
           void refreshHeroOutputs();
           void refreshLibraryFacets();
@@ -3925,14 +3935,7 @@ export default function App() {
         onToggleFavorite={async (o) => {
           await toggleOutputFavorite(o);
         }}
-        onDelete={async (o) => {
-          await client.deleteOutput(o);
-          const k = `${o.subfolder}/${o.filename}`;
-          setOutputs((prev) => prev.filter((item) => `${item.subfolder}/${item.filename}` !== k));
-          setLightboxState((prev) =>
-            prev ? { ...prev, list: prev.list.filter((item) => `${item.subfolder}/${item.filename}` !== k) } : null
-          );
-        }}
+        onDelete={deleteOutputFile}
         onDeleteJob={async (jobId) => {
           await client.deleteJob(jobId, false);
           setHistoryRefreshToken((n) => n + 1);

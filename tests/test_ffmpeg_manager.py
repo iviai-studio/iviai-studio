@@ -73,3 +73,38 @@ def test_on_demand_download_extracts_and_caches(tmp_path: Path, monkeypatch):
     second = ffmpeg_manager.get_ffmpeg_exe(auto_download=True)
     assert second == first
     assert calls["count"] == 1
+
+
+def test_subprocess_no_window_kwargs(monkeypatch):
+    monkeypatch.setattr(ffmpeg_manager.sys, "platform", "win32")
+    monkeypatch.setattr(ffmpeg_manager.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    assert ffmpeg_manager.subprocess_no_window_kwargs() == {"creationflags": 0x08000000}
+
+    for non_win in ("linux", "darwin"):
+        monkeypatch.setattr(ffmpeg_manager.sys, "platform", non_win)
+        assert ffmpeg_manager.subprocess_no_window_kwargs() == {}
+
+
+def test_ffmpeg_call_sites_pass_creationflags_on_windows(tmp_path: Path, monkeypatch):
+    import subprocess
+    from forgehub_backend import files, video_editor
+
+    monkeypatch.setattr(ffmpeg_manager.sys, "platform", "win32")
+    monkeypatch.setattr(ffmpeg_manager.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+
+    captured_kwargs: list[dict] = []
+
+    def fake_run(cmd, *args, **kwargs):
+        captured_kwargs.append(kwargs)
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    monkeypatch.setattr(files, "_ffmpeg_bin", lambda: "ffmpeg")
+    monkeypatch.setattr(files.subprocess, "run", fake_run)
+    files._extract_video_frame(tmp_path / "in.mp4", tmp_path / "out.jpg")
+    assert captured_kwargs and all(kw.get("creationflags") == 0x08000000 for kw in captured_kwargs)
+
+    captured_kwargs.clear()
+    monkeypatch.setattr(video_editor, "_ffmpeg_bin", lambda: "ffmpeg")
+    monkeypatch.setattr(video_editor.subprocess, "run", fake_run)
+    video_editor._probe_with_ffmpeg_stderr(tmp_path / "in.mp4")
+    assert captured_kwargs and all(kw.get("creationflags") == 0x08000000 for kw in captured_kwargs)

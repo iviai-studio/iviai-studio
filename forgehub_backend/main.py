@@ -3544,9 +3544,14 @@ async def delete_job(job_id: str, delete_files: bool = False):
     if delete_files:
         for o in rec.outputs:
             try:
-                delete_output_file(o.filename, o.subfolder)
+                await _delete_output_file_async(o.filename, o.subfolder)
             except FileNotFoundError:
                 pass
+            except PermissionError:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"File is currently in use and could not be deleted: {o.filename}",
+                )
             store.delete_media_item(o.filename, o.subfolder)
     store.delete_job(job_id)
     return {"ok": True}
@@ -4310,13 +4315,30 @@ async def library_remove_collection_items(
     return {"removed": removed}
 
 
+async def _delete_output_file_async(filename: str, subfolder: str = "") -> None:
+    """Delete an output file with short async retries for transient Windows file locks."""
+    delays = (0.05, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5)
+    for delay in delays:
+        try:
+            await asyncio.to_thread(delete_output_file, filename, subfolder)
+            return
+        except PermissionError:
+            await asyncio.sleep(delay)
+    await asyncio.to_thread(delete_output_file, filename, subfolder)
+
+
 @app.delete("/outputs/{filename}")
 async def delete_output(filename: str, subfolder: str = ""):
     try:
-        delete_output_file(filename, subfolder)
+        await _delete_output_file_async(filename, subfolder)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Output not found")
-    _get_store().delete_media_item(filename, subfolder)
+    except PermissionError:
+        raise HTTPException(
+            status_code=409,
+            detail=f"File is currently in use and could not be deleted: {filename}",
+        )
+    await asyncio.to_thread(_get_store().delete_media_item, filename, subfolder)
     return {"ok": True}
 
 

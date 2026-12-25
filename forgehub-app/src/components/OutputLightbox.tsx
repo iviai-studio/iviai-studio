@@ -181,6 +181,7 @@ export default function OutputLightbox({
   const [inputExistence, setInputExistence] = useState<Record<string, boolean>>({});
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const cacheRef = useRef<Map<string, OutputJobLookup>>(new Map());
   const reqIdRef = useRef(0);
   const inputReqIdRef = useRef(0);
@@ -453,6 +454,18 @@ export default function OutputLightbox({
       ? format(t.libraryDeleteFavoritesConfirm, 1)
       : `Delete ${output.filename}?`;
     if (!window.confirm(msg)) return;
+    const releaseMedia = (el: HTMLMediaElement | null) => {
+      if (!el) return;
+      try {
+        el.pause();
+        el.removeAttribute("src");
+        el.load();
+      } catch {
+        /* ignore */
+      }
+    };
+    releaseMedia(videoRef.current);
+    releaseMedia(audioRef.current);
     setDeleting(true);
     const currentKey = keyOf(output);
     const remaining = outputs.filter((o) => keyOf(o) !== currentKey);
@@ -466,6 +479,17 @@ export default function OutputLightbox({
       }
       onChanged?.();
     } catch {
+      const restoreMedia = (el: HTMLMediaElement | null) => {
+        if (!el) return;
+        try {
+          el.src = output.url;
+          el.load();
+        } catch {
+          /* ignore */
+        }
+      };
+      restoreMedia(videoRef.current);
+      restoreMedia(audioRef.current);
       /* parent surfaces errors */
     } finally {
       setDeleting(false);
@@ -615,7 +639,7 @@ export default function OutputLightbox({
           ) : isAudio(output.filename) ? (
             <div className="flex w-[min(70vw,540px)] flex-col items-center gap-4 rounded-xl border border-border bg-panel/90 px-6 py-8 shadow-[var(--shadow-pop)]">
               <Music size={40} className="text-accent" />
-              <audio src={output.url} controls autoPlay className="w-full" />
+              <audio ref={audioRef} src={output.url} controls autoPlay className="w-full" />
             </div>
           ) : (
             <div

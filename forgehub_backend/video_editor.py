@@ -18,6 +18,7 @@ from typing import Any, Literal
 from PIL import Image
 
 from forgehub_backend.config import SETTINGS
+from forgehub_backend.ffmpeg_manager import subprocess_no_window_kwargs
 from forgehub_backend.files import (
     PROJECT_SUFFIX,
     VIDEO_THUMB_EXTS,
@@ -95,6 +96,7 @@ def detect_hw_encoders() -> list[str]:
             encoding="utf-8",
             errors="replace",
             timeout=10,
+            **subprocess_no_window_kwargs(),
         )
         text = (listed.stdout or "") + "\n" + (listed.stderr or "")
         for short_name, codec_name in _HW_CODEC_MAP.items():
@@ -123,6 +125,7 @@ def detect_hw_encoders() -> list[str]:
                     capture_output=True,
                     text=True,
                     timeout=6,
+                    **subprocess_no_window_kwargs(),
                 )
                 if smoke.returncode == 0:
                     available.append(short_name)
@@ -245,6 +248,7 @@ def _probe_with_ffprobe(path: Path) -> dict[str, Any] | None:
             encoding="utf-8",
             errors="replace",
             timeout=20,
+            **subprocess_no_window_kwargs(),
         )
     except Exception:
         return None
@@ -310,6 +314,7 @@ def _probe_with_ffmpeg_stderr(path: Path) -> dict[str, Any] | None:
             encoding="utf-8",
             errors="replace",
             timeout=20,
+            **subprocess_no_window_kwargs(),
         )
     except Exception:
         return None
@@ -372,6 +377,7 @@ def _probe_audio_stderr(path: Path) -> dict[str, Any] | None:
             encoding="utf-8",
             errors="replace",
             timeout=20,
+            **subprocess_no_window_kwargs(),
         )
     except Exception:
         return None
@@ -446,6 +452,7 @@ def probe_audio(
                 encoding="utf-8",
                 errors="replace",
                 timeout=20,
+                **subprocess_no_window_kwargs(),
             )
             if proc.returncode == 0 and proc.stdout:
                 data = json.loads(proc.stdout)
@@ -1860,6 +1867,7 @@ class VideoRenderManager:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                **subprocess_no_window_kwargs(),
             )
             with self._lock:
                 self._procs[render_id] = proc
@@ -2124,6 +2132,7 @@ def generate_filmstrip_sprite(
             capture_output=True,
             text=True,
             timeout=30,
+            **subprocess_no_window_kwargs(),
         )
         if proc.returncode != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
             tmp.unlink(missing_ok=True)
@@ -2149,6 +2158,7 @@ def generate_filmstrip_sprite(
                 capture_output=True,
                 text=True,
                 timeout=15,
+                **subprocess_no_window_kwargs(),
             )
         if not tmp.is_file() or tmp.stat().st_size == 0:
             raise RuntimeError(f"Failed to generate filmstrip for '{filename}'")
@@ -2247,6 +2257,7 @@ def extract_video_frame(
                 capture_output=True,
                 text=True,
                 timeout=30,
+                **subprocess_no_window_kwargs(),
             )
             if proc.returncode == 0 and tmp_png.is_file() and tmp_png.stat().st_size > 0:
                 extracted = True

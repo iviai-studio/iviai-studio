@@ -1094,6 +1094,7 @@ export default function OutputsLibraryView({
       ? format(t.libraryDeleteFavoritesConfirm, 1)
       : `Delete ${o.filename}?`;
     if (!window.confirm(msg)) return;
+    setHoveredVideoKey(null);
     setBusyDeleteKey(k);
     try {
       await onDelete(o);
@@ -1326,6 +1327,7 @@ export default function OutputsLibraryView({
         ? format(t.libraryDeleteFavoritesConfirm, favCount)
         : `Delete ${targets.length} output${targets.length > 1 ? "s" : ""}?`;
     if (!window.confirm(msg)) return;
+    setHoveredVideoKey(null);
     setBatchBusy("delete");
     try {
       for (const o of targets) {
