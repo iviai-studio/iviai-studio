@@ -5,11 +5,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-25
+
 ### Added
 - **Resilient Update Checker & Windows Self-Updater (`forgehub_backend/updater.py`, `desktop_native.py`, `launcher.py`, `main.py`, `UpdateModal.tsx`, `App.tsx`, `SettingsDialog.tsx`, `api.ts`, `i18n.ts`, `tests/test_updater.py`)**: added `ETag` (`304`) + 6-hour cached GitHub Releases check with optional `github_token`, zero-rate-limit web redirect fallback on `HTTP 403`, and automatic dev-mode skip (`force=False`); added Windows frozen self-update (`POST /system/update-download`, `GET /system/update-status`, `POST /system/update-apply`) with mandatory `SHA256SUMS.txt` verification, dual-PID PowerShell atomic `.exe` swap + `.bak` rollback, `_MEI*`/`_PYI_*`/bundled-dir env cleanup, and automatic browser reload (falling back to Release Notes + manual download on non-Windows/dev/read-only environments); added discreet top banner (`Later` session dismiss + toast), `UpdateModal` (`Ignore this version`, active-jobs warning, Markdown release notes), highlighted **App** updates card at the top of **Settings → Visual & Interface** with startup auto-check toggle, and running version display in the System Tray tooltip/menu.
 - **Local Test Build Version Override (`iviai-studio-build.ps1`, `packaging/build_standalone.py`, `docs/RELEASING.md`)**: added `-Version <X.Y.Z>` / `--version-override <X.Y.Z>` to stamp temporary local test builds and automatically restore the repository SSoT version afterward.
 
 ### Fixed
+- **FFmpeg Console Windows & Locked Output Deletions (`05d4551`)**: hid FFmpeg console windows on Windows and added retry handling when deleting locked output files.
 - **Top-Level `App.tsx` i18n Context & Frozen Launcher Import Order (`App.tsx`, `launcher.py`)**: replaced `useT()` above `<LangContext.Provider>` with `translations[lang]` so top-level banners/headers honor the selected language, and moved `updater` import/cleanup after `configure_frozen_environment()` with stale `_MEIPASS` directory guards.
 
 ## [0.3.0] — 2026-12-25
