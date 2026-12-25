@@ -3403,7 +3403,11 @@ export default function App() {
                 role="switch"
                 aria-checked={livePreviewEnabled}
                 onClick={() => setLivePreviewEnabled((v) => !v)}
-                title={t.livePreviewToggleLabel}
+                title={
+                  workflow.provider === "comfy_cloud"
+                    ? t.livePreviewComfyCloudHint
+                    : t.livePreviewToggleLabel
+                }
                 className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-all duration-150 ${
                   livePreviewEnabled
                     ? "border-accent/60 bg-accent/15 text-accent"

@@ -404,6 +404,7 @@ export interface Translations {
   runpodFreeVram: string;
   runpodTerminatePod: string;
   livePreviewToggleLabel: string;
+  livePreviewComfyCloudHint: string;
   livePreviewStudioTitle: string;
   livePreviewStudioMode: string;
   livePreviewStudioSampler: string;
@@ -1569,6 +1570,7 @@ export const translations: Record<Language, Translations> = {
     runpodFreeVram: "Free VRAM",
     runpodTerminatePod: "Terminate",
     livePreviewToggleLabel: "Live Preview",
+    livePreviewComfyCloudHint: "Live Preview — On Comfy.org, depends on remote API frames or intermediate outputs (no step-by-step video preview)",
     livePreviewStudioTitle: "Live Preview",
     livePreviewStudioMode: "Mode",
     livePreviewStudioSampler: "Target sampler",
@@ -2716,6 +2718,7 @@ export const translations: Record<Language, Translations> = {
     runpodFreeVram: "Libera VRAM",
     runpodTerminatePod: "Termina",
     livePreviewToggleLabel: "Anteprima Live",
+    livePreviewComfyCloudHint: "Anteprima Live — Su Comfy.org dipende dai frame o output intermedi dell'API remota (nessun video passo-passo)",
     livePreviewStudioTitle: "Anteprima Live",
     livePreviewStudioMode: "Modalità",
     livePreviewStudioSampler: "Sampler target",
@@ -3863,6 +3866,7 @@ export const translations: Record<Language, Translations> = {
     runpodFreeVram: "Liberar VRAM",
     runpodTerminatePod: "Terminar",
     livePreviewToggleLabel: "Vista previa en vivo",
+    livePreviewComfyCloudHint: "Vista previa en vivo — En Comfy.org depende de fotogramas o salidas intermedias de la API remota (sin video paso a paso)",
     livePreviewStudioTitle: "Vista previa en vivo",
     livePreviewStudioMode: "Modo",
     livePreviewStudioSampler: "Sampler destino",
@@ -5010,6 +5014,7 @@ export const translations: Record<Language, Translations> = {
     runpodFreeVram: "Limpar VRAM",
     runpodTerminatePod: "Terminar",
     livePreviewToggleLabel: "Live Preview",
+    livePreviewComfyCloudHint: "Live Preview — No Comfy.org, depende dos quadros ou saídas intermediárias da API remota (sem vídeo passo-passo)",
     livePreviewStudioTitle: "Live Preview",
     livePreviewStudioMode: "Modo",
     livePreviewStudioSampler: "Sampler alvo",

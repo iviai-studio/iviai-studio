@@ -28,7 +28,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from forgehub_backend.comfy_cloud_client import COMFY_CLOUD_DEFAULT_URL, ComfyCloudClient
+from forgehub_backend.comfy_cloud_client import (
+    COMFY_CLOUD_DEFAULT_URL,
+    TERMINAL_JOB_STATES,
+    ComfyCloudClient,
+    _NonRetryableSSEError,
+    _RetryableSSEError,
+)
 from forgehub_backend.config import SETTINGS, is_direct_url, runpod_base_url_for
 from forgehub_backend.files import (
     DownloadCancelledError,
@@ -520,6 +526,11 @@ def _normalize_comfy_cloud_status(raw: dict[str, Any], client: ComfyCloudClient)
         normalized["delayTime"] = delay_time
     if exec_time is not None:
         normalized["executionTime"] = exec_time
+    if mapped == "IN_PROGRESS" and isinstance(raw.get("progress"), dict):
+        polled_prog = ComfyCloudClient.map_sse_event_to_progress("progress", raw["progress"])
+        if polled_prog is not None:
+            polled_prog["_preserve_progress"] = True
+            normalized["progress"] = polled_prog
     return normalized
 
 
@@ -581,6 +592,8 @@ class RunPodServerlessBackend:
         self._job_gpu_rate: dict[str, float] = {}
         self._job_progress: dict[str, JobProgress] = {}
         self._job_preview_seq: dict[str, int] = {}
+        self._preview_disabled_jobs: set[str] = set()
+        self._job_events_urls: dict[str, str] = {}
         self._sse_tasks: dict[str, asyncio.Task] = {}
         self._endpoint_rates: dict[str, float] = {}
         self._job_meta: dict[str, dict[str, Any]] = {}
@@ -666,6 +679,8 @@ class RunPodServerlessBackend:
         self._job_gpu_rate.clear()
         self._job_progress.clear()
         self._job_preview_seq.clear()
+        self._preview_disabled_jobs.clear()
+        self._job_events_urls.clear()
         for t in self._sse_tasks.values():
             t.cancel()
         self._sse_tasks.clear()
@@ -732,6 +747,8 @@ class RunPodServerlessBackend:
         self._job_gpu_rate.pop(job_id, None)
         self._job_progress.pop(job_id, None)
         self._job_preview_seq.pop(job_id, None)
+        self._preview_disabled_jobs.discard(job_id)
+        self._job_events_urls.pop(job_id, None)
         sse_task = self._sse_tasks.pop(job_id, None)
         if sse_task and not sse_task.done():
             sse_task.cancel()
@@ -767,13 +784,23 @@ class RunPodServerlessBackend:
                     return {"stage": "executing", "message": out.strip()[:200]}
         return None
 
+    def _is_preview_disabled(self, job_id: str) -> bool:
+        if job_id in self._preview_disabled_jobs:
+            return True
+        meta_inputs = (self._job_meta.get(job_id) or {}).get("inputs") or {}
+        if meta_inputs.get("_live_preview_disabled") is True:
+            self._preview_disabled_jobs.add(job_id)
+            return True
+        return False
+
     async def _ingest_progress(self, job_id: str, raw: dict[str, Any] | None) -> None:
         if not isinstance(raw, dict):
             return
         prev_existing = self._job_progress.get(job_id)
-        preview_model: JobLivePreview | None = prev_existing.preview if prev_existing else None
+        preview_disabled = self._is_preview_disabled(job_id)
+        preview_model: JobLivePreview | None = None if preview_disabled else (prev_existing.preview if prev_existing else None)
 
-        raw_prev = raw.get("preview")
+        raw_prev = None if preview_disabled else raw.get("preview")
         if isinstance(raw_prev, dict):
             seq = int(raw_prev.get("seq") or 0)
             last_seq = self._job_preview_seq.get(job_id, 0)
@@ -783,16 +810,27 @@ class RunPodServerlessBackend:
                 data_bytes: bytes | None = None
                 b64_val = raw_prev.get("b64")
                 url_val = raw_prev.get("url")
+                if not url_val and raw_prev.get("asset_id") and self._provider_for_job(job_id) == "comfy_cloud":
+                    cc_client = self._comfy_client_for(self._endpoint_for_job(job_id))
+                    url_val = cc_client.asset_content_url(str(raw_prev["asset_id"]))
                 if isinstance(b64_val, str) and b64_val:
                     try:
                         data_bytes = base64.b64decode(b64_val)
                     except Exception:
                         data_bytes = None
                 elif isinstance(url_val, str) and url_val:
+                    req_headers: dict[str, str] | None = None
+                    if self._provider_for_job(job_id) == "comfy_cloud":
+                        cc_client = self._comfy_client_for(self._endpoint_for_job(job_id))
+                        if url_val.startswith("/"):
+                            p_url = urllib.parse.urlsplit(cc_client.base_url)
+                            url_val = f"{p_url.scheme}://{p_url.netloc}{url_val}"
+                        if cc_client.api_key and url_val.startswith(cc_client.base_url):
+                            req_headers = cc_client.auth_headers()
                     try:
                         import aiohttp
                         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as sess:
-                            async with sess.get(url_val) as resp:
+                            async with sess.get(url_val, headers=req_headers) as resp:
                                 if resp.ok:
                                     data_bytes = await resp.read()
                     except Exception:
@@ -890,28 +928,68 @@ class RunPodServerlessBackend:
     async def _listen_comfy_cloud_sse(self, job_id: str, endpoint_id: str) -> None:
         cc_client = self._comfy_client_for(endpoint_id)
         preview_seq = self._job_preview_seq.get(job_id, 0)
-        try:
-            async for ev_type, data in cc_client.stream_job_events(job_id):
-                if ev_type == "status" and str(data.get("status") or "").lower() in (
-                    "completed",
-                    "failed",
-                    "cancelled",
-                    "error",
-                ):
+        terminal_states = TERMINAL_JOB_STATES | {"cancel", "cancelled"}
+        backoff = 1.0
+        while job_id not in self._cancelled_jobs:
+            rec = self.store.get_job(job_id, check_files=False)
+            if rec is not None and rec.status in ("success", "error", "cancelled"):
+                return
+            opened = time.monotonic()
+            try:
+                events_url = self._job_events_urls.get(job_id)
+                stream_iter = (
+                    cc_client.stream_job_events(job_id, events_url=events_url)
+                    if events_url
+                    else cc_client.stream_job_events(job_id)
+                )
+                async for ev_type, data in stream_iter:
+                    if ev_type == "status" and str(data.get("status") or "").strip().lower() in terminal_states:
+                        return
+                    if ev_type == "error":
+                        err_obj = data.get("error") if isinstance(data.get("error"), dict) else data
+                        err_code = str(err_obj.get("code") or "").strip().lower()
+                        if err_code in ("job_not_found", "not_found", "forbidden", "unauthorized"):
+                            return
+                        continue
+                    if ev_type in ("preview", "output"):
+                        if self._is_preview_disabled(job_id):
+                            continue
+                        preview_seq = max(preview_seq, self._job_preview_seq.get(job_id, 0)) + 1
+                        mapped = ComfyCloudClient.map_sse_event_to_progress(
+                            ev_type, data, preview_seq=preview_seq
+                        )
+                    else:
+                        mapped = ComfyCloudClient.map_sse_event_to_progress(ev_type, data)
+                    if mapped is not None:
+                        await self._ingest_progress(job_id, mapped)
+                # Stream ended cleanly without a terminal status event
+                rec = self.store.get_job(job_id, check_files=False)
+                if rec is None or rec.status in ("success", "error", "cancelled") or not self._auto_monitor:
                     return
-                if ev_type == "preview":
-                    preview_seq += 1
-                    mapped = ComfyCloudClient.map_sse_event_to_progress(
-                        ev_type, data, preview_seq=preview_seq
-                    )
-                else:
-                    mapped = ComfyCloudClient.map_sse_event_to_progress(ev_type, data)
-                if mapped is not None:
-                    await self._ingest_progress(job_id, mapped)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            return
+            except asyncio.CancelledError:
+                raise
+            except _NonRetryableSSEError:
+                return
+            except _RetryableSSEError as exc:
+                rec = self.store.get_job(job_id, check_files=False)
+                if rec is None or rec.status in ("success", "error", "cancelled") or not self._auto_monitor:
+                    return
+                await asyncio.sleep(exc.retry_after or backoff)
+                backoff = min(backoff * 2.0, 15.0)
+                continue
+            except Exception:
+                rec = self.store.get_job(job_id, check_files=False)
+                if rec is None or rec.status in ("success", "error", "cancelled") or not self._auto_monitor:
+                    return
+                if (time.monotonic() - opened) >= 30.0:
+                    backoff = 1.0
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2.0, 15.0)
+                continue
+            if (time.monotonic() - opened) >= 30.0:
+                backoff = 1.0
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2.0, 15.0)
 
     def _start_monitor(self, job_id: str, initial_delay: float | None = None) -> None:
         if not self._auto_monitor:
@@ -939,6 +1017,8 @@ class RunPodServerlessBackend:
         for job in active:
             self._job_endpoints[job.job_id] = job.endpoint_id
             self._job_providers[job.job_id] = job.provider or "runpod"
+            if (job.inputs or {}).get("_live_preview_disabled") is True:
+                self._preview_disabled_jobs.add(job.job_id)
             if job.batch_id:
                 self._job_batches[job.job_id] = job.batch_id
             self._job_meta[job.job_id] = {
@@ -979,7 +1059,10 @@ class RunPodServerlessBackend:
             if ":" not in key:
                 payload[key] = value
         uploaded_asset_ids: list[str] = []
+        raw_lp = payload.get("live_preview")
+        lp_disabled = raw_lp is False or (isinstance(raw_lp, dict) and raw_lp.get("enabled") is False)
         if provider == "comfy_cloud":
+            payload.pop("live_preview", None)
             patched = _apply_parameters(workflow, graph_params)
             bypass_ids = payload.pop("bypass_nodes", None)
             if bypass_ids:
@@ -999,11 +1082,16 @@ class RunPodServerlessBackend:
                 uploaded_asset_ids=uploaded_asset_ids,
             )
             payload.pop("prune_unfed_image_loaders", None)
+            cc_extra: dict[str, Any] = {}
             if send_partner_key and cc_client.api_key:
+                cc_extra["api_key_comfy_org"] = cc_client.api_key
+            if lp_disabled:
+                cc_extra["preview_method"] = "none"
+            if cc_extra:
                 resp = await cc_client.submit_job(
                     patched,
                     idempotency_key=f"fh-{uuid.uuid4().hex}",
-                    extra_data={"api_key_comfy_org": cc_client.api_key},
+                    extra_data=cc_extra,
                 )
             else:
                 resp = await cc_client.submit_job(
@@ -1013,12 +1101,17 @@ class RunPodServerlessBackend:
             job_id = str(resp.get("id") or resp.get("job_id") or "")
             if not job_id:
                 raise RuntimeError(f"Comfy Cloud /api/v2/jobs did not return a job id: {resp}")
+            urls_obj = resp.get("urls") if isinstance(resp.get("urls"), dict) else {}
+            events_url = str(urls_obj.get("events") or "").strip()
+            if events_url:
+                self._job_events_urls[job_id] = events_url
             endpoint_id = base_url
         else:
             if public_endpoint:
                 # Public Endpoints take the declared input fields only — no graph,
                 # no bypass groups, no empty optional fields.
                 payload.pop("bypass_nodes", None)
+                payload.pop("live_preview", None)
                 for internal_key in ("workflow", "job_name"):
                     payload.pop(internal_key, None)
                 payload = {k: v for k, v in payload.items() if v is not None and v != ""}
@@ -1049,6 +1142,11 @@ class RunPodServerlessBackend:
             inputs_dict["_remote_cleanup"] = cleanup_mode
             if cleanup_mode == "all" and uploaded_asset_ids:
                 inputs_dict["_remote_input_asset_ids"] = list(uploaded_asset_ids)
+            meta_dict["inputs"] = inputs_dict
+        if lp_disabled:
+            self._preview_disabled_jobs.add(job_id)
+            inputs_dict = dict(meta_dict.get("inputs") or {})
+            inputs_dict["_live_preview_disabled"] = True
             meta_dict["inputs"] = inputs_dict
         if meta_dict:
             self._job_meta[job_id] = meta_dict

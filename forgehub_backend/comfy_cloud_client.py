@@ -14,6 +14,23 @@ COMFY_CLOUD_DEFAULT_URL = "https://cloud.comfy.org"
 TERMINAL_JOB_STATES = {"completed", "succeeded", "error", "failed", "cancelled", "canceled", "expired"}
 
 
+class _NonRetryableSSEError(RuntimeError):
+    """SSE HTTP error where reconnecting cannot succeed (401/403/404/501)."""
+
+    def __init__(self, message: str, *, status: int):
+        super().__init__(message)
+        self.status = status
+
+
+class _RetryableSSEError(RuntimeError):
+    """Transient SSE HTTP error (429/5xx) eligible for backoff retry."""
+
+    def __init__(self, message: str, *, status: int, retry_after: float | None = None):
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+
+
 class ComfyCloudClient:
     """Async client wrapping Comfy API v2 (jobs/assets) and v1 Cloud API (user/userdata/object_info)."""
 
@@ -312,34 +329,78 @@ class ComfyCloudClient:
         resp = await self._request("POST", f"/api/v2/jobs/{encoded}/cancel")
         return resp if isinstance(resp, dict) else {"result": resp}
 
-    async def stream_job_events(self, job_id: str):
+    async def stream_job_events(self, job_id: str, events_url: str | None = None):
         """Yield (event_type, data_dict) from GET /api/v2/jobs/{id}/events (SSE)."""
         encoded = urllib.parse.quote(job_id, safe="")
+        if events_url and (events_url.startswith("http://") or events_url.startswith("https://")):
+            target_url = events_url
+        elif events_url and events_url.startswith("/"):
+            parsed = urllib.parse.urlsplit(self.base_url)
+            origin = f"{parsed.scheme}://{parsed.netloc}"
+            target_url = f"{origin}{events_url}"
+        else:
+            target_url = f"{self.base_url}/api/v2/jobs/{encoded}/events"
+
         headers = {**self.auth_headers(), "Accept": "text/event-stream"}
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=None, sock_read=60),
             headers=headers,
+            read_bufsize=4 * 1024 * 1024,
         ) as sess:
-            async with sess.get(f"{self.base_url}/api/v2/jobs/{encoded}/events") as resp:
+            async with sess.get(target_url) as resp:
+                if resp.status in (401, 403, 404, 501):
+                    raise _NonRetryableSSEError(f"SSE HTTP {resp.status}", status=resp.status)
+                if resp.status == 429:
+                    ra_raw = resp.headers.get("Retry-After")
+                    ra_val: float | None = None
+                    if ra_raw:
+                        try:
+                            ra_val = max(1.0, min(30.0, float(ra_raw)))
+                        except ValueError:
+                            ra_val = None
+                    raise _RetryableSSEError("SSE HTTP 429", status=429, retry_after=ra_val or 3.0)
                 if not resp.ok:
-                    return
+                    raise _RetryableSSEError(f"SSE HTTP {resp.status}", status=resp.status)
+
                 ev_type = ""
+                data_lines: list[str] = []
+
+                def _flush_frame() -> tuple[str, dict[str, Any]] | None:
+                    nonlocal ev_type
+                    if not data_lines:
+                        ev_type = ""
+                        return None
+                    raw_json = "\n".join(data_lines)
+                    data_lines.clear()
+                    cur_ev = ev_type
+                    ev_type = ""
+                    try:
+                        parsed_data = json.loads(raw_json)
+                        if isinstance(parsed_data, dict):
+                            return (cur_ev or str(parsed_data.get("type") or ""), parsed_data)
+                    except Exception:
+                        return None
+                    return None
+
                 while not resp.content.at_eof():
                     raw_line = await resp.content.readline()
                     if not raw_line:
                         break
                     line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line.startswith(":"):
+                        continue
                     if not line:
-                        ev_type = ""
+                        frame = _flush_frame()
+                        if frame is not None:
+                            yield frame
                     elif line.startswith("event:"):
                         ev_type = line[6:].strip()
                     elif line.startswith("data:"):
-                        try:
-                            data = json.loads(line[5:].strip())
-                            if isinstance(data, dict):
-                                yield (ev_type or str(data.get("type") or ""), data)
-                        except Exception:
-                            pass
+                        data_lines.append(line[5:].lstrip(" "))
+
+                tail_frame = _flush_frame()
+                if tail_frame is not None:
+                    yield tail_frame
 
     @staticmethod
     def map_sse_event_to_progress(
@@ -382,6 +443,37 @@ class ComfyCloudClient:
                     "updated_at": time.time(),
                 },
             }
+        if event_type == "output":
+            out_type = str(data.get("type") or data.get("kind") or "").lower()
+            mime_type = str(data.get("content_type") or data.get("mime_type") or "")
+            mt_low = mime_type.lower()
+            if out_type not in ("image", "video") and not mt_low.startswith(("image/", "video/")):
+                return None
+            url_val = data.get("url") or data.get("download_url")
+            asset_id = data.get("id") or data.get("asset_id")
+            raw_b64 = data.get("data_base64") or data.get("b64")
+            if not (isinstance(url_val, str) and url_val) and not (isinstance(asset_id, str) and asset_id) and not (isinstance(raw_b64, str) and raw_b64):
+                return None
+            media_type = "video" if (out_type == "video" or any(x in mt_low for x in ("video/", "mp4", "webm"))) else "image"
+            if not mime_type:
+                mime_type = "video/mp4" if media_type == "video" else "image/png"
+            node_raw = data.get("node_id") if data.get("node_id") not in (None, "") else data.get("node")
+            return {
+                "_preserve_progress": True,
+                "stage": "executing",
+                "node_id": str(node_raw) if node_raw not in (None, "") else None,
+                "node_type": data.get("node_type") or data.get("current_node_class"),
+                "updated_at": time.time(),
+                "preview": {
+                    "seq": int(data.get("seq") or preview_seq or 1),
+                    "media_type": media_type,
+                    "mime_type": mime_type,
+                    "b64": raw_b64 if isinstance(raw_b64, str) and raw_b64 else None,
+                    "url": str(url_val) if isinstance(url_val, str) and url_val else None,
+                    "asset_id": str(asset_id) if isinstance(asset_id, str) and asset_id else None,
+                    "updated_at": time.time(),
+                },
+            }
         if event_type in ("progress", "executing", "execution_start"):
             # Comfy Cloud API v2 uses {value: 0..1, step, steps, current_node, nodes_done, nodes_total};
             # legacy WS-style events use {value, max, node}. Support both seamlessly.
@@ -411,7 +503,7 @@ class ComfyCloudClient:
                 else (data.get("node") if data.get("node") not in (None, "") else data.get("node_id"))
             )
             node_id = str(node_raw) if node_raw not in (None, "") else None
-            node_type = data.get("node_type")
+            node_type = data.get("node_type") or data.get("current_node_class")
             nodes_done = int(data["nodes_done"]) if isinstance(data.get("nodes_done"), (int, float)) else None
             nodes_total = int(data["nodes_total"]) if isinstance(data.get("nodes_total"), (int, float)) else None
 
@@ -423,8 +515,15 @@ class ComfyCloudClient:
             elif node_id:
                 default_msg = f"Node {node_id}"
 
+            stage = "executing"
+            if event_type == "progress":
+                if node_type and step is None and "Sampler" not in str(node_type) and not str(node_type).startswith("KSampler"):
+                    stage = "executing"
+                else:
+                    stage = "sampling"
+
             return {
-                "stage": "sampling" if event_type == "progress" else "executing",
+                "stage": stage,
                 "node_id": node_id,
                 "node_type": node_type,
                 "step": step,

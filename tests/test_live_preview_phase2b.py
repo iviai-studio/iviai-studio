@@ -90,3 +90,103 @@ async def test_preview_ingestion_serving_cleanup_and_storage_summary(tmp_path, m
     # Cleanup removes preview directory
     backend._cleanup_job_runtime("job-pv")
     assert not (tmp_path / "previews" / "job-pv").exists()
+
+
+@pytest.mark.asyncio
+async def test_live_preview_disabled_propagates_and_suppresses_ingestion(tmp_path, monkeypatch):
+    from forgehub_backend.main import _submit_single_job
+    from forgehub_backend.models import ExecuteRequest, WorkflowMeta
+    from forgehub_backend.job_store import JobStore
+
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    store = JobStore(tmp_path / "jobs.db")
+    captured_payloads = []
+
+    class FakeRunPodClient:
+        async def run(self, payload):
+            captured_payloads.append(dict(payload))
+            return "job-lp-off"
+
+    backend = RunPodServerlessBackend(client=FakeRunPodClient(), store=store, auto_monitor=False)
+    monkeypatch.setattr(backend, "_client_for", lambda ep: FakeRunPodClient())
+    meta = WorkflowMeta(id="wf-auto", name="WF Auto", schema_version=2, parameters=[])
+    wf = {"1": {"class_type": "KSampler", "inputs": {}}}
+
+    jid = await _submit_single_job(
+        backend,
+        wf,
+        meta,
+        ExecuteRequest(workflow_id="wf-auto", live_preview=False),
+        "ep-1",
+    )
+    assert jid == "job-lp-off"
+    assert captured_payloads[0]["live_preview"] == {"enabled": False}
+
+    # Ingesting progress with preview bytes must keep step/pct but drop preview
+    fake_jpeg = b"\xff\xd8\xff\xe0FAKEJPEG"
+    await backend._ingest_progress(
+        jid,
+        {
+            "stage": "sampling",
+            "step": 4,
+            "total_steps": 10,
+            "progress_pct": 40,
+            "preview": {
+                "seq": 1,
+                "media_type": "image",
+                "mime_type": "image/jpeg",
+                "b64": base64.b64encode(fake_jpeg).decode(),
+            },
+        },
+    )
+    prog = backend.get_progress(jid)
+    assert prog is not None
+    assert prog.progress_pct == 40
+    assert prog.preview is None
+
+    # Public endpoint must never receive live_preview in payload
+    captured_payloads.clear()
+    meta_pub = WorkflowMeta(id="wf-pub", name="WF Pub", schema_version=2, public_endpoint=True, parameters=[])
+    await _submit_single_job(
+        backend,
+        {},
+        meta_pub,
+        ExecuteRequest(workflow_id="wf-pub", live_preview=False),
+        "ep-pub",
+    )
+    assert "live_preview" not in captured_payloads[0]
+
+
+@pytest.mark.asyncio
+async def test_comfy_cloud_live_preview_disabled_sends_preview_method_none(tmp_path, monkeypatch):
+    from forgehub_backend.main import _submit_single_job
+    from forgehub_backend.models import ExecuteRequest, WorkflowMeta
+    from forgehub_backend.job_store import JobStore
+
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "comfy_cloud_api_key", "comfyui_key")
+    monkeypatch.setattr(SETTINGS, "comfy_cloud_base_url", "https://cloud.comfy.org")
+    store = JobStore(tmp_path / "jobs.db")
+    backend = RunPodServerlessBackend(store=store, auto_monitor=False)
+    submitted = []
+
+    class FakeCC:
+        api_key = "comfyui_key"
+        base_url = "https://cloud.comfy.org"
+
+        async def submit_job(self, prompt_graph, idempotency_key=None, extra_data=None):
+            submitted.append(extra_data)
+            return {"id": "cc-lp-off"}
+
+    monkeypatch.setattr(backend, "_comfy_client_for", lambda base_url: FakeCC())
+    meta = WorkflowMeta(id="cc-wf", name="CC WF", provider="comfy_cloud", parameters=[])
+    jid = await _submit_single_job(
+        backend,
+        {"1": {"class_type": "KSampler", "inputs": {}}},
+        meta,
+        ExecuteRequest(workflow_id="cc-wf", live_preview=False),
+        "",
+    )
+    assert jid == "cc-lp-off"
+    assert submitted[0] == {"preview_method": "none"}
+    assert backend._is_preview_disabled(jid) is True

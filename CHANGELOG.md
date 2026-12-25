@@ -5,6 +5,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+- **End-to-End Live Preview Toggle (`forgehub_backend/main.py`, `executor.py`, `tests/test_live_preview_phase2b.py`)**: propagated `request.live_preview` across both auto-mode (`meta.live_preview is None`) and configured workflows as well as batch runs (`_make_batch_submitter`), explicitly emitting `{"enabled": False}` to RunPod workers (stripped for `public_endpoint`), passing `extra_data.preview_method = "none"` on Comfy Cloud, and suppressing local preview ingestion (persisted via `_live_preview_disabled`) while keeping step/progress telemetry intact.
+- **Comfy Cloud API v2 SSE Resilience, `event: output` & Polling Progress (`forgehub_backend/comfy_cloud_client.py`, `executor.py`, `App.tsx`, `i18n.ts`, `tests/test_comfy_cloud_sse.py`)**: added automatic SSE reconnection with exponential backoff and `Retry-After` handling until terminal API v2 states (`succeeded`, `canceled`, `failed`, `expired`), increased `aiohttp` `read_bufsize` to `4 MB` with multi-line frame parsing and `urls.events` resolution, mapped `event: output` (intermediate image/video assets with authenticated download) and `current_node_class` → `node_type`, preserved `raw["progress"]` during HTTP polling fallback, and added a 4-locale contextual tooltip on the Live Preview toggle for `comfy_cloud` workflows.
+
 ## [0.4.1] — 2026-12-25
 
 ### Added

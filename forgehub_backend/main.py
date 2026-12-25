@@ -3295,14 +3295,22 @@ async def _submit_single_job(
         else SETTINGS.comfy_cloud_remote_cleanup
     )
 
-    if meta.live_preview and meta.live_preview.enabled:
-        lp_active = (
-            bool(request.live_preview)
-            if request.live_preview is not None
-            else bool(meta.live_preview.default_on)
-        )
-        if lp_active:
-            job_input["live_preview"] = meta.live_preview.model_dump()
+    if meta.live_preview is not None:
+        if not meta.live_preview.enabled:
+            lp_active = False
+        else:
+            lp_active = (
+                bool(request.live_preview)
+                if request.live_preview is not None
+                else bool(meta.live_preview.default_on)
+            )
+            if lp_active:
+                job_input["live_preview"] = meta.live_preview.model_dump()
+    else:
+        lp_active = bool(request.live_preview) if request.live_preview is not None else True
+
+    if not lp_active:
+        job_input["live_preview"] = {"enabled": False}
 
     raw_prompt_str, expanded_prompt_str = _resolve_prompt_metadata(
         meta, raw_parameters, job_params, node_params
@@ -3383,6 +3391,7 @@ def _make_batch_submitter(catalog: WorkflowCatalog, backend, batch: BatchRecord)
         media_slots=dict(req_data.get("media_slots") or {}),
         extra_data=dict(req_data.get("extra_data") or {}),
         client_id=req_data.get("client_id"),
+        live_preview=req_data.get("live_preview"),
         prompt_translation=(
             PromptTranslation.model_validate(req_data["prompt_translation"])
             if req_data.get("prompt_translation")
@@ -3458,6 +3467,8 @@ async def execute(request: ExecuteRequest) -> ExecuteResponse:
             "extra_data": dict(request.extra_data or {}),
             "client_id": request.client_id,
             "ephemeral_v2": request.ephemeral_v2,
+            "live_preview": request.live_preview,
+            "prompt_translation": request.prompt_translation.model_dump() if request.prompt_translation else None,
         },
     )
     submit_fn = _make_batch_submitter(catalog, backend, batch)
