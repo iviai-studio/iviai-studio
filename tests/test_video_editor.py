@@ -2,6 +2,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from forgehub_backend.config import SETTINGS
@@ -927,6 +928,21 @@ def test_video_editor_static_image_ken_burns_and_xfade_with_video(tmp_path: Path
         assert info["has_audio"] is True
 
 
+def _ffmpeg_has_filter(name: str) -> bool:
+    try:
+        res = subprocess.run(
+            [_ffmpeg_bin(), "-hide_banner", "-filters"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        return f" {name} " in (res.stdout or "")
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not _ffmpeg_has_filter("drawtext"), reason="ffmpeg build lacks drawtext filter")
 def test_video_editor_text_overlay_drawtext(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
     outputs = tmp_path / "outputs"
@@ -1128,6 +1144,7 @@ def test_video_editor_gif_webp_export_and_capabilities(tmp_path: Path, monkeypat
         assert by_name["sticker_webp.webp"]["has_editor_project"] is True
 
 
+@pytest.mark.skipif(not _ffmpeg_has_filter("drawtext"), reason="ffmpeg build lacks drawtext filter")
 def test_video_editor_phase3_project_roundtrip(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
     outputs = tmp_path / "outputs"

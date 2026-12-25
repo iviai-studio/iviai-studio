@@ -13,7 +13,7 @@ from forgehub_backend.workflow_catalog import WorkflowCatalog, resolve_workflow_
 
 
 def test_mmh3_twopass_v2_has_sidecar_doc_and_endpoint():
-    catalog = WorkflowCatalog()
+    catalog = WorkflowCatalog(Path(__file__).resolve().parent.parent / "workflows")
     found = catalog.get_workflow("mmh3-twopass-v2")
     assert found is not None
     _, meta = found
