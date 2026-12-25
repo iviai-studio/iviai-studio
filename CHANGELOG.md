@@ -5,6 +5,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-25
+
 ### Added
 - **PyInstaller Bootloader Splash Screen & Startup Optimizations (`packaging/build_standalone.py`, `forgehub_backend/launcher.py`, `forgehub_backend/main.py`, `tests/test_launcher_and_native.py`)**: added `render_splash_image()` and `patch_spec_splash()` to embed a branded `520×310` PNG splash screen (`#0b0f1b`, gradient bar, centered logo, version footer) into Windows/Linux standalone builds (with `--no-splash` opt-out and automatic macOS skip), wired `pyi_splash` status updates and safe close guards across all `launcher.py` boot paths, switched `is_backend_running()` from `/wildcards` to `/health` with `150 ms` readiness polling, and decoupled `resume_active_jobs()`, `resume_active_batches()`, and `cleanup_expired_renders` into a background `lifespan` task while keeping `migrate_legacy_outputs` and `sync_media_index` awaited.
 - **Runtime `app_version` Exposure (`forgehub_backend/main.py`, `forgehub-app/src/api.ts`, `App.tsx`, `SettingsDialog.tsx`)**: exposed `app_version: APP_VERSION` on `GET /config` and `GET /settings` and consumed it in the Status Bar, About & License tab, and Updates card so the UI always displays the live running version.
