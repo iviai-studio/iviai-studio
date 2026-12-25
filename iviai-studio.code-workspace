@@ -5,6 +5,9 @@
 		},
 		{
 			"path": "../iviai-server"
+		},
+		{
+			"path": "../IVIai-studio-new-logos"
 		}
 	],
 	"settings": {}

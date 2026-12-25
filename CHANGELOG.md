@@ -3,7 +3,10 @@
 All notable changes to ForgeHub are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.2.11] — Unreleased
+## [0.1.0] — Unreleased
+
+### Changed
+- **IVIai Studio Visual Identity, Artifact Naming & Version Reset (`0.1.0`)**: consolidated master `IVIai-studio-{dark,light}.{svg,png}` assets into `img/`, updated `forgehub-app/public/iviai-logo-{dark,light}.svg`, regenerated `img/logo-text.png`, `img/banner.png`, `forgehub-app/src/assets/background.jpg`, and `img/background.jpg` with the uppercase `IVI` wordmark, removed legacy `img/banner.jpeg`, standardized user-visible text to `IVIai Studio` across UI (`index.html`, `splash.html`, 4-locale `i18n.ts`, components, `package.json`), system tray (`launcher.py`), console scripts (`iviai-studio.bat`, `iviai-studio-build.ps1`), and docs (`README.md`, `NOTICE`), renamed generated executables/artifacts to `IVIai-Studio-*`, and reset app/backend version from `0.2.11`/`0.1.13` to `0.1.0`.
 
 ### Added
 - **RunPod Control Center Settings Tab, Ephemeral Pod UX & Endpoint Lifecycle Polish (`config.py`, `main.py`, `runpod_client.py`, `executor.py`, `api.ts`, `i18n.ts`, `App.tsx`, `SettingsDialog.tsx`, `CreateComputeModal.tsx`, `RunpodControlCenterView.tsx`, `tests/test_runpod_control_phase3.py`)**: added a dedicated **RunPod Control Center** Settings tab (`runpod_control`) with configurable defaults (`Container Disk` defaulting to `15 GB`, `minCuda`, RunPod datacenters combo, default `MODEL_PROFILES`, Serverless workers/timeouts/FlashBoot, and low-balance warning days) plus relocated Download Acceleration & Docker Registry Auth; auto-adjusted ephemeral `Pod Volume` and new `Network Volume` GB sizes on profile toggle; enforced Network/Global Volume on Serverless; added automatic non-terminating boot-download monitoring, `COMFY_PREP_TIMEOUT_S` injection, and concurrent-download `409` protection on ephemeral Pods; cleared `runpod_endpoint_id` automatically on active Pod/Serverless deletion; and added instant forced readiness checks on Workflows tab switch with distinct banners for missing endpoint, offline Pod, ComfyUI failure, and active preparation.

@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
-APP_VERSION = os.getenv("IVIAI_APP_VERSION", "0.2.11").strip() or "0.2.11"
+APP_VERSION = os.getenv("IVIAI_APP_VERSION", "0.1.0").strip() or "0.1.0"
 _RELEASES_API_URL = "https://api.github.com/repos/iviai-studio/iviai-studio/releases/latest"
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 

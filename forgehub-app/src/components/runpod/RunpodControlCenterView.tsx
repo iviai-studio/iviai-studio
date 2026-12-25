@@ -1970,7 +1970,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                                   checked={svCfgSyncLocal}
                                   onChange={(e) => setSvCfgSyncLocal(e.target.checked)}
                                 />
-                                <span>Também definir o máximo local de jobs simultâneos do IVIAI Studio para este valor</span>
+                                <span>Também definir o máximo local de jobs simultâneos do IVIai Studio para este valor</span>
                               </label>
                             )}
 

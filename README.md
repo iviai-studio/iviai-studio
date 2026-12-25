@@ -1,7 +1,7 @@
-# IVIAI Studio
+# IVIai Studio
 
 <p align="center">
-  <img src="img/banner.png" alt="IVIAI Studio" width="760" />
+  <img src="img/banner.png" alt="IVIai Studio" width="760" />
 </p>
 
 [![Website](https://img.shields.io/badge/website-iviai.org-2ce5df)](https://iviai.org)
@@ -10,7 +10,7 @@
 [![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20React%20%2B%20Electron-9d63f5)](#-quick-start-from-source)
 [![License](https://img.shields.io/badge/license-BSL%201.1%20%E2%86%92%20Apache%202.0-orange)](LICENSE)
 
-**IVIAI Studio** (*Image, Video and Audio AI Studio*) is a desktop and web application for orchestrating **ComfyUI** workflows across **RunPod Serverless**, **RunPod Pods**, **RunPod Public Endpoints**, and **Comfy Cloud** — with autonomous job/batch queues, live SSE previews, a built-in RunPod Control Center, FTS5 media library, local timeline video editor, wildcard prompt expansion, QwenVL prompt enhancer, and bidirectional prompt translator.
+**IVIai Studio** (*Image, Video and Audio AI Studio*) is a desktop and web application for orchestrating **ComfyUI** workflows across **RunPod Serverless**, **RunPod Pods**, **RunPod Public Endpoints**, and **Comfy Cloud** — with autonomous job/batch queues, live SSE previews, a built-in RunPod Control Center, FTS5 media library, local timeline video editor, wildcard prompt expansion, QwenVL prompt enhancer, and bidirectional prompt translator.
 
 Companion server repositories:
 - **[iviai-server](https://github.com/iviai-studio/iviai-server)** — V2-only multi-model ComfyUI server (`ghcr.io/iviai-studio/iviai-server` · `marcoscmonteiro/iviai-server`)
@@ -48,9 +48,9 @@ Get the latest build from [Releases](https://github.com/iviai-studio/iviai-studi
 
 | Platform | File |
 | --- | --- |
-| Windows | `IVIAI-Studio-Setup-*-x64.exe` · `IVIAI-Studio-*-x64-portable.exe` |
-| macOS (Apple Silicon) | `IVIAI-Studio-*-arm64.dmg` |
-| Linux | `IVIAI-Studio-*-x64.AppImage` · `IVIAI-Studio-*-x64.deb` |
+| Windows | `IVIai-Studio-Setup-*-x64.exe` · `IVIai-Studio-*-x64-portable.exe` |
+| macOS (Apple Silicon) | `IVIai-Studio-*-arm64.dmg` |
+| Linux | `IVIai-Studio-*-x64.AppImage` · `IVIai-Studio-*-x64.deb` |
 
 ---
 
@@ -103,6 +103,6 @@ Both `IVIAI_*` (preferred) and legacy `FORGEHUB_*` variables are supported seaml
 
 ## License & Attribution
 
-**IVIAI Studio** is distributed under the **[Business Source License 1.1 (BSL 1.1)](LICENSE)** (automatically transitioning to **Apache License 2.0** 24 months after the first public release of each version).
+**IVIai Studio** is distributed under the **[Business Source License 1.1 (BSL 1.1)](LICENSE)** (automatically transitioning to **Apache License 2.0** 24 months after the first public release of each version).
 
-IVIAI Studio is an independent project derived from **[ForgeHub](https://github.com/huchukato/ForgeHub)** (`© 2025 huchukato`). Full attribution and trademark details are documented in [NOTICE](NOTICE).
+IVIai Studio is an independent project derived from **[ForgeHub](https://github.com/huchukato/ForgeHub)** (`© 2025 huchukato`). Full attribution and trademark details are documented in [NOTICE](NOTICE).

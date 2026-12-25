@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 
 REM ============================================================================
-REM IVIAI Studio launcher / restarter (Windows)
+REM IVIai Studio launcher / restarter (Windows)
 REM Uso:
 REM   iviai-studio.bat                 -> inicia ou reinicia (padrao: restart)
 REM   iviai-studio.bat start           -> inicia (nao reinicia se ja estiver rodando)
@@ -105,10 +105,10 @@ exit /b 0
 :cmd_status
 call :find_running_pid RUNNING_PID
 if defined RUNNING_PID (
-    echo [OK] IVIAI Studio em execucao ^(PID !RUNNING_PID!^) -^> %BASE_URL%
+    echo [OK] IVIai Studio em execucao ^(PID !RUNNING_PID!^) -^> %BASE_URL%
     exit /b 0
 ) else (
-    echo [--] IVIAI Studio parado ^(porta %FH_PORT% livre^).
+    echo [--] IVIai Studio parado ^(porta %FH_PORT% livre^).
     exit /b 1
 )
 
@@ -119,7 +119,7 @@ exit /b %ERRORLEVEL%
 :cmd_start
 call :find_running_pid RUNNING_PID
 if defined RUNNING_PID (
-    echo [i] IVIAI Studio ja esta em execucao ^(PID !RUNNING_PID!^) -^> %BASE_URL%
+    echo [i] IVIai Studio ja esta em execucao ^(PID !RUNNING_PID!^) -^> %BASE_URL%
     echo     Use "%SCRIPT_NAME% restart" para reiniciar.
     if "%OPEN_BROWSER%"=="1" call :open_browser
     exit /b 0
@@ -166,7 +166,7 @@ if exist "%PID_FILE%" (
     if defined OLD_PID (
         tasklist /FI "PID eq !OLD_PID!" 2>nul | findstr /C:"!OLD_PID!" >nul
         if not errorlevel 1 (
-            echo [*] Encerrando IVIAI Studio ^(PID !OLD_PID!^)...
+            echo [*] Encerrando IVIai Studio ^(PID !OLD_PID!^)...
             taskkill /F /T /PID !OLD_PID! >nul 2>&1
             set "STOPPED=1"
         )
@@ -183,7 +183,7 @@ for /f "tokens=5" %%P in ('netstat -ano -p TCP 2^>nul ^| findstr /R /C:":%FH_POR
 )
 
 if "%STOPPED%"=="0" (
-    echo [i] Nenhum processo do IVIAI Studio estava em execucao na porta %FH_PORT%.
+    echo [i] Nenhum processo do IVIai Studio estava em execucao na porta %FH_PORT%.
     exit /b 0
 )
 
@@ -194,7 +194,7 @@ for /l %%I in (1,1,10) do (
     powershell -NoProfile -Command "Start-Sleep -Milliseconds 500" >nul 2>&1
 )
 :stop_done
-echo [OK] IVIAI Studio encerrado.
+echo [OK] IVIai Studio encerrado.
 exit /b 0
 
 :ensure_setup
@@ -247,7 +247,7 @@ exit /b 0
 
 :start_server
 if "%FOREGROUND%"=="1" (
-    echo [*] Iniciando IVIAI Studio em primeiro plano -^> %BASE_URL%
+    echo [*] Iniciando IVIai Studio em primeiro plano -^> %BASE_URL%
     if defined CLI_DATA_DIR (
         "%VENV_PY%" -m forgehub_backend.main --data-dir "%CLI_DATA_DIR%"
     ) else (
@@ -256,7 +256,7 @@ if "%FOREGROUND%"=="1" (
     exit /b %ERRORLEVEL%
 )
 
-echo [*] Iniciando IVIAI Studio em segundo plano ^(%BASE_URL%^)...
+echo [*] Iniciando IVIai Studio em segundo plano ^(%BASE_URL%^)...
 if defined CLI_DATA_DIR (
     set "FORGEHUB_CLI_DATA_DIR=%CLI_DATA_DIR%"
     powershell -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -267,7 +267,7 @@ if defined CLI_DATA_DIR (
 )
 
 if errorlevel 1 (
-    echo [x] Falha ao iniciar o processo do IVIAI Studio.
+    echo [x] Falha ao iniciar o processo do IVIai Studio.
     exit /b 1
 )
 
@@ -284,7 +284,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [OK] IVIAI Studio iniciado ^(PID %NEW_PID%^) -^> %BASE_URL%
+echo [OK] IVIai Studio iniciado ^(PID %NEW_PID%^) -^> %BASE_URL%
 echo      Logs: %LOG_FILE%
 if "%OPEN_BROWSER%"=="1" call :open_browser
 exit /b 0

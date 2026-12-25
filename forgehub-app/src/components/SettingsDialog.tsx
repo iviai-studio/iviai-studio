@@ -1649,7 +1649,7 @@ export default function SettingsDialog({
                       {t.appUpdatesSection}
                     </div>
                     <div className="text-[12px] font-medium text-text">
-                      IVIAI Studio{upd?.current ? ` v${upd.current}` : ""}
+                      IVIai Studio{upd?.current ? ` v${upd.current}` : ""}
                     </div>
                   </div>
                   <span className="flex items-center gap-2 text-[11px]">
@@ -1716,7 +1716,7 @@ export default function SettingsDialog({
                         {t.aboutSectionTitle}
                       </div>
                       <div className="mt-0.5 text-[14px] font-bold text-text">
-                        IVIAI Studio <span className="font-mono text-[12px] font-medium text-accent">v{appPackage.version}</span>
+                        IVIai Studio <span className="font-mono text-[12px] font-medium text-accent">v{appPackage.version}</span>
                       </div>
                     </div>
                     <Badge tone="accent">BSL 1.1 → Apache 2.0</Badge>
@@ -1726,7 +1726,7 @@ export default function SettingsDialog({
                   </p>
                   <div className="space-y-1 pt-1 text-[11px] text-faint">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span>© 2026 Marcos C. Monteiro / IVIAI Studio Contributors</span>
+                      <span>© 2026 Marcos C. Monteiro / IVIai Studio Contributors</span>
                       <span>•</span>
                       <a
                         href={appPackage.homepage}

@@ -562,3 +562,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. Auto-adjust ephemeral `Pod Volume (/workspace, GB)` and new `Network Volume` sizes to `recommendedVolumeGb(estGb)` whenever `MODEL_PROFILES` chips are toggled, while preserving free manual editing afterward.
   3. Enforce pre-populated volumes on Serverless creation, guide ephemeral Pods (`Pod Volume` + `VOLUME_READ_ONLY=false` + `VOLUME_AUTOPOPULATE=true` + dynamic `COMFY_PREP_TIMEOUT_S` + automatic non-terminating progress monitor + concurrent-download `409` lock), clear `runpod_endpoint_id` when the active Pod/Serverless is terminated/deleted, and display distinct Workflows submission banners for `no endpoint configured`, `Pod offline/terminated`, `ComfyUI failed`, and `Pod preparing` with 4s forced readiness polling on tab switch.
 - **Consequences:** Cleaner Settings separation, zero stale dead-Pod URLs after deletion, accurate Pod readiness UX, and configurable Control Center defaults propagated immediately on save.
+
+---
+
+## ADR-048: IVIai Studio Wordmark Standardization, Asset Consolidation & Version Reset to 0.1.0
+
+- **Date:** 2026-12-25
+- **Status:** Accepted
+- **Context:** The updated brand assets (`IVIai-studio-{dark,light}.{svg,png}`) introduced the mixed-case `IVIai` wordmark (uppercase `IVI`, lowercase `ai`), while the application UI, metadata, derived images, and generated executables still used `IVIAI Studio` / `iviai STUDIO` and carried over the upstream `0.2.11` / `0.1.13` version numbers.
+- **Decision:**
+  1. Standardize all user-visible brand text, logos, derived images (`img/logo-text.png`, `img/banner.png`, `forgehub-app/src/assets/background.jpg`, `img/background.jpg`), system tray labels, console scripts, and generated executables/artifacts to **`IVIai Studio`** / **`IVIai-Studio-*`**, while keeping internal code identifiers, environment variables (`IVIAI_*`), `.iviaiproj.json` sidecar extensions, and repository/Docker slugs unchanged for backward compatibility.
+  2. Consolidate the four master `IVIai-studio-{dark,light}.{svg,png}` assets into `img/` and remove the obsolete `img/banner.jpeg` draft.
+  3. Reset the IVIai Studio application and backend package version to **`0.1.0`** across `forgehub-app/package.json`, `forgehub-app/package-lock.json`, `pyproject.toml`, `forgehub_backend/desktop_native.py`, `iviai-studio-build.ps1`, and `CHANGELOG.md`.
+- **Consequences:** Consistent `IVIai Studio` visual identity across all user-facing surfaces and installers, self-contained master assets in git, and a clean `0.1.0` baseline release version without breaking existing configs or backward compatibility.

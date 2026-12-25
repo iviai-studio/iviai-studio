@@ -260,7 +260,7 @@ def _load_tray_icon():
 
 
 def parse_launcher_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="IVIAI Studio standalone launcher")
+    parser = argparse.ArgumentParser(description="IVIai Studio standalone launcher")
     parser.add_argument("--data-dir", dest="data_dir", default=None, help="Override data directory")
     parser.add_argument("--host", dest="host", default=None, help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", dest="port", type=int, default=None, help="Bind port (default: 8484)")
@@ -383,13 +383,13 @@ def run_standalone(argv: Sequence[str] | None = None) -> int:
         icon.stop()
 
     menu = tray_module.Menu(
-        tray_module.MenuItem("Open IVIAI Studio", _on_open, default=True),
+        tray_module.MenuItem("Open IVIai Studio", _on_open, default=True),
         tray_module.MenuItem("Open Data Folder", _on_open_data),
         tray_module.MenuItem("Open Logs", _on_open_logs),
         tray_module.Menu.SEPARATOR,
         tray_module.MenuItem("Quit", _on_quit),
     )
-    icon = tray_module.Icon("IVIAI Studio", _load_tray_icon(), "IVIAI Studio", menu)
+    icon = tray_module.Icon("IVIai Studio", _load_tray_icon(), "IVIai Studio", menu)
 
     try:
         icon.run()

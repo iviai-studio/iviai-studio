@@ -56,7 +56,7 @@ export default function OnboardingWizard({ client, onDone }: Props) {
           ))}
         </div>
 
-        <h2 className="mb-1 text-[15px] font-semibold">Welcome to IVIAI Studio</h2>
+        <h2 className="mb-1 text-[15px] font-semibold">Welcome to IVIai Studio</h2>
         <p className="mb-4 text-[13px] text-muted">
           {steps[step].title} — step {step + 1}/{steps.length}
         </p>
@@ -129,7 +129,7 @@ export default function OnboardingWizard({ client, onDone }: Props) {
         )}
 
         <div className="mt-5 border-t border-border/60 pt-3 text-center text-[10px] text-faint">
-          IVIAI Studio • Licensed under BSL 1.1 (Apache 2.0 after 24 months) • Derived from ForgeHub © 2025 huchukato
+          IVIai Studio • Licensed under BSL 1.1 (Apache 2.0 after 24 months) • Derived from ForgeHub © 2025 huchukato
         </div>
       </div>
     </div>

@@ -772,7 +772,7 @@ export default function CreateComputeModal({
                         </optgroup>
                       )}
                       {dockerTags.length > 0 && (
-                        <optgroup label="IVIAI Server (Docker Hub)">
+                        <optgroup label="IVIai Server (Docker Hub)">
                           {dockerTags.map((tag) => (
                             <option key={tag.tag} value={tag.image}>
                               {tag.tag} {tag.sizeBytes ? `(${formatBytesGiB(tag.sizeBytes)})` : ""}

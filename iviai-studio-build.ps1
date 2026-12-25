@@ -58,12 +58,12 @@ function Stop-RunningIviai {
     param([string]$Platform, [string]$ReleaseDir)
     if ($Platform -eq "win") {
         $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-            $_.ProcessName -like "IVIAI-Studio*" -or
+            $_.ProcessName -like "IVIai-Studio*" -or
             $_.ProcessName -like "forgehub-backend*" -or
             ($_.Path -and $ReleaseDir -and $_.Path.StartsWith($ReleaseDir, [System.StringComparison]::OrdinalIgnoreCase))
         }
         if ($procs) {
-            Write-Host "`nEncerrando instancias em execucao do IVIAI Studio..." -ForegroundColor Yellow
+            Write-Host "`nEncerrando instancias em execucao do IVIai Studio..." -ForegroundColor Yellow
             foreach ($p in $procs) {
                 Write-Host ("  - Parando {0} (PID {1})" -f $p.ProcessName, $p.Id) -ForegroundColor DarkYellow
                 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
@@ -71,7 +71,7 @@ function Stop-RunningIviai {
             Start-Sleep -Milliseconds 600
         }
     } else {
-        & pkill -f "IVIAI-Studio" 2>$null
+        & pkill -if "IVIai-Studio" 2>$null
         & pkill -f "forgehub-backend" 2>$null
         Start-Sleep -Milliseconds 400
     }
@@ -85,7 +85,7 @@ $Arch       = Get-StationArch
 $DataSep    = if ($Platform -eq "win") { ";" } else { ":" }
 
 $PkgJson = Get-Content (Join-Path $AppDir "package.json") -Raw | ConvertFrom-Json
-$Version = if ($PkgJson.version) { $PkgJson.version } else { "0.2.11" }
+$Version = if ($PkgJson.version) { $PkgJson.version } else { "0.1.0" }
 
 $NpmCmd = if ($Platform -eq "win") { "npm.cmd" } else { "npm" }
 $VenvPython = if ($Platform -eq "win") {
@@ -106,12 +106,12 @@ if ($pyArch -ne $Arch) {
 }
 
 $ArtifactBaseName = if ($Target -eq "portable") {
-    "IVIAI-Studio-$Version-$Arch-portable"
+    "IVIai-Studio-$Version-$Arch-portable"
 } else {
-    "IVIAI-Studio-$Version-$Arch"
+    "IVIai-Studio-$Version-$Arch"
 }
 
-Write-Host "=== IVIAI Studio Standalone Build (Browser + System Tray) ===" -ForegroundColor Cyan
+Write-Host "=== IVIai Studio Standalone Build (Browser + System Tray) ===" -ForegroundColor Cyan
 Write-Host "Versao     : $Version"
 Write-Host "Plataforma : $Platform"
 Write-Host "Arquitetura: $Arch"
