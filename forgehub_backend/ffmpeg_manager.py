@@ -79,6 +79,10 @@ def _ssl_context() -> ssl.SSLContext | None:
         return None
 
 
+def _urlopen(req: urllib.request.Request, *, timeout: float, context: ssl.SSLContext | None):
+    return urllib.request.urlopen(req, timeout=timeout, context=context)
+
+
 def _auto_download_enabled() -> bool:
     raw = os.getenv("IVIAI_FFMPEG_AUTO_DOWNLOAD", os.getenv("FORGEHUB_FFMPEG_AUTO_DOWNLOAD", "1"))
     return raw.strip().lower() not in ("0", "false", "no", "off")
@@ -104,7 +108,7 @@ def _download_ffmpeg(target: Path) -> bool:
     logger.info("FFmpeg not found locally; downloading on-demand from %s", url)
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "IVIAI-Studio"})
-        with urllib.request.urlopen(req, timeout=_DOWNLOAD_TIMEOUT_S, context=_ssl_context()) as resp:
+        with _urlopen(req, timeout=_DOWNLOAD_TIMEOUT_S, context=_ssl_context()) as resp:
             if getattr(resp, "status", 200) != 200:
                 raise RuntimeError(f"HTTP {resp.status} downloading {url}")
             with tmp_gz.open("wb") as out_gz:

@@ -57,11 +57,12 @@ def test_on_demand_download_extracts_and_caches(tmp_path: Path, monkeypatch):
         def __exit__(self, *args):
             self.close()
 
-    def fake_urlopen(_req, timeout=None, context=None):
+    def fake_urlopen(req, timeout=None, context=None):
+        assert req.full_url.startswith(ffmpeg_manager.FFMPEG_STATIC_BASE_URL)
         calls["count"] += 1
         return FakeResp(gz_bytes)
 
-    monkeypatch.setattr(ffmpeg_manager.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ffmpeg_manager, "_urlopen", fake_urlopen)
 
     first = ffmpeg_manager.get_ffmpeg_exe(auto_download=True)
     assert Path(first).is_file()
