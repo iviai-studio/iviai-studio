@@ -48,9 +48,8 @@ Get the latest build from [Releases](https://github.com/iviai-studio/iviai-studi
 
 | Platform | File |
 | --- | --- |
-| Windows | `IVIai-Studio-Setup-*-x64.exe` · `IVIai-Studio-*-x64-portable.exe` |
-| macOS (Apple Silicon) | `IVIai-Studio-*-arm64.dmg` |
-| Linux | `IVIai-Studio-*-x64.AppImage` · `IVIai-Studio-*-x64.deb` |
+| Windows | `IVIai-Studio.exe` · `IVIai-Studio-v*-win-x64.zip` · `SHA256SUMS.txt` |
+| macOS / Linux | *(Planned — see [RELEASING.md](docs/RELEASING.md))* |
 
 ---
 
@@ -84,6 +83,8 @@ Local standalone desktop packaging (single-file portable executable with System 
 ```powershell
 .\iviai-studio-build.ps1 -Target portable
 ```
+
+See [docs/RELEASING.md](docs/RELEASING.md) for versioning, executable metadata, Antigravity release skills, and the GitHub Actions release pipeline.
 
 ---
 

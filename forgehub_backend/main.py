@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from forgehub_backend import config as cfg
+from forgehub_backend._version import APP_VERSION
 from forgehub_backend.chat_proxy import CHAT_PROXY
 from forgehub_backend.param_roles import (
     BYPASS_TARGET_PREFIX,
@@ -234,7 +235,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="ForgeHub",
     description="Frontend hub for ComfyUI workflows.",
-    version="0.1.0",
+    version=APP_VERSION,
     lifespan=lifespan,
 )
 

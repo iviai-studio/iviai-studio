@@ -2,15 +2,67 @@ name: Release builds
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*.*.*"]
   workflow_dispatch:
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: forgehub-app/package-lock.json
+
+      - name: Verify version SSoT
+        shell: bash
+        run: |
+          python packaging/version_sync.py --check
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            PY_VER="$(python packaging/version_sync.py --print)"
+            if [ "$TAG_VER" != "$PY_VER" ]; then
+              echo "Tag version ($TAG_VER) != pyproject.toml ($PY_VER)"
+              exit 1
+            fi
+          fi
+
+      - name: Run backend tests
+        shell: bash
+        run: |
+          pip install -e ".[dev]"
+          pytest
+
+      - name: Build frontend
+        working-directory: forgehub-app
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+
   build:
+    needs: verify
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            platform: win
+            arch: x64
+          # Uncomment to enable macOS / Linux release builds:
+          # - os: macos-15
+          #   platform: mac
+          #   arch: arm64
+          # - os: ubuntu-latest
+          #   platform: linux
+          #   arch: x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -25,33 +77,39 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Bundle backend (PyInstaller)
+      - name: Install dependencies
         shell: bash
         run: |
           pip install -e . pyinstaller
-          pyinstaller packaging/backend_entry.py \
-            --name forgehub-backend --onefile --noconfirm --clean \
-            --distpath backend-dist --workpath backend-build \
-            --paths . --collect-submodules uvicorn --collect-data certifi \
-            --exclude-module numpy --exclude-module imageio_ffmpeg
+          npm --prefix forgehub-app ci
 
-      - name: Install and build
-        working-directory: forgehub-app
+      - name: Build standalone executable
         shell: bash
+        run: python packaging/build_standalone.py --target portable --clean --package
+
+      - name: Verify Windows PE metadata
+        if: matrix.platform == 'win'
+        shell: pwsh
         run: |
-          npm ci
-          npm run build
-          npx electron-builder --publish never
+          $expected = (python packaging/version_sync.py --print).Trim()
+          $vi = (Get-Item "forgehub-app/release/IVIai-Studio.exe").VersionInfo
+          $vi | Format-List ProductName, ProductVersion, FileVersion, OriginalFilename, FileDescription, LegalCopyright, Comments
+          if ($vi.ProductVersion -ne $expected) {
+            throw "ProductVersion mismatch: '$($vi.ProductVersion)' != '$expected'"
+          }
+          if ($vi.OriginalFilename -ne "IVIai-Studio.exe") {
+            throw "OriginalFilename mismatch: '$($vi.OriginalFilename)'"
+          }
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: iviai-studio-${{ matrix.os }}
+          name: iviai-studio-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
-            forgehub-app/release/*.dmg
-            forgehub-app/release/*.exe
-            forgehub-app/release/*.AppImage
-            forgehub-app/release/*.deb
+            forgehub-app/release/IVIai-Studio.exe
+            forgehub-app/release/IVIai-Studio-v*-*.zip
+            forgehub-app/release/IVIai-Studio-v*-*.tar.gz
+            forgehub-app/release/SHA256SUMS-*.txt
           if-no-files-found: error
 
   publish:
@@ -69,15 +127,26 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Extract changelog
+      - name: Consolidate SHA256SUMS.txt
+        shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          awk "/^## \[${VERSION}\]/{f=1;next} /^## \[/{f=0} f" CHANGELOG.md > release_notes.md
-          [ -s release_notes.md ] || echo "(no changelog entry for ${VERSION})" > release_notes.md
+          cat dist/SHA256SUMS-*.txt > dist/SHA256SUMS.txt
+          rm -f dist/SHA256SUMS-*.txt
+
+      - name: Extract changelog
+        shell: python
+        run: |
+          import os, re, pathlib
+          ver = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+          notes = m.group(1).strip() if m else ""
+          pathlib.Path("release_notes.md").write_text(notes + "\n" if notes else "", encoding="utf-8")
 
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
           files: "dist/*"
           body_path: release_notes.md
+          draft: false
           generate_release_notes: true

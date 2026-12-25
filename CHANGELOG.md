@@ -3,7 +3,7 @@
 All notable changes to ForgeHub are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.1.0] — Unreleased
+## [Unreleased]
 
 ### Changed
 - **IVIai Studio Visual Identity, Artifact Naming & Version Reset (`0.1.0`)**: consolidated master `IVIai-studio-{dark,light}.{svg,png}` assets into `img/`, updated `forgehub-app/public/iviai-logo-{dark,light}.svg`, regenerated `img/logo-text.png`, `img/banner.png`, `forgehub-app/src/assets/background.jpg`, and `img/background.jpg` with the uppercase `IVI` wordmark, removed legacy `img/banner.jpeg`, standardized user-visible text to `IVIai Studio` across UI (`index.html`, `splash.html`, 4-locale `i18n.ts`, components, `package.json`), system tray (`launcher.py`), console scripts (`iviai-studio.bat`, `iviai-studio-build.ps1`), and docs (`README.md`, `NOTICE`), renamed generated executables/artifacts to `IVIai-Studio-*`, and reset app/backend version from `0.2.11`/`0.1.13` to `0.1.0`.

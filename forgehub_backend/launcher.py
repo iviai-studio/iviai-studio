@@ -269,12 +269,20 @@ def parse_launcher_args(argv: Sequence[str] | None = None) -> argparse.Namespace
     parser.add_argument("--browser", dest="browser_executable", default=None, help="Custom browser executable path")
     parser.add_argument("--browser-args", dest="browser_args", default=None, help="Custom browser CLI arguments (use {url})")
     parser.add_argument("--no-tray", action="store_true", help="Disable system tray icon and run in foreground")
+    parser.add_argument("--version", action="store_true", help="Print version information and exit")
     args, _ = parser.parse_known_args(argv)
     return args
 
 
 def run_standalone(argv: Sequence[str] | None = None) -> int:
     args = parse_launcher_args(argv)
+    if args.version:
+        from forgehub_backend._version import format_version_string
+
+        if sys.stdout is not None:
+            print(format_version_string())
+        return 0
+
     log_path = configure_frozen_environment(
         data_dir=args.data_dir,
         host=args.host,
