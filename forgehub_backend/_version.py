@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.3.0"
 GIT_COMMIT = ""
 
 
