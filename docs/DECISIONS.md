@@ -575,3 +575,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. Consolidate the four master `IVIai-studio-{dark,light}.{svg,png}` assets into `img/` and remove the obsolete `img/banner.jpeg` draft.
   3. Reset the IVIai Studio application and backend package version to **`0.1.0`** across `forgehub-app/package.json`, `forgehub-app/package-lock.json`, `pyproject.toml`, `forgehub_backend/desktop_native.py`, `iviai-studio-build.ps1`, and `CHANGELOG.md`.
 - **Consequences:** Consistent `IVIai Studio` visual identity across all user-facing surfaces and installers, self-contained master assets in git, and a clean `0.1.0` baseline release version without breaking existing configs or backward compatibility.
+
+---
+
+## ADR-049: PyInstaller Bootloader Splash Screen, Split Lifespan Startup & Runtime `app_version`
+
+- **Date:** 2026-12-25
+- **Status:** Accepted
+- **Context:** Standalone `--onefile` executables (`IVIai-Studio.exe`) extract Python and native dependencies to `%TEMP%\_MEI*` before any Python code runs, causing a silent startup delay (amplified by Windows Defender scanning and blocking `lifespan` tasks). Separately, `App.tsx` and `SettingsDialog.tsx` read `package.json` at Vite build time, which showed stale versions when `forgehub-app/dist/` was built before `version_sync.py --set` or packaged with `--skip-frontend`.
+- **Decision:**
+  1. **Bootloader Splash (`--splash`):** Use PyInstaller's C-level `Splash` (`render_splash_image()` + `patch_spec_splash()` in `packaging/build_standalone.py`) on Windows and Linux (skipped on macOS) so the splash appears in `<100 ms` during `--onefile` extraction, updated via `pyi_splash` in `launcher.py` and closed on `/health` readiness, single-instance exit, or error.
+  2. **Split `lifespan` Startup:** Keep `migrate_legacy_outputs` and `sync_media_index` awaited before `yield` (preserving Media Library startup consistency) while moving `resume_active_jobs()`, `resume_active_batches()`, and `cleanup_expired_renders` to a background `asyncio.Task`.
+  3. **Runtime `app_version` & Release Build Order:** Expose `app_version: APP_VERSION` from `GET /config` and `GET /settings` as the UI's live source of truth, run `npm run build` *after* `version_sync.py --set` in `release-publish`, and guard `--skip-frontend` in `build_standalone.py` when `package.json` is newer than `dist/index.html`.
+- **Consequences:** Immediate visual feedback from double-click to browser launch (~3 MB binary size increase on Windows/Linux), faster `/health` readiness, and guaranteed version consistency across the executable, tray, splash, and web UI.

@@ -196,3 +196,11 @@ Self-contained pending items, technical debt, and next steps so any future promp
 - **Acceptance Criteria:**
   - [ ] Update `.github/workflows/release.yml` to build standalone browser + System Tray executables across Windows, macOS, and Linux (or expose both standalone and legacy targets if needed).
   - [ ] Verify artifact naming and release upload step match `desktop_native.check_for_updates()` asset matching.
+
+### [P3] Optional Windows `--onedir` Installer (NSIS / Inno Setup)
+- **Type:** Improvement
+- **Status:** Open
+- **Context:** The portable `--onefile` `IVIai-Studio.exe` extracts its bundle to `%TEMP%\_MEI*` on every launch, which adds cold-start latency (mitigated visually by the PyInstaller `--splash` screen). Providing an optional Windows installer built from `--target dir` (`--onedir`) would eliminate extraction overhead for installed users while keeping the portable `.exe`.
+- **Acceptance Criteria:**
+  - [ ] Add an optional installer packaging step (NSIS or Inno Setup) consuming `forgehub-app/release/IVIai-Studio/` (`--target dir`).
+  - [ ] Keep `IVIai-Studio.exe` (`--target portable`) as the zero-install portable distribution.

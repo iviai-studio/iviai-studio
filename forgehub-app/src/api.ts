@@ -930,6 +930,7 @@ export interface DescribeImageResponse {
 export type BrowserLaunchMode = "default" | "app" | "custom" | "none";
 
 export interface ForgeHubSettings {
+  app_version?: string;
   runpod_endpoint_id: string;
   runpod_api_key_set: boolean;
   comfy_cloud_api_key_set?: boolean;
@@ -1483,6 +1484,7 @@ export class ForgeHubClient {
 
   async getConfig() {
     const cfg = await this.request<{
+      app_version?: string;
       workflow_dir: string;
       chat_enabled?: boolean;
       enhancer_default_engine?: EnhancerEngine;

@@ -172,7 +172,7 @@ def _get_store():
     return JobStore()
 
 
-async def _initialize_storage_runtime(catalog: WorkflowCatalog, backend) -> None:
+async def _sync_storage_sync_phase(catalog: WorkflowCatalog, backend) -> None:
     if backend is None:
         return
     wf_names = _workflow_names_map(catalog)
@@ -192,6 +192,11 @@ async def _initialize_storage_runtime(catalog: WorkflowCatalog, backend) -> None
                 pass
 
         asyncio.create_task(_backfill_probes_bg())
+
+
+async def _resume_runtime_phase(catalog: WorkflowCatalog, backend) -> None:
+    if backend is None:
+        return
     try:
         resumed = await backend.resume_active_jobs()
         if resumed:
@@ -208,6 +213,11 @@ async def _initialize_storage_runtime(catalog: WorkflowCatalog, backend) -> None
         print(f"[ForgeHub] failed to resume active batches: {exc}", flush=True)
 
 
+async def _initialize_storage_runtime(catalog: WorkflowCatalog, backend) -> None:
+    await _sync_storage_sync_phase(catalog, backend)
+    await _resume_runtime_phase(catalog, backend)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     start_wildcard_sync()
@@ -216,11 +226,32 @@ async def lifespan(app: FastAPI):
     app.state.catalog = catalog
     backend = get_backend()
     app.state.backend = backend
-    await _initialize_storage_runtime(catalog, backend)
-    await asyncio.to_thread(VIDEO_RENDER_MANAGER.cleanup_expired_renders)
+    await _sync_storage_sync_phase(catalog, backend)
+
+    async def _startup_background_tasks() -> None:
+        try:
+            await _resume_runtime_phase(catalog, backend)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[ForgeHub] background job resume error: {exc}", flush=True)
+        try:
+            await asyncio.to_thread(VIDEO_RENDER_MANAGER.cleanup_expired_renders)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[ForgeHub] expired render cleanup skipped: {exc}", flush=True)
+
+    startup_bg_task = asyncio.create_task(_startup_background_tasks())
     try:
         yield
     finally:
+        if not startup_bg_task.done():
+            startup_bg_task.cancel()
+            try:
+                await startup_bg_task
+            except asyncio.CancelledError:
+                pass
         VIDEO_RENDER_MANAGER.close()
         await CHAT_PROXY.close()
         backend = getattr(app.state, "backend", None)
@@ -370,6 +401,7 @@ async def health():
 @app.get("/config")
 async def config():
     return {
+        "app_version": APP_VERSION,
         "workflow_dir": str(SETTINGS.workflow_dir),
         "max_upload_mb": SETTINGS.max_upload_mb,
         "max_chat_images": SETTINGS.max_chat_images,
@@ -393,6 +425,7 @@ def _get_translator_gcloud_chars() -> int:
 @app.get("/settings")
 async def get_settings():
     return {
+        "app_version": APP_VERSION,
         "runpod_endpoint_id": SETTINGS.runpod_endpoint_id,
         "runpod_api_key_set": bool(SETTINGS.runpod_api_key),
         "comfy_cloud_api_key_set": bool(SETTINGS.comfy_cloud_api_key),

@@ -25,6 +25,26 @@ from typing import Sequence
 logger = logging.getLogger("forgehub.launcher")
 
 
+def _splash_update(message: str) -> None:
+    """Update PyInstaller bootloader splash text when running frozen."""
+    try:
+        import pyi_splash  # type: ignore[import-not-found]
+        if pyi_splash.is_alive():
+            pyi_splash.update_text(message)
+    except Exception:
+        pass
+
+
+def _splash_close() -> None:
+    """Close PyInstaller bootloader splash screen if open."""
+    try:
+        import pyi_splash  # type: ignore[import-not-found]
+        if pyi_splash.is_alive():
+            pyi_splash.close()
+    except Exception:
+        pass
+
+
 def default_user_data_dir() -> Path:
     """Return the platform-standard user data directory (matches Electron userData)."""
     if sys.platform.startswith("win"):
@@ -105,7 +125,7 @@ def configure_frozen_environment(
 
 def is_backend_running(host: str, port: int, timeout: float = 1.0) -> bool:
     check_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
-    url = f"http://{check_host}:{port}/wildcards"
+    url = f"http://{check_host}:{port}/health"
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
             return getattr(resp, "status", 0) == 200
@@ -278,149 +298,172 @@ def parse_launcher_args(argv: Sequence[str] | None = None) -> argparse.Namespace
 def run_standalone(argv: Sequence[str] | None = None) -> int:
     args = parse_launcher_args(argv)
     if args.version:
+        _splash_close()
         from forgehub_backend._version import format_version_string
 
         if sys.stdout is not None:
             print(format_version_string())
         return 0
 
-    log_path = configure_frozen_environment(
-        data_dir=args.data_dir,
-        host=args.host,
-        port=args.port,
-    )
-
-    import certifi
-    import uvicorn
-
-    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
-    os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
-
-    from forgehub_backend import updater
-    from forgehub_backend.config import SETTINGS, load_overrides
-    from forgehub_backend.desktop_native import open_path_native
-    from forgehub_backend.main import app
-
-    updater.cleanup_previous_update_backup()
-
-    load_overrides()
-
-    host = SETTINGS.app_host or "127.0.0.1"
-    port = SETTINGS.app_port or 8484
-    open_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
-    studio_url = f"http://{open_host}:{port}"
-
-    # If spawned as a headless sidecar (e.g. legacy Electron sets FORGEHUB_FRONTEND_DIR=""),
-    # run Uvicorn directly without opening a browser or system tray.
-    is_headless_sidecar = os.environ.get("FORGEHUB_FRONTEND_DIR") == ""
-
-    def _resolve_browser_cfg() -> tuple[str, str, str]:
-        if args.no_browser or is_headless_sidecar:
-            return "none", "", ""
-        if args.browser_executable:
-            return "custom", args.browser_executable, args.browser_args or ""
-        mode = args.browser_mode or SETTINGS.browser_mode or "default"
-        exe = SETTINGS.browser_executable or ""
-        cli_args = args.browser_args if args.browser_args is not None else (SETTINGS.browser_args or "")
-        return mode, exe, cli_args
-
-    def _open_now() -> None:
-        mode, exe, cli_args = _resolve_browser_cfg()
-        open_studio_browser(studio_url, mode=mode, executable=exe, args=cli_args)
-
-    # Single-instance behavior: if already running, just open the browser and exit.
-    if is_backend_running(open_host, port, timeout=1.0):
-        _open_now()
-        return 0
-
-    config = uvicorn.Config(
-        app,
-        host=host,
-        port=port,
-        log_level=(SETTINGS.log_level or "info").lower(),
-        use_colors=False,
-    )
-    server = uvicorn.Server(config)
-
-    def _open_when_ready() -> None:
-        for _ in range(80):
-            if server.should_exit:
-                return
-            if is_backend_running(open_host, port, timeout=0.5):
-                _open_now()
-                return
-            time.sleep(0.25)
-
-    mode_init, _, _ = _resolve_browser_cfg()
-    if mode_init != "none":
-        threading.Thread(target=_open_when_ready, daemon=True, name="iviai-browser-open").start()
-
-    use_tray = not args.no_tray and not is_headless_sidecar
-    tray_module = None
-    if use_tray:
-        try:
-            import pystray
-            tray_module = pystray
-        except Exception:
-            tray_module = None
-
-    if tray_module is None:
-        updater.register_shutdown_callback(lambda: setattr(server, "should_exit", True))
-        server.run()
-        return 0
-
-    server_thread = threading.Thread(target=server.run, daemon=True, name="iviai-uvicorn")
-    server_thread.start()
-
-    def _on_open(_icon, _item):
-        # Always allow manual open from tray even if startup mode was 'none'.
-        mode = args.browser_mode or SETTINGS.browser_mode or "default"
-        if mode == "none":
-            mode = "default"
-        exe = args.browser_executable or SETTINGS.browser_executable or ""
-        cli_args = args.browser_args if args.browser_args is not None else (SETTINGS.browser_args or "")
-        open_studio_browser(studio_url, mode=mode, executable=exe, args=cli_args)
-
-    def _on_open_data(_icon, _item):
-        SETTINGS.data_dir.mkdir(parents=True, exist_ok=True)
-        open_path_native(str(SETTINGS.data_dir))
-
-    def _on_open_logs(_icon, _item):
-        if log_path.exists():
-            open_path_native(str(log_path))
-        else:
-            open_path_native(str(log_path.parent))
-
-    def _on_quit(icon, _item):
-        server.should_exit = True
-        icon.stop()
-
-    from forgehub_backend._version import APP_VERSION
-
-    menu = tray_module.Menu(
-        tray_module.MenuItem(f"IVIai Studio v{APP_VERSION}", None, enabled=False),
-        tray_module.Menu.SEPARATOR,
-        tray_module.MenuItem("Open IVIai Studio", _on_open, default=True),
-        tray_module.MenuItem("Open Data Folder", _on_open_data),
-        tray_module.MenuItem("Open Logs", _on_open_logs),
-        tray_module.Menu.SEPARATOR,
-        tray_module.MenuItem("Quit", _on_quit),
-    )
-    icon = tray_module.Icon("IVIai Studio", _load_tray_icon(), f"IVIai Studio v{APP_VERSION}", menu)
-
-    def _shutdown_all() -> None:
-        server.should_exit = True
-        try:
-            icon.stop()
-        except Exception:
-            pass
-
-    updater.register_shutdown_callback(_shutdown_all)
-
     try:
-        icon.run()
-    finally:
-        server.should_exit = True
-        server_thread.join(timeout=5.0)
+        _splash_update("Starting IVIai Studio...")
+        log_path = configure_frozen_environment(
+            data_dir=args.data_dir,
+            host=args.host,
+            port=args.port,
+        )
 
-    return 0
+        _splash_update("Loading backend modules...")
+        import certifi
+        import uvicorn
+
+        os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+        os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
+
+        from forgehub_backend import updater
+        from forgehub_backend.config import SETTINGS, load_overrides
+        from forgehub_backend.desktop_native import open_path_native
+        from forgehub_backend.main import app
+
+        updater.cleanup_previous_update_backup()
+
+        load_overrides()
+
+        host = SETTINGS.app_host or "127.0.0.1"
+        port = SETTINGS.app_port or 8484
+        open_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+        studio_url = f"http://{open_host}:{port}"
+
+        # If spawned as a headless sidecar (e.g. legacy Electron sets FORGEHUB_FRONTEND_DIR=""),
+        # run Uvicorn directly without opening a browser or system tray.
+        is_headless_sidecar = os.environ.get("FORGEHUB_FRONTEND_DIR") == ""
+        if is_headless_sidecar:
+            _splash_close()
+
+        def _resolve_browser_cfg() -> tuple[str, str, str]:
+            if args.no_browser or is_headless_sidecar:
+                return "none", "", ""
+            if args.browser_executable:
+                return "custom", args.browser_executable, args.browser_args or ""
+            mode = args.browser_mode or SETTINGS.browser_mode or "default"
+            exe = SETTINGS.browser_executable or ""
+            cli_args = args.browser_args if args.browser_args is not None else (SETTINGS.browser_args or "")
+            return mode, exe, cli_args
+
+        def _open_now() -> None:
+            mode, exe, cli_args = _resolve_browser_cfg()
+            open_studio_browser(studio_url, mode=mode, executable=exe, args=cli_args)
+
+        _splash_update("Checking existing instance...")
+        # Single-instance behavior: if already running, just open the browser and exit.
+        if is_backend_running(open_host, port, timeout=1.0):
+            _splash_update("Opening IVIai Studio...")
+            _open_now()
+            _splash_close()
+            return 0
+
+        _splash_update("Starting local server...")
+        config = uvicorn.Config(
+            app,
+            host=host,
+            port=port,
+            log_level=(SETTINGS.log_level or "info").lower(),
+            use_colors=False,
+        )
+        server = uvicorn.Server(config)
+
+        mode_init, _, _ = _resolve_browser_cfg()
+
+        def _open_when_ready() -> None:
+            for _ in range(160):
+                if server.should_exit:
+                    _splash_close()
+                    return
+                if is_backend_running(open_host, port, timeout=0.5):
+                    if mode_init != "none":
+                        _splash_update("Opening browser...")
+                        _open_now()
+                    _splash_close()
+                    return
+                time.sleep(0.15)
+            _splash_close()
+
+        if not is_headless_sidecar:
+            threading.Thread(target=_open_when_ready, daemon=True, name="iviai-browser-open").start()
+
+        use_tray = not args.no_tray and not is_headless_sidecar
+        tray_module = None
+        if use_tray:
+            try:
+                import pystray
+                tray_module = pystray
+            except Exception:
+                tray_module = None
+
+        if tray_module is None:
+            updater.register_shutdown_callback(lambda: setattr(server, "should_exit", True))
+            try:
+                server.run()
+            finally:
+                _splash_close()
+            return 0
+
+        server_thread = threading.Thread(target=server.run, daemon=True, name="iviai-uvicorn")
+        server_thread.start()
+
+        def _on_open(_icon, _item):
+            # Always allow manual open from tray even if startup mode was 'none'.
+            mode = args.browser_mode or SETTINGS.browser_mode or "default"
+            if mode == "none":
+                mode = "default"
+            exe = args.browser_executable or SETTINGS.browser_executable or ""
+            cli_args = args.browser_args if args.browser_args is not None else (SETTINGS.browser_args or "")
+            open_studio_browser(studio_url, mode=mode, executable=exe, args=cli_args)
+
+        def _on_open_data(_icon, _item):
+            SETTINGS.data_dir.mkdir(parents=True, exist_ok=True)
+            open_path_native(str(SETTINGS.data_dir))
+
+        def _on_open_logs(_icon, _item):
+            if log_path.exists():
+                open_path_native(str(log_path))
+            else:
+                open_path_native(str(log_path.parent))
+
+        def _on_quit(icon, _item):
+            server.should_exit = True
+            icon.stop()
+
+        from forgehub_backend._version import APP_VERSION
+
+        menu = tray_module.Menu(
+            tray_module.MenuItem(f"IVIai Studio v{APP_VERSION}", None, enabled=False),
+            tray_module.Menu.SEPARATOR,
+            tray_module.MenuItem("Open IVIai Studio", _on_open, default=True),
+            tray_module.MenuItem("Open Data Folder", _on_open_data),
+            tray_module.MenuItem("Open Logs", _on_open_logs),
+            tray_module.Menu.SEPARATOR,
+            tray_module.MenuItem("Quit", _on_quit),
+        )
+        icon = tray_module.Icon("IVIai Studio", _load_tray_icon(), f"IVIai Studio v{APP_VERSION}", menu)
+
+        def _shutdown_all() -> None:
+            server.should_exit = True
+            try:
+                icon.stop()
+            except Exception:
+                pass
+
+        updater.register_shutdown_callback(_shutdown_all)
+
+        try:
+            icon.run()
+        finally:
+            _splash_close()
+            server.should_exit = True
+            server_thread.join(timeout=5.0)
+
+        return 0
+    except BaseException:
+        _splash_close()
+        raise

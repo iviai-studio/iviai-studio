@@ -91,6 +91,7 @@ interface SavedSnapshot {
 
 interface Props {
   client: ForgeHubClient;
+  appVersion?: string;
   open: boolean;
   initialSection?: SettingsSection | null;
   onClose: () => void;
@@ -131,6 +132,7 @@ function clampConcurrency(n: number): number {
 
 export default function SettingsDialog({
   client,
+  appVersion,
   open,
   initialSection = null,
   onClose,
@@ -1313,7 +1315,7 @@ export default function SettingsDialog({
                         )}
                       </div>
                       <div className="text-[12px] font-medium text-text">
-                        IVIai Studio v{upd?.current ?? appPackage.version}
+                        IVIai Studio v{upd?.current ?? (appVersion || appPackage.version)}
                       </div>
                     </div>
                     <span className="flex items-center gap-2 text-[11px]">
@@ -1770,7 +1772,7 @@ export default function SettingsDialog({
                         {t.aboutSectionTitle}
                       </div>
                       <div className="mt-0.5 text-[14px] font-bold text-text">
-                        IVIai Studio <span className="font-mono text-[12px] font-medium text-accent">v{appPackage.version}</span>
+                        IVIai Studio <span className="font-mono text-[12px] font-medium text-accent">v{appVersion || appPackage.version}</span>
                       </div>
                     </div>
                     <Badge tone="accent">BSL 1.1 → Apache 2.0</Badge>

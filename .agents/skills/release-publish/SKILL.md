@@ -23,11 +23,11 @@ Execute the release after human approval from `release-prep`.
    - Current branch must be `main` (`git branch --show-current`).
    - Tag `v<X.Y.Z>` must **not** exist locally (`git tag -l v<X.Y.Z>`) or on `origin` (`git ls-remote --tags origin refs/tags/v<X.Y.Z>`).
    - Run backend tests: `.venv/Scripts/python.exe -m pytest` (or `pytest`).
-   - Run frontend build: `npm --prefix forgehub-app run build`.
 
-3. **Bump version SSoT**:
+3. **Bump version SSoT & build frontend**:
    - Run `python packaging/version_sync.py --set <X.Y.Z>`.
    - Run `python packaging/version_sync.py --check` to confirm all files match.
+   - Run frontend build: `npm --prefix forgehub-app run build` (must run *after* `version_sync.py --set` so `forgehub-app/dist/` is compiled with the new version).
 
 4. **Promote `CHANGELOG.md`**:
    - Replace `## [Unreleased]` with:

@@ -139,6 +139,96 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _lerp_rgb(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    return (
+        int(round(c1[0] + (c2[0] - c1[0]) * t)),
+        int(round(c1[1] + (c2[1] - c1[1]) * t)),
+        int(round(c1[2] + (c2[2] - c1[2]) * t)),
+    )
+
+
+def render_splash_image(output_path: Path, version: str, repo_root: Path = REPO_ROOT) -> Path:
+    """Render a 520x310 PNG splash image for PyInstaller's bootloader."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = 520, 310
+    bg = (11, 15, 27)  # #0b0f1b
+    img = Image.new("RGB", (width, height), bg)
+    draw = ImageDraw.Draw(img)
+
+    # 3px top horizontal gradient bar: #2ce5df -> #9d63f5 -> #fd8785
+    c_cyan = (44, 229, 223)
+    c_violet = (157, 99, 245)
+    c_coral = (253, 135, 133)
+    for x in range(width):
+        t = x / max(1, width - 1)
+        if t < 0.5:
+            color = _lerp_rgb(c_cyan, c_violet, t * 2.0)
+        else:
+            color = _lerp_rgb(c_violet, c_coral, (t - 0.5) * 2.0)
+        draw.line([(x, 0), (x, 2)], fill=color)
+
+    # Subtle 1px outer border (#252a44)
+    draw.rectangle([(0, 3), (width - 1, height - 1)], outline=(37, 42, 68))
+
+    # Load and composite logo
+    logo_candidates = [
+        repo_root / "img" / "IVIai-studio-dark.png",
+        repo_root / "forgehub-app" / "icons" / "icon.png",
+    ]
+    logo_path = next((p for p in logo_candidates if p.is_file()), None)
+    if logo_path is not None:
+        logo = Image.open(logo_path).convert("RGBA")
+        bbox = logo.getbbox()
+        if bbox:
+            logo = logo.crop(bbox)
+        max_w, max_h = 300, 185
+        scale = min(max_w / max(1, logo.width), max_h / max(1, logo.height))
+        new_size = (max(1, int(round(logo.width * scale))), max(1, int(round(logo.height * scale))))
+        logo = logo.resize(new_size, Image.Resampling.LANCZOS)
+        lx = (width - logo.width) // 2
+        ly = 24 + (224 - logo.height) // 2
+        img.paste(logo, (lx, ly), logo)
+
+    # 1px horizontal divider at y = 262
+    draw.line([(24, 262), (width - 24, 262)], fill=(30, 36, 59))
+
+    # Version label right-aligned in footer
+    font = None
+    for font_name in ("segoeui.ttf", "DejaVuSans.ttf", "Arial.ttf"):
+        try:
+            font = ImageFont.truetype(font_name, 13)
+            break
+        except Exception:
+            continue
+    if font is None:
+        font = ImageFont.load_default()
+
+    ver_text = f"v{version}"
+    text_bbox = draw.textbbox((0, 0), ver_text, font=font)
+    text_w = text_bbox[2] - text_bbox[0]
+    draw.text((496 - text_w, 277), ver_text, fill=(126, 120, 153), font=font)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(output_path, format="PNG")
+    return output_path
+
+
+def patch_spec_splash(spec_path: Path) -> None:
+    """Enable dynamic status text on the PyInstaller Splash(...) block."""
+    content = spec_path.read_text(encoding="utf-8")
+    target = "    text_pos=None,\n    text_size=12,"
+    replacement = (
+        "    text_pos=(24, 294),\n"
+        "    text_size=10,\n"
+        "    text_color='#cfc9e0',\n"
+        "    text_default='Starting IVIai Studio...',"
+    )
+    if target not in content:
+        raise RuntimeError(f"Could not locate Splash text_pos/text_size in {spec_path}")
+    spec_path.write_text(content.replace(target, replacement, 1), encoding="utf-8")
+
+
 def _package_release_assets(
     *,
     release_dir: Path,
@@ -179,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--package", action="store_true")
     parser.add_argument("--skip-smoke-test", action="store_true")
+    parser.add_argument("--no-splash", action="store_true", help="Disable PyInstaller bootloader splash screen")
     parser.add_argument(
         "--version-override",
         default=None,
@@ -232,9 +323,18 @@ def _run_build(args: argparse.Namespace, version: str) -> int:
     print(f"Target      : {args.target}")
     print(f"Output      : {release_dir}")
 
+    dist_index = app_dir / "dist" / "index.html"
+    pkg_json = app_dir / "package.json"
+    npm_cmd = "npm.cmd" if plat == "win" else "npm"
     if not args.skip_frontend:
         print("\n[1/2] Building frontend (Vite + TypeScript)...")
-        npm_cmd = "npm.cmd" if plat == "win" else "npm"
+        _run_checked([npm_cmd, "run", "build"], cwd=app_dir)
+    elif not dist_index.is_file() or (
+        pkg_json.is_file() and pkg_json.stat().st_mtime > dist_index.stat().st_mtime
+    ):
+        print(
+            "\n[1/2] Frontend dist/ is missing or older than package.json — rebuilding frontend..."
+        )
         _run_checked([npm_cmd, "run", "build"], cwd=app_dir)
     else:
         print("\n[1/2] Skipping frontend build (--skip-frontend).")
@@ -259,18 +359,12 @@ def _run_build(args: argparse.Namespace, version: str) -> int:
     icon_png = app_dir / "icons" / "icon.png"
     icon_ico = app_dir / "icons" / "icon.ico"
 
-    py_args = [
-        sys.executable,
-        "-m",
-        "PyInstaller",
+    use_splash = (plat != "mac") and (not args.no_splash)
+
+    spec_args = [
         str(entry_script),
         "--name",
         "IVIai-Studio",
-        "--noconfirm",
-        "--distpath",
-        str(release_dir),
-        "--workpath",
-        str(work_dir),
         "--specpath",
         str(work_dir),
         "--paths",
@@ -304,28 +398,51 @@ def _run_build(args: argparse.Namespace, version: str) -> int:
     ]
 
     if args.target == "portable":
-        py_args.append("--onefile")
+        spec_args.append("--onefile")
     else:
-        py_args.append("--onedir")
+        spec_args.append("--onedir")
 
     if plat == "win":
-        py_args.append("--noconsole")
+        spec_args.append("--noconsole")
         if icon_ico.is_file():
-            py_args.extend(["--icon", str(icon_ico)])
+            spec_args.extend(["--icon", str(icon_ico)])
         version_info_path = work_dir / "version_info.txt"
         version_info_path.write_text(
             render_windows_version_info(version=version, git_commit=git_commit),
             encoding="utf-8",
         )
-        py_args.extend(["--version-file", str(version_info_path)])
+        spec_args.extend(["--version-file", str(version_info_path)])
     elif plat == "mac":
-        py_args.append("--windowed")
+        spec_args.append("--windowed")
 
+    build_args = [
+        "--noconfirm",
+        "--distpath",
+        str(release_dir),
+        "--workpath",
+        str(work_dir),
+    ]
     if args.clean:
-        py_args.append("--clean")
+        build_args.append("--clean")
 
     t0 = time.monotonic()
-    _run_checked(py_args, cwd=REPO_ROOT)
+    if use_splash:
+        splash_png = render_splash_image(work_dir / "splash.png", version=version, repo_root=REPO_ROOT)
+        _run_checked(
+            [sys.executable, "-m", "PyInstaller.utils.cliutils.makespec", *spec_args, "--splash", str(splash_png)],
+            cwd=REPO_ROOT,
+        )
+        spec_file = work_dir / "IVIai-Studio.spec"
+        patch_spec_splash(spec_file)
+        _run_checked(
+            [sys.executable, "-m", "PyInstaller", str(spec_file), *build_args],
+            cwd=REPO_ROOT,
+        )
+    else:
+        _run_checked(
+            [sys.executable, "-m", "PyInstaller", *spec_args, *build_args],
+            cwd=REPO_ROOT,
+        )
     elapsed = time.monotonic() - t0
     print(f"\nBuild completed in {elapsed:.1f}s!")
 

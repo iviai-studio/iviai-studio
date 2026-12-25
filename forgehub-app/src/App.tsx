@@ -243,6 +243,7 @@ export default function App() {
   }, [client]);
 
   const [endpointId, setEndpointId] = useState("");
+  const [appVersion, setAppVersion] = useState<string>(appPackage.version);
   const [activePodHealth, setActivePodHealth] = useState<{
     kind: "pod" | "serverless";
     state: "ready" | "booting" | "starting" | "standby" | "running" | "failed" | "offline";
@@ -1371,6 +1372,7 @@ export default function App() {
       if (settingsRes.status === "fulfilled") {
         const s = settingsRes.value;
         loadedSettings = s;
+        if (s.app_version) setAppVersion(s.app_version);
         setEndpointId(s.runpod_endpoint_id);
         setChatEnabled(Boolean(s.chat_llm_url || s.chat_base_url));
         setDefaultEnhancerEngine(s.enhancer_default_engine === "prompt_assist" ? "prompt_assist" : "qwenvl");
@@ -4042,6 +4044,7 @@ export default function App() {
 
       <SettingsDialog
         client={client}
+        appVersion={appVersion}
         open={settingsOpen}
         initialSection={settingsInitialSection}
         onClose={() => setSettingsOpen(false)}
@@ -4250,7 +4253,7 @@ export default function App() {
             title={t.aboutStatusTitle}
             className="hidden h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-faint transition-colors hover:bg-panel-hover hover:text-text sm:flex"
           >
-            <span>v{appPackage.version}</span>
+            <span>v{appVersion}</span>
             <span>•</span>
             <span>BSL 1.1</span>
           </button>
