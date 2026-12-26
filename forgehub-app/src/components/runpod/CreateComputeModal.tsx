@@ -198,7 +198,7 @@ export default function CreateComputeModal({
   const t = useT();
   const [serviceType, setServiceType] = useState<ComputeServiceType>("pod");
   const [computeMode, setComputeMode] = useState<"gpu" | "cpu">("gpu");
-  const [name, setName] = useState("iviai-gpu-pod");
+  const [name, setName] = useState("IVIai-gpu-pod");
 
   // Docker Hub tags + RunPod official CPU templates
   const [dockerTags, setDockerTags] = useState<RunpodDockerTag[]>([]);
@@ -254,14 +254,14 @@ export default function CreateComputeModal({
       if (preset === "pod_cpu") {
         setServiceType("pod");
         setComputeMode("cpu");
-        setName(suggestUniqueName("iviai-cpu-maintenance", existingNames));
+        setName(suggestUniqueName("IVIai-cpu-maintenance", existingNames));
         setContainerDiskGb("10");
         setMinCudaVersion(defaultMinCuda);
         setEphemeralProfiles(defaultProfiles);
       } else if (preset === "serverless") {
         setServiceType("serverless");
         setComputeMode("gpu");
-        setName(suggestSequentialName("iviai-gpu-serverless", existingNames));
+        setName(suggestSequentialName("IVIai-gpu-serverless", existingNames));
         setWorkersMin("0");
         setWorkersMax(String(controlDefaults?.svWorkersMax ?? 1));
         setIdleTimeout(String(controlDefaults?.svIdleTimeout ?? 15));
@@ -273,7 +273,7 @@ export default function CreateComputeModal({
       } else {
         setServiceType("pod");
         setComputeMode("gpu");
-        setName(suggestUniqueName("iviai-gpu-pod", existingNames));
+        setName(suggestUniqueName("IVIai-gpu-pod", existingNames));
         setContainerDiskGb(String(defaultDiskGb));
         setMinCudaVersion(defaultMinCuda);
         setEphemeralProfiles(defaultProfiles);
@@ -543,7 +543,7 @@ export default function CreateComputeModal({
         const spec: Record<string, unknown> = {
           name:
             name.trim() ||
-            (computeMode === "cpu" ? "iviai-cpu-maintenance" : "iviai-gpu-pod"),
+            (computeMode === "cpu" ? "IVIai-cpu-maintenance" : "IVIai-gpu-pod"),
           image: effectiveImage,
           disk: isEphemeralPod && computeMode === "cpu" ? Math.max(ephSize, baseDisk) : baseDisk,
           ports: ports.length > 0 ? ports : ["8000/http", "8188/http", "22/tcp"],
@@ -584,7 +584,7 @@ export default function CreateComputeModal({
         const timeoutS = Math.max(60, parseInt(execTimeoutSec, 10) || 600);
         const scalerVal = Math.max(1, parseInt(scalerValue, 10) || (scalerType === "QUEUE_DELAY" ? 4 : 1));
         const spec: Record<string, unknown> = {
-          name: name.trim() || suggestSequentialName("iviai-gpu-serverless", existingNames),
+          name: name.trim() || suggestSequentialName("IVIai-gpu-serverless", existingNames),
           image: effectiveImage,
           type: "QUEUE",
           timeout: timeoutS * 1000,
@@ -632,12 +632,22 @@ export default function CreateComputeModal({
   const modalTitle =
     serviceType === "pod" ? t.runpodModalCreatePod : t.runpodModalCreateServerless;
 
+  const parsedGpuCount = Math.max(1, parseInt(gpuCount, 10) || 1);
+  const perGpuMem = selectedGpuObj?.memoryInGb ?? null;
+  const totalVramLabel =
+    perGpuMem != null
+      ? parsedGpuCount > 1
+        ? ` · ${parsedGpuCount * perGpuMem} GB VRAM total`
+        : ` · ${perGpuMem} GB VRAM`
+      : "";
   const hardwareSummary =
     computeMode === "cpu"
       ? selectedCpuObj?.displayName || selectedCpuId
       : serviceType === "pod"
-        ? `${selectedGpuObj?.displayName || selectedGpuId || "GPU"}${
-            selectedGpuObj?.pricePerHr != null ? ` ($${selectedGpuObj.pricePerHr.toFixed(2)}/hr)` : ""
+        ? `${parsedGpuCount > 1 ? `${parsedGpuCount}× ` : ""}${selectedGpuObj?.displayName || selectedGpuId || "GPU"}${totalVramLabel}${
+            selectedGpuObj?.pricePerHr != null
+              ? ` ($${(selectedGpuObj.pricePerHr * parsedGpuCount).toFixed(2)}/hr)`
+              : ""
           }`
         : orderedSelectedPools.join(" → ");
 
@@ -659,8 +669,8 @@ export default function CreateComputeModal({
               type="button"
               onClick={() => {
                 setServiceType("pod");
-                if (!name.trim() || name.startsWith("iviai-gpu-serverless")) {
-                  setName(suggestUniqueName("iviai-gpu-pod", existingNames));
+                if (!name.trim() || name.toLowerCase().startsWith("iviai-gpu-serverless")) {
+                  setName(suggestUniqueName("IVIai-gpu-pod", existingNames));
                 }
               }}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-medium transition-colors ${
@@ -675,8 +685,8 @@ export default function CreateComputeModal({
               type="button"
               onClick={() => {
                 setServiceType("serverless");
-                if (!name.trim() || name.startsWith("iviai-gpu-pod") || name.startsWith("iviai-cpu-")) {
-                  setName(suggestSequentialName("iviai-gpu-serverless", existingNames));
+                if (!name.trim() || name.toLowerCase().startsWith("iviai-gpu-pod") || name.toLowerCase().startsWith("iviai-cpu-")) {
+                  setName(suggestSequentialName("IVIai-gpu-serverless", existingNames));
                 }
               }}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-medium transition-colors ${

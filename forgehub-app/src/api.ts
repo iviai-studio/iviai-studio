@@ -2037,6 +2037,13 @@ export class ForgeHubClient {
     });
   }
 
+  async dismissRunpodStoragePopulate(podId: string): Promise<{ dismissed: boolean; podId: string }> {
+    return this.request<{ dismissed: boolean; podId: string }>(
+      `/runpod/storage/populate/${encodeURIComponent(podId)}`,
+      { method: "DELETE" },
+    );
+  }
+
   async preflightWorkflow(
     workflowId: string,
     endpointId?: string,

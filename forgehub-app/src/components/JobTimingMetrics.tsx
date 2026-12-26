@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Clock } from "lucide-react";
 import type { JobRecord } from "../api";
 import { useT } from "../i18n";
@@ -11,13 +12,25 @@ export interface JobTimingBreakdown {
   totalMs: number | null;
 }
 
-export function computeJobTimings(job: JobRecord): JobTimingBreakdown {
+const ACTIVE_JOB_STATUSES = new Set(["queued", "in_progress", "downloading"]);
+
+export function computeJobTimings(job: JobRecord, nowMs?: number): JobTimingBreakdown {
   const batchWaitMs =
     job.batch_wait_ms != null && job.batch_wait_ms >= 0 ? job.batch_wait_ms : null;
   const queueMs = job.delay_ms != null && job.delay_ms >= 0 ? job.delay_ms : null;
-  const execMs = job.execution_ms != null && job.execution_ms >= 0 ? job.execution_ms : null;
+  let execMs = job.execution_ms != null && job.execution_ms >= 0 ? job.execution_ms : null;
   const downloadMs =
     job.download_ms != null && job.download_ms > 0 ? job.download_ms : null;
+
+  const isActive = ACTIVE_JOB_STATUSES.has(job.status);
+  const startedMs = (job.started_at ?? job.created_at) * 1000;
+  const liveWallMs =
+    isActive && nowMs != null && startedMs > 0 ? Math.max(0, nowMs - startedMs) : null;
+
+  if (liveWallMs != null && job.status === "in_progress") {
+    const liveExec = Math.max(0, liveWallMs - (queueMs ?? 0));
+    execMs = execMs != null ? Math.max(execMs, liveExec) : liveExec;
+  }
 
   const hasRemoteTiming =
     queueMs != null || execMs != null || (job.elapsed_ms != null && job.elapsed_ms >= 0);
@@ -26,7 +39,7 @@ export function computeJobTimings(job: JobRecord): JobTimingBreakdown {
   if (hasRemoteTiming) {
     const remoteBase =
       job.elapsed_ms != null && job.elapsed_ms >= 0
-        ? job.elapsed_ms
+        ? Math.max(job.elapsed_ms, (queueMs ?? 0) + (execMs ?? 0))
         : (queueMs ?? 0) + (execMs ?? 0);
     totalMs = (batchWaitMs ?? 0) + remoteBase + (downloadMs ?? 0);
   } else if (
@@ -40,12 +53,30 @@ export function computeJobTimings(job: JobRecord): JobTimingBreakdown {
     totalMs = (batchWaitMs ?? 0) + (downloadMs ?? 0);
   }
 
+  if (liveWallMs != null) {
+    const liveTotal = (batchWaitMs ?? 0) + liveWallMs;
+    totalMs = totalMs != null ? Math.max(totalMs, liveTotal) : liveTotal;
+  }
+
   return { batchWaitMs, queueMs, execMs, downloadMs, totalMs };
 }
 
 export default function JobTimingMetrics({ job }: { job: JobRecord }) {
   const t = useT();
-  const { batchWaitMs, queueMs, execMs, downloadMs, totalMs } = computeJobTimings(job);
+  const isActive = ACTIVE_JOB_STATUSES.has(job.status);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!isActive) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isActive, job.job_id]);
+
+  const { batchWaitMs, queueMs, execMs, downloadMs, totalMs } = computeJobTimings(
+    job,
+    isActive ? nowMs : undefined
+  );
 
   const parts: Array<{ key: string; label: string; value: number | null; strong?: boolean }> = [];
   if (batchWaitMs != null) {

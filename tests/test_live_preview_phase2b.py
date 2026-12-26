@@ -190,3 +190,98 @@ async def test_comfy_cloud_live_preview_disabled_sends_preview_method_none(tmp_p
     assert jid == "cc-lp-off"
     assert submitted[0] == {"preview_method": "none"}
     assert backend._is_preview_disabled(jid) is True
+
+
+@pytest.mark.asyncio
+async def test_pod_sse_done_finalizes_immediately_and_cancels_stuck_poll(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from aiohttp import web
+    from forgehub_backend.job_store import JobRecord, JobStore
+    from forgehub_backend.runpod_client import RunPodClient
+
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "runpod_api_key", "")
+    fake_png = b"\x89PNG\r\n\x1a\nFAKEPNG"
+
+    async def events_handler(req):
+        resp = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await resp.prepare(req)
+        done_payload = {
+            "id": "pod-done-1",
+            "status": "COMPLETED",
+            "delayTime": 0,
+            "executionTime": 12345,
+            "output": {
+                "outputs": [
+                    {"filename": "out.png", "b64": base64.b64encode(fake_png).decode()},
+                ],
+                "texts": {},
+            },
+        }
+        await resp.write(f"event: done\ndata: {json.dumps(done_payload)}\n\n".encode())
+        return resp
+
+    app_pod = web.Application()
+    app_pod.router.add_get("/events/pod-done-1", events_handler)
+    runner = web.AppRunner(app_pod)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+
+    try:
+        store = JobStore(tmp_path / "jobs.db")
+        ep = f"http://127.0.0.1:{port}"
+        store.create_job(JobRecord(
+            job_id="pod-done-1",
+            workflow_id="wf",
+            workflow_name="WF",
+            endpoint_id=ep,
+            provider="runpod",
+            status="in_progress",
+            created_at=1.0,
+            started_at=1.0,
+        ))
+        backend = RunPodServerlessBackend(store=store, auto_monitor=False)
+        backend._job_endpoints["pod-done-1"] = ep
+        backend._job_providers["pod-done-1"] = "runpod"
+
+        # Simulate a stuck background monitor task blocked on a slow poll
+        stuck_monitor = asyncio.create_task(asyncio.sleep(60))
+        backend._tasks["pod-done-1"] = stuck_monitor
+
+        await backend._listen_pod_sse("pod-done-1", ep)
+        # Allow spawned _handle_sse_done task to complete
+        for _ in range(50):
+            rec = store.get_job("pod-done-1", check_files=False)
+            if rec and rec.status == "success":
+                break
+            await asyncio.sleep(0.02)
+
+        rec = store.get_job("pod-done-1", check_files=False)
+        assert rec is not None
+        assert rec.status == "success"
+        assert rec.execution_ms == 12345
+        assert stuck_monitor.cancelled() or stuck_monitor.done()
+
+        # Verify RunPodClient.status() uses short timeout and ?lite=1 only for Pod URLs
+        captured_calls = []
+
+        async def fake_req(method, path, **kwargs):
+            captured_calls.append((method, path, kwargs.get("timeout")))
+            return {"status": "IN_PROGRESS"}
+
+        pod_cli = RunPodClient(api_key="k", base_url="https://abc-8000.proxy.runpod.net")
+        monkeypatch.setattr(pod_cli, "_request", fake_req)
+        await pod_cli.status("j1", lite=True)
+        assert captured_calls[-1][1] == "/status/j1?lite=1"
+        assert captured_calls[-1][2].total == 15
+        assert captured_calls[-1][2].sock_read == 12
+
+        sv_cli = RunPodClient(api_key="k", endpoint_id="ep123")
+        monkeypatch.setattr(sv_cli, "_request", fake_req)
+        await sv_cli.status("j2", lite=True)
+        assert captured_calls[-1][1] == "/status/j2"
+    finally:
+        await runner.cleanup()

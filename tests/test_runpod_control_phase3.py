@@ -539,8 +539,9 @@ def test_volume_profiles_and_offline_workflow_preflight(tmp_path, monkeypatch):
     # Record only "core" on vol_1
     merged = runpod_client.record_volume_profiles("vol_1", ["core"])
     assert merged == ["core"]
-    # Also merges RunPod native tags
+    # Also merges RunPod native tags (both legacy name and v2 key/value formats)
     assert runpod_client.get_volume_profiles("vol_1", [{"name": "iviai:qwen21"}]) == ["qwen21", "core"]
+    assert runpod_client.get_volume_profiles("vol_1", [{"key": "iviai:profiles", "value": "ltx25,qwen21"}]) == ["ltx25", "qwen21", "core"]
 
     # Create a custom workflow referencing a model from ltx25 (or mmh3)
     wf_dir = SETTINGS.custom_workflows_dir
@@ -665,9 +666,11 @@ def test_start_storage_populate_gpu_fallback_and_cpu_default(monkeypatch):
     assert "gpu" not in cpu_spec
 
 
-def test_create_ephemeral_pod_registers_non_terminating_monitor(monkeypatch):
+def test_create_ephemeral_pod_registers_non_terminating_monitor(tmp_path, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
     runpod_client._POPULATE_TASKS.clear()
     runpod_client._POPULATE_BG.clear()
+    runpod_client._POPULATE_LOADED = False
 
     async def fake_create_pod(spec, api_key=None):
         name = spec.get("name", "")
@@ -777,4 +780,81 @@ def test_clear_runpod_endpoint_overrides_env(tmp_path, monkeypatch):
     SETTINGS.runpod_endpoint_id = "n8mikm8sb1k1vi"
     cfg_mod.apply_overrides(saved)
     assert SETTINGS.runpod_endpoint_id == ""
+
+
+def test_generic_populate_script_self_terminates_only_when_auto_terminate():
+    cmd_auto = runpod_client._build_generic_populate_script("core", None, auto_terminate=True)
+    assert "RUNPOD_POD_ID" in cmd_auto
+    assert "runpodctl remove pod" in cmd_auto
+    assert "/v2/pods/${RUNPOD_POD_ID}/action" in cmd_auto
+
+    cmd_keep = runpod_client._build_generic_populate_script("core", None, auto_terminate=False)
+    assert "runpodctl" not in cmd_keep
+    assert "/v2/pods/" not in cmd_keep
+
+
+def test_resume_populate_monitors_active_and_offline_terminated(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    runpod_client._POPULATE_TASKS.clear()
+    runpod_client._POPULATE_BG.clear()
+    runpod_client._POPULATE_LOADED = False
+
+    (tmp_path / "populate_tasks.json").write_text(
+        json.dumps([
+            {
+                "podId": "pod_alive",
+                "podName": "iviai-populate-alive",
+                "networkVolumeId": "vol_1",
+                "profiles": "core",
+                "autoTerminate": True,
+                "isGenericCpu": True,
+                "phase": "populating",
+                "terminated": False,
+                "startedAt": "2026-12-25T20:00:00+00:00",
+            },
+            {
+                "podId": "pod_gone",
+                "podName": "iviai-populate-gone",
+                "networkVolumeId": "vol_2",
+                "profiles": "core,mmh3",
+                "autoTerminate": True,
+                "isGenericCpu": True,
+                "phase": "populating",
+                "terminated": False,
+                "startedAt": "2026-12-25T19:00:00+00:00",
+            },
+        ]),
+        encoding="utf-8",
+    )
+
+    async def fake_pod_status(pod_id, key):
+        return "RUNNING" if pod_id == "pod_alive" else ""
+
+    async def fake_logs(*args, **kwargs):
+        return []
+
+    async def fake_monitor(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(runpod_client, "_fetch_pod_status_v2", fake_pod_status)
+    monkeypatch.setattr(runpod_client, "_fetch_v2_log_snapshot", fake_logs)
+    monkeypatch.setattr(runpod_client, "_monitor_populate_task", fake_monitor)
+
+    resumed = asyncio.run(runpod_client.resume_populate_monitors(api_key="rpa_test"))
+    assert resumed == 1
+    assert "pod_alive" in runpod_client._POPULATE_BG
+
+    gone = runpod_client._POPULATE_TASKS["pod_gone"]
+    assert gone["phase"] == "partial"
+    assert gone["terminated"] is True
+    assert "offline" in gone["error"].lower()
+    assert "refeita" in gone["error"].lower() or "erros" in gone["error"].lower()
+
+    with TestClient(app) as client:
+        r_del = client.delete("/runpod/storage/populate/pod_gone")
+        assert r_del.status_code == 200
+        assert r_del.json()["dismissed"] is True
+        tasks = client.get("/runpod/storage/populate/status").json()["tasks"]
+        assert all(t["podId"] != "pod_gone" for t in tasks)
 

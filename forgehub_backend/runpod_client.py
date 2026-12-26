@@ -121,10 +121,22 @@ def _extract_profiles_from_tags(raw_tags: Any) -> list[str]:
         return []
     found: list[str] = []
     for item in raw_tags:
-        name = item.get("name") if isinstance(item, dict) else str(item or "")
-        name_s = str(name or "").strip()
-        if name_s.lower().startswith("iviai:"):
-            found.append(name_s.split(":", 1)[1].strip())
+        if isinstance(item, dict):
+            key_s = str(item.get("key") or "").strip()
+            val_s = str(item.get("value") or "").strip()
+            name_s = str(item.get("name") or "").strip()
+            if key_s.lower() in {"iviai:profiles", "iviai_profiles"} and val_s:
+                found.extend(p.strip() for p in val_s.split(",") if p.strip())
+            elif key_s.lower().startswith("iviai:"):
+                found.append(key_s.split(":", 1)[1].strip())
+            elif val_s.lower().startswith("iviai:"):
+                found.append(val_s.split(":", 1)[1].strip())
+            elif name_s.lower().startswith("iviai:"):
+                found.append(name_s.split(":", 1)[1].strip())
+        else:
+            name_s = str(item or "").strip()
+            if name_s.lower().startswith("iviai:"):
+                found.append(name_s.split(":", 1)[1].strip())
     return _expand_profile_names(found)
 
 
@@ -188,7 +200,7 @@ async def sync_volume_profile_tags(
     profiles: list[str],
     api_key: str | None = None,
 ) -> None:
-    """Best-effort sync of iviai:<profile> tags onto a RunPod Network Volume via /v2/tags."""
+    """Best-effort sync of iviai:profiles / iviai:<profile> tags onto a RunPod Network Volume via /v2/tags."""
     vid = (volume_id or "").strip()
     key = (api_key or SETTINGS.runpod_api_key or "").strip()
     cleaned = _expand_profile_names(profiles)
@@ -199,25 +211,15 @@ async def sync_volume_profile_tags(
             timeout=aiohttp.ClientTimeout(total=12),
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         ) as session:
-            existing: dict[str, str] = {}
-            async with session.get("https://api.runpod.io/v2/tags") as resp:
-                if resp.ok:
-                    data = await resp.json(content_type=None)
-                    items = data.get("tags") if isinstance(data, dict) else (data if isinstance(data, list) else [])
-                    for t in items or []:
-                        if isinstance(t, dict) and t.get("id") and t.get("name"):
-                            existing[str(t["name"]).strip().lower()] = str(t["id"]).strip()
-            for prof in cleaned:
-                tag_name = f"iviai:{prof}"
-                tag_id = existing.get(tag_name.lower())
-                if not tag_id:
-                    async with session.post("https://api.runpod.io/v2/tags", json={"name": tag_name}) as cresp:
-                        if cresp.ok:
-                            cdata = await cresp.json(content_type=None)
-                            if isinstance(cdata, dict) and cdata.get("id"):
-                                tag_id = str(cdata["id"]).strip()
-                if tag_id:
-                    await session.post(f"https://api.runpod.io/v2/tags/{tag_id}/resources/NETWORK_VOLUME/{vid}")
+            # Official RunPod REST v2 schema: key + value + resources
+            await session.post(
+                "https://api.runpod.io/v2/tags",
+                json={
+                    "key": "iviai:profiles",
+                    "value": ",".join(cleaned),
+                    "resources": [{"id": vid, "type": "NETWORK_VOLUME"}],
+                },
+            )
     except Exception:
         pass
 
@@ -2225,6 +2227,47 @@ async def list_runpod_datacenters(
 
 _POPULATE_TASKS: dict[str, dict[str, Any]] = {}
 _POPULATE_BG: dict[str, asyncio.Task[Any]] = {}
+_POPULATE_LOADED = False
+
+
+def _populate_tasks_file() -> Path:
+    return SETTINGS.storage_dir / "populate_tasks.json"
+
+
+def _save_populate_tasks() -> None:
+    try:
+        path = _populate_tasks_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        items = sorted(
+            _POPULATE_TASKS.values(),
+            key=lambda x: str(x.get("startedAt") or ""),
+            reverse=True,
+        )[:20]
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+def _load_populate_tasks() -> None:
+    global _POPULATE_LOADED
+    if _POPULATE_LOADED:
+        return
+    _POPULATE_LOADED = True
+    try:
+        path = _populate_tasks_file()
+        if not path.is_file():
+            return
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, list):
+            return
+        for item in raw:
+            if isinstance(item, dict) and item.get("podId"):
+                pid = str(item["podId"])
+                _POPULATE_TASKS.setdefault(pid, item)
+    except Exception:
+        pass
 
 
 _IVIAI_SERVER_RAW_BASE = "https://raw.githubusercontent.com/iviai-studio/iviai-server/main"
@@ -2238,6 +2281,7 @@ def _is_iviai_server_image(image: str) -> bool:
 def _build_generic_populate_script(
     profiles_csv: str,
     maintenance_opts: dict[str, Any] | None,
+    auto_terminate: bool = True,
 ) -> str:
     """Build a self-contained bash command running update-models.sh on any Ubuntu CPU image."""
     raw_profiles = [p.strip() for p in (profiles_csv or "core").split(",") if p.strip()]
@@ -2264,6 +2308,24 @@ def _build_generic_populate_script(
         flags.append("--missing-only")
     flags_str = " ".join(flags)
 
+    self_term_cmd = ""
+    if auto_terminate:
+        self_term_cmd = (
+            "sleep 8; "
+            'if [ -n "${RUNPOD_POD_ID:-}" ]; then '
+            'if command -v runpodctl >/dev/null 2>&1; then '
+            'runpodctl remove pod "$RUNPOD_POD_ID" >/dev/null 2>&1 || runpodctl pod delete "$RUNPOD_POD_ID" >/dev/null 2>&1 || true; '
+            "fi; "
+            'if [ -n "${RUNPOD_API_KEY:-}" ]; then '
+            'curl -fsS -X POST "https://api.runpod.io/v2/pods/${RUNPOD_POD_ID}/action" '
+            '-H "Authorization: Bearer ${RUNPOD_API_KEY}" -H "Content-Type: application/json" '
+            '-d \'{"action":"terminate"}\' >/dev/null 2>&1 || '
+            'curl -fsS -X DELETE "https://api.runpod.io/v2/pods/${RUNPOD_POD_ID}" '
+            '-H "Authorization: Bearer ${RUNPOD_API_KEY}" >/dev/null 2>&1 || true; '
+            "fi; "
+            "fi; "
+        )
+
     return (
         "set -uo pipefail; "
         "export DEBIAN_FRONTEND=noninteractive; "
@@ -2276,10 +2338,12 @@ def _build_generic_populate_script(
         'chmod +x "/tmp/iviai-pop/update-models.sh"; '
         'export VOL_ROOT="${VOL_ROOT:-/workspace}"; '
         f'if "/tmp/iviai-pop/update-models.sh" {flags_str}; then '
-        'echo "IVIAI_POPULATE_DONE:ok"; '
+        'echo "IVIAI_POPULATE_DONE:ok"; _rc=0; '
         "else "
-        'echo "IVIAI_POPULATE_DONE:error"; exit 1; '
-        "fi"
+        'echo "IVIAI_POPULATE_DONE:error"; _rc=1; '
+        "fi; "
+        f"{self_term_cmd}"
+        "exit $_rc"
     )
 
 
@@ -2596,14 +2660,20 @@ async def _monitor_populate_task(
                                 await sync_volume_profile_tags(vol_id_done, merged_profs, api_key=api_key)
                         if auto_terminate:
                             task_info["phase"] = "terminating"
+                            _save_populate_tasks()
                             try:
                                 await terminate_pod(pod_id, api_key)
                                 task_info["terminated"] = True
                             except Exception as exc:
-                                prev_err = task_info.get("error")
-                                term_err = f"Auto-terminate failed: {exc}"
-                                task_info["error"] = f"{prev_err} | {term_err}" if prev_err else term_err
+                                err_low = str(exc).lower()
+                                if "404" in err_low or "not found" in err_low:
+                                    task_info["terminated"] = True
+                                else:
+                                    prev_err = task_info.get("error")
+                                    term_err = f"Auto-terminate failed: {exc}"
+                                    task_info["error"] = f"{prev_err} | {term_err}" if prev_err else term_err
                         task_info["phase"] = done_status
+                        _save_populate_tasks()
                         return
                     continue
 
@@ -2624,6 +2694,13 @@ async def _monitor_populate_task(
                     running = bool(st_res.get("running"))
                     status_str = str(st_res.get("status") or "").lower()
                     if not running and status_str in {"ok", "done", "completed", "failed", "error"}:
+                        if status_str in {"ok", "done", "completed"}:
+                            vol_id_done = str(task_info.get("networkVolumeId") or "").strip()
+                            prof_list = [p.strip() for p in str(task_info.get("profiles") or "").split(",") if p.strip()]
+                            if vol_id_done and prof_list:
+                                pruned = bool(maintenance_opts and maintenance_opts.get("prune_models"))
+                                merged_profs = record_volume_profiles(vol_id_done, prof_list, replace=pruned)
+                                await sync_volume_profile_tags(vol_id_done, merged_profs, api_key=api_key)
                         if auto_terminate:
                             task_info["phase"] = "terminating"
                             try:
@@ -2793,6 +2870,7 @@ async def start_storage_populate(
         bootstrap = _build_generic_populate_script(
             env.get("MODEL_PROFILES") or "core",
             maintenance_opts,
+            auto_terminate=auto_terminate,
         )
         pod_spec["entrypoint"] = ["/bin/bash", "-lc"]
         pod_spec["cmd"] = [bootstrap]
@@ -2814,6 +2892,8 @@ async def start_storage_populate(
         "networkVolumeId": net_vol_id,
         "profiles": env.get("MODEL_PROFILES") or "",
         "autoTerminate": auto_terminate,
+        "isGenericCpu": is_generic_cpu,
+        "maintenanceOpts": maintenance_opts,
         "phase": "booting",
         "terminated": False,
         "prep": None,
@@ -2823,6 +2903,7 @@ async def start_storage_populate(
         "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
     _POPULATE_TASKS[pod_id] = info
+    _save_populate_tasks()
     _POPULATE_BG[pod_id] = asyncio.create_task(
         _monitor_populate_task(
             pod_id,
@@ -2849,6 +2930,8 @@ def register_ephemeral_pod_monitor(
         "networkVolumeId": "",
         "profiles": str(env.get("MODEL_PROFILES") or ""),
         "autoTerminate": False,
+        "isGenericCpu": False,
+        "maintenanceOpts": None,
         "phase": "booting",
         "terminated": False,
         "prep": None,
@@ -2858,6 +2941,7 @@ def register_ephemeral_pod_monitor(
         "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
     _POPULATE_TASKS[pid] = info
+    _save_populate_tasks()
     _POPULATE_BG[pid] = asyncio.create_task(
         _monitor_populate_task(
             pid,
@@ -2870,8 +2954,79 @@ def register_ephemeral_pod_monitor(
     return info
 
 
+async def resume_populate_monitors(api_key: str | None = None) -> int:
+    """Resume active populate monitors after a backend restart, or reconcile Pods that exited offline."""
+    _load_populate_tasks()
+    key = (api_key or SETTINGS.runpod_api_key or "").strip()
+    if not key:
+        return 0
+    resumed = 0
+    changed = False
+    for pod_id, info in list(_POPULATE_TASKS.items()):
+        if info.get("phase") not in {"booting", "populating", "terminating"}:
+            continue
+        existing = _POPULATE_BG.get(pod_id)
+        if existing and not existing.done():
+            continue
+        pod_st = await _fetch_pod_status_v2(pod_id, key)
+        if pod_st in {"RUNNING", "CREATED", "STARTING", "RESTARTING"}:
+            _POPULATE_BG[pod_id] = asyncio.create_task(
+                _monitor_populate_task(
+                    pod_id,
+                    key,
+                    auto_terminate=bool(info.get("autoTerminate", True)),
+                    maintenance_opts=info.get("maintenanceOpts") if isinstance(info.get("maintenanceOpts"), dict) else None,
+                    is_generic_cpu=bool(info.get("isGenericCpu", False)),
+                )
+            )
+            resumed += 1
+        else:
+            joined = ""
+            try:
+                v2_lines = await _fetch_v2_log_snapshot(
+                    f"https://api.runpod.io/v2/pods/{pod_id}/logs",
+                    key,
+                    tail=80,
+                )
+                joined = "\n".join(v2_lines)
+            except Exception:
+                joined = ""
+            info["terminated"] = True
+            info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+            if "IVIAI_POPULATE_DONE:ok" in joined or "populate: done" in joined.lower():
+                info["phase"] = "completed"
+                vol_id_done = str(info.get("networkVolumeId") or "").strip()
+                prof_list = [p.strip() for p in str(info.get("profiles") or "").split(",") if p.strip()]
+                if vol_id_done and prof_list:
+                    merged_profs = record_volume_profiles(vol_id_done, prof_list)
+                    await sync_volume_profile_tags(vol_id_done, merged_profs, api_key=key)
+            else:
+                info["phase"] = "partial"
+                info["error"] = (
+                    "Pod encerrado enquanto o backend estava offline. Podem ter ocorrido erros "
+                    "durante a carga dos modelos e ela poderá ter que ser refeita (use 'Retomar faltantes' para validar)."
+                )
+            changed = True
+    if changed or resumed:
+        _save_populate_tasks()
+    return resumed
+
+
 def get_storage_populate_tasks() -> list[dict[str, Any]]:
+    _load_populate_tasks()
     return sorted(_POPULATE_TASKS.values(), key=lambda x: x.get("startedAt") or "", reverse=True)
+
+
+def dismiss_storage_populate_task(pod_id: str) -> dict[str, Any]:
+    """Remove a finished/dismissed populate task from memory and populate_tasks.json."""
+    _load_populate_tasks()
+    pid = str(pod_id or "").strip()
+    removed = _POPULATE_TASKS.pop(pid, None)
+    bg = _POPULATE_BG.pop(pid, None)
+    if bg and not bg.done():
+        bg.cancel()
+    _save_populate_tasks()
+    return {"dismissed": removed is not None, "podId": pid}
 
 
 async def cancel_storage_populate(pod_id: str, api_key: str | None = None) -> dict[str, Any]:
@@ -2938,8 +3093,13 @@ class RunPodClient:
             raise RuntimeError(f"RunPod /run did not return a job id: {result}")
         return job_id
 
-    async def status(self, job_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/status/{job_id}")
+    async def status(self, job_id: str, *, lite: bool = False) -> dict[str, Any]:
+        path = f"/status/{job_id}?lite=1" if (lite and not self._is_serverless()) else f"/status/{job_id}"
+        return await self._request(
+            "GET",
+            path,
+            timeout=aiohttp.ClientTimeout(total=15, sock_read=12),
+        )
 
     async def cancel(self, job_id: str) -> dict[str, Any]:
         return await self._request("POST", f"/cancel/{job_id}")

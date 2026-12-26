@@ -601,3 +601,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. **Comfy Cloud SSE & Polling Hardening (`comfy_cloud_client.py`, `executor.py`):** Reconnect `_listen_comfy_cloud_sse` with backoff until terminal v2 states, raise `read_bufsize` to `4 MB`, follow `urls.events`, map `event: output` intermediate media with `base_url`-scoped auth headers, map `current_node_class` to `node_type`, and extract `raw["progress"]` in `_normalize_comfy_cloud_status`.
   3. **Contextual UI Hint (`App.tsx`, `i18n.ts`):** Keep the toggle active on `comfy_cloud` workflows with a 4-locale tooltip explaining that Comfy.org previews depend on remote API frames or intermediate outputs (no step-by-step video preview).
 - **Consequences:** Disabling Live Preview delivers real speed/VRAM savings on RunPod video jobs, and Comfy Cloud jobs reliably receive progress, sampler ETA, and supported static/intermediate previews without SSE zombie connections or 60s dropouts.
+
+---
+
+## ADR-051: Pod SSE Immediate `done` Finalization, Short `/status` Timeout (`?lite=1`) & Live Parameter Timer
+
+- **Date:** 2026-12-25
+- **Status:** Accepted
+- **Context:** On RunPod Pods with Live Preview enabled, `GET /status/{job_id}` previously inherited `RunPodClient`'s 120s session timeout while re-sending up to ~680 KB inline `preview.b64` payloads every 2 seconds over `*.proxy.runpod.net`. A stalled keep-alive socket blocked `_poll_once` for 120 seconds, freezing `JobTimingMetrics` in the Parameters panel while `_listen_pod_sse` discarded `event: done` — causing ~73–93s of dead wait after the Pod had already finished generating.
+- **Decision:**
+  1. **Short `/status` Timeout & Lite Polling (`runpod_client.py`, `executor.py`, `iviai-server/pod_server.py`):** Bound `RunPodClient.status()` to `ClientTimeout(total=15, sock_read=12)`, pass `?lite=1` on Pod URLs when SSE is active so `pod_server.py` omits `progress.preview.b64`, and keep polling at `5s` while Pod SSE is connected.
+  2. **Immediate SSE `done` Finalization (`executor.py`):** Raise Pod SSE `read_bufsize` to `4 MB` and handle `event: done` via `_handle_sse_done()` to cancel any blocked monitor poll and run `_apply_poll_result()` / `_ensure_finalize()` immediately.
+  3. **Synchronized Active Timer (`JobTimingMetrics.tsx`):** Run a 1s interval tick for active jobs (`queued`, `in_progress`, `downloading`) aligned to `started_at`, snapping to exact server-reported timings on completion.
+- **Consequences:** Eliminates 120s post-completion stalls on Pod Live Preview runs, cuts redundant status payload traffic, and keeps the Parameters timer synchronized with `ActiveJobsBar`.

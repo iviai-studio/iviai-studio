@@ -211,6 +211,13 @@ async def _resume_runtime_phase(catalog: WorkflowCatalog, backend) -> None:
             print(f"[ForgeHub] resumed {resumed_batches} active batch(es)", flush=True)
     except Exception as exc:
         print(f"[ForgeHub] failed to resume active batches: {exc}", flush=True)
+    try:
+        from forgehub_backend.runpod_client import resume_populate_monitors
+        resumed_pop = await resume_populate_monitors()
+        if resumed_pop:
+            print(f"[ForgeHub] resumed {resumed_pop} storage populate monitor(s)", flush=True)
+    except Exception as exc:
+        print(f"[ForgeHub] failed to resume storage populate monitors: {exc}", flush=True)
 
 
 async def _initialize_storage_runtime(catalog: WorkflowCatalog, backend) -> None:
@@ -1388,6 +1395,12 @@ async def runpod_storage_populate_cancel(pod_id: str, api_key: str = ""):
         return await cancel_storage_populate(pod_id, api_key or None)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.delete("/runpod/storage/populate/{pod_id}")
+async def runpod_storage_populate_dismiss(pod_id: str):
+    from forgehub_backend.runpod_client import dismiss_storage_populate_task
+    return dismiss_storage_populate_task(pod_id)
 
 
 @app.get("/runpod/volumes")

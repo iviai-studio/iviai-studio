@@ -885,6 +885,21 @@ class RunPodServerlessBackend:
             return
         self._sse_tasks[job_id] = asyncio.create_task(self._listen_pod_sse(job_id, endpoint_id))
 
+    async def _handle_sse_done(self, job_id: str, done_payload: dict[str, Any]) -> None:
+        if job_id in self._cancelled_jobs:
+            return
+        try:
+            state = str(done_payload.get("status") or "").strip().upper()
+            if state in ("COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"):
+                mon = self._tasks.pop(job_id, None)
+                if mon is not None and not mon.done():
+                    mon.cancel()
+            await self._apply_poll_result(job_id, done_payload)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[executor] SSE done handling failed for {job_id}: {exc}", flush=True)
+
     async def _listen_pod_sse(self, job_id: str, endpoint_id: str) -> None:
         import aiohttp
         base = endpoint_id.strip().rstrip("/")
@@ -894,6 +909,7 @@ class RunPodServerlessBackend:
             async with aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=None, sock_read=60),
                 headers=headers,
+                read_bufsize=4 * 1024 * 1024,
             ) as sess:
                 async with sess.get(f"{base}/events/{job_id}") as resp:
                     if not resp.ok:
@@ -904,6 +920,9 @@ class RunPodServerlessBackend:
                         if not raw_line:
                             break
                         line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        if not line:
+                            ev_type = ""
+                            continue
                         if line.startswith("event:"):
                             ev_type = line[6:].strip()
                         elif line.startswith("data:"):
@@ -914,6 +933,12 @@ class RunPodServerlessBackend:
                                 except Exception:
                                     pass
                             elif ev_type == "done":
+                                try:
+                                    done_payload = json.loads(data_str)
+                                    if isinstance(done_payload, dict) and done_payload.get("status"):
+                                        asyncio.create_task(self._handle_sse_done(job_id, done_payload))
+                                except Exception:
+                                    pass
                                 return
         except asyncio.CancelledError:
             raise
@@ -1252,10 +1277,22 @@ class RunPodServerlessBackend:
                 if rate:
                     self._job_gpu_rate[job_id] = rate
 
-            result = await self._client_for(endpoint_id).status(job_id)
+            client = self._client_for(endpoint_id)
+            sse_task = self._sse_tasks.get(job_id)
+            use_lite = is_direct_url(endpoint_id) and sse_task is not None and not sse_task.done()
+            if use_lite:
+                try:
+                    result = await client.status(job_id, lite=True)
+                except TypeError:
+                    result = await client.status(job_id)
+            else:
+                result = await client.status(job_id)
         if job_id in self._cancelled_jobs:
             return ExecutionStatus(prompt_id=job_id, status="cancelled")
 
+        return await self._apply_poll_result(job_id, result)
+
+    async def _apply_poll_result(self, job_id: str, result: dict[str, Any]) -> ExecutionStatus:
         state = result.get("status", "")
         delay_ms, exec_ms, elapsed_ms = _extract_timing_ms(result)
 
@@ -1680,9 +1717,11 @@ class RunPodServerlessBackend:
 
                 if st.status in TERMINAL_STATUSES:
                     return
+                sse_task = self._sse_tasks.get(job_id)
+                sse_active = sse_task is not None and not sse_task.done()
                 poll_delay = (
                     min(SETTINGS.runpod_poll_interval, 2.0)
-                    if self._job_preview_seq.get(job_id, 0) > 0
+                    if (self._job_preview_seq.get(job_id, 0) > 0 and not sse_active)
                     else SETTINGS.runpod_poll_interval
                 )
                 await asyncio.sleep(poll_delay)
