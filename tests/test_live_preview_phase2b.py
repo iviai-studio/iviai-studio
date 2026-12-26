@@ -193,7 +193,7 @@ async def test_comfy_cloud_live_preview_disabled_sends_preview_method_none(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_pod_sse_done_finalizes_immediately_and_cancels_stuck_poll(tmp_path, monkeypatch):
+async def test_pod_sse_done_wakes_monitor_without_race_cancellation(tmp_path, monkeypatch):
     import asyncio
     import json
     from aiohttp import web
@@ -202,28 +202,38 @@ async def test_pod_sse_done_finalizes_immediately_and_cancels_stuck_poll(tmp_pat
 
     monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
     monkeypatch.setattr(SETTINGS, "runpod_api_key", "")
+    monkeypatch.setattr(SETTINGS, "runpod_poll_interval", 60.0)
     fake_png = b"\x89PNG\r\n\x1a\nFAKEPNG"
+    status_hits = 0
+
+    done_payload = {
+        "id": "pod-done-1",
+        "status": "COMPLETED",
+        "delayTime": 0,
+        "executionTime": 12345,
+        "output": {
+            "outputs": [
+                {"filename": "out.png", "b64": base64.b64encode(fake_png).decode()},
+            ],
+            "texts": {},
+        },
+    }
 
     async def events_handler(req):
         resp = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
         await resp.prepare(req)
-        done_payload = {
-            "id": "pod-done-1",
-            "status": "COMPLETED",
-            "delayTime": 0,
-            "executionTime": 12345,
-            "output": {
-                "outputs": [
-                    {"filename": "out.png", "b64": base64.b64encode(fake_png).decode()},
-                ],
-                "texts": {},
-            },
-        }
+        await asyncio.sleep(0.05)
         await resp.write(f"event: done\ndata: {json.dumps(done_payload)}\n\n".encode())
         return resp
 
+    async def status_handler(req):
+        nonlocal status_hits
+        status_hits += 1
+        return web.json_response({"id": "pod-done-1", "status": "IN_PROGRESS", "delayTime": 0, "executionTime": 100})
+
     app_pod = web.Application()
     app_pod.router.add_get("/events/pod-done-1", events_handler)
+    app_pod.router.add_get("/status/pod-done-1", status_handler)
     runner = web.AppRunner(app_pod)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
@@ -243,29 +253,53 @@ async def test_pod_sse_done_finalizes_immediately_and_cancels_stuck_poll(tmp_pat
             created_at=1.0,
             started_at=1.0,
         ))
-        backend = RunPodServerlessBackend(store=store, auto_monitor=False)
+        backend = RunPodServerlessBackend(store=store, auto_monitor=True)
         backend._job_endpoints["pod-done-1"] = ep
         backend._job_providers["pod-done-1"] = "runpod"
 
-        # Simulate a stuck background monitor task blocked on a slow poll
-        stuck_monitor = asyncio.create_task(asyncio.sleep(60))
-        backend._tasks["pod-done-1"] = stuck_monitor
-
-        await backend._listen_pod_sse("pod-done-1", ep)
-        # Allow spawned _handle_sse_done task to complete
-        for _ in range(50):
-            rec = store.get_job("pod-done-1", check_files=False)
-            if rec and rec.status == "success":
-                break
-            await asyncio.sleep(0.02)
+        backend._start_monitor("pod-done-1", initial_delay=30.0)
+        mon_task = backend._tasks["pod-done-1"]
+        await asyncio.wait_for(mon_task, timeout=3.0)
 
         rec = store.get_job("pod-done-1", check_files=False)
         assert rec is not None
         assert rec.status == "success"
         assert rec.execution_ms == 12345
-        assert stuck_monitor.cancelled() or stuck_monitor.done()
+        # Cached full SSE done_payload skips redundant /status round-trip
+        assert status_hits == 0
 
-        # Verify RunPodClient.status() uses short timeout and ?lite=1 only for Pod URLs
+        # Race check: SSE done arriving while _monitor_job is already inside _ensure_finalize
+        # must NEVER cancel the in-flight finalization task.
+        store.create_job(JobRecord(
+            job_id="pod-race-2",
+            workflow_id="wf",
+            workflow_name="WF",
+            endpoint_id=ep,
+            provider="runpod",
+            status="in_progress",
+            created_at=1.0,
+            started_at=1.0,
+        ))
+        backend._job_endpoints["pod-race-2"] = ep
+        backend._job_providers["pod-race-2"] = "runpod"
+
+        orig_finalize = backend._finalize_job
+
+        async def slow_finalize(jid, res):
+            await asyncio.sleep(0.08)
+            return await orig_finalize(jid, res)
+
+        monkeypatch.setattr(backend, "_finalize_job", slow_finalize)
+        fin_task = asyncio.create_task(backend._ensure_finalize("pod-race-2", done_payload))
+        await asyncio.sleep(0.02)
+        backend._sse_terminal_payloads["pod-race-2"] = done_payload
+        backend._wake_monitor("pod-race-2")
+        st2 = await asyncio.wait_for(fin_task, timeout=3.0)
+        assert st2.status == "success"
+        rec2 = store.get_job("pod-race-2", check_files=False)
+        assert rec2 is not None and rec2.status == "success"
+
+        # Verify RunPodClient.status() uses (total=45, sock_connect=10, sock_read=15) and ?lite=1 only for Pod URLs
         captured_calls = []
 
         async def fake_req(method, path, **kwargs):
@@ -276,8 +310,9 @@ async def test_pod_sse_done_finalizes_immediately_and_cancels_stuck_poll(tmp_pat
         monkeypatch.setattr(pod_cli, "_request", fake_req)
         await pod_cli.status("j1", lite=True)
         assert captured_calls[-1][1] == "/status/j1?lite=1"
-        assert captured_calls[-1][2].total == 15
-        assert captured_calls[-1][2].sock_read == 12
+        assert captured_calls[-1][2].total == 45
+        assert captured_calls[-1][2].sock_connect == 10
+        assert captured_calls[-1][2].sock_read == 15
 
         sv_cli = RunPodClient(api_key="k", endpoint_id="ep123")
         monkeypatch.setattr(sv_cli, "_request", fake_req)

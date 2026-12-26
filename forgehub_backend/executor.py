@@ -594,6 +594,8 @@ class RunPodServerlessBackend:
         self._job_preview_seq: dict[str, int] = {}
         self._preview_disabled_jobs: set[str] = set()
         self._job_events_urls: dict[str, str] = {}
+        self._poll_wake_events: dict[str, asyncio.Event] = {}
+        self._sse_terminal_payloads: dict[str, dict[str, Any]] = {}
         self._sse_tasks: dict[str, asyncio.Task] = {}
         self._endpoint_rates: dict[str, float] = {}
         self._job_meta: dict[str, dict[str, Any]] = {}
@@ -681,6 +683,8 @@ class RunPodServerlessBackend:
         self._job_preview_seq.clear()
         self._preview_disabled_jobs.clear()
         self._job_events_urls.clear()
+        self._poll_wake_events.clear()
+        self._sse_terminal_payloads.clear()
         for t in self._sse_tasks.values():
             t.cancel()
         self._sse_tasks.clear()
@@ -749,6 +753,8 @@ class RunPodServerlessBackend:
         self._job_preview_seq.pop(job_id, None)
         self._preview_disabled_jobs.discard(job_id)
         self._job_events_urls.pop(job_id, None)
+        self._poll_wake_events.pop(job_id, None)
+        self._sse_terminal_payloads.pop(job_id, None)
         sse_task = self._sse_tasks.pop(job_id, None)
         if sse_task and not sse_task.done():
             sse_task.cancel()
@@ -885,20 +891,10 @@ class RunPodServerlessBackend:
             return
         self._sse_tasks[job_id] = asyncio.create_task(self._listen_pod_sse(job_id, endpoint_id))
 
-    async def _handle_sse_done(self, job_id: str, done_payload: dict[str, Any]) -> None:
-        if job_id in self._cancelled_jobs:
-            return
-        try:
-            state = str(done_payload.get("status") or "").strip().upper()
-            if state in ("COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"):
-                mon = self._tasks.pop(job_id, None)
-                if mon is not None and not mon.done():
-                    mon.cancel()
-            await self._apply_poll_result(job_id, done_payload)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            print(f"[executor] SSE done handling failed for {job_id}: {exc}", flush=True)
+    def _wake_monitor(self, job_id: str) -> None:
+        ev = self._poll_wake_events.get(job_id)
+        if ev is not None:
+            ev.set()
 
     async def _listen_pod_sse(self, job_id: str, endpoint_id: str) -> None:
         import aiohttp
@@ -909,7 +905,7 @@ class RunPodServerlessBackend:
             async with aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=None, sock_read=60),
                 headers=headers,
-                read_bufsize=4 * 1024 * 1024,
+                read_bufsize=32 * 1024 * 1024,
             ) as sess:
                 async with sess.get(f"{base}/events/{job_id}") as resp:
                     if not resp.ok:
@@ -936,9 +932,10 @@ class RunPodServerlessBackend:
                                 try:
                                     done_payload = json.loads(data_str)
                                     if isinstance(done_payload, dict) and done_payload.get("status"):
-                                        asyncio.create_task(self._handle_sse_done(job_id, done_payload))
+                                        self._sse_terminal_payloads[job_id] = done_payload
                                 except Exception:
                                     pass
+                                self._wake_monitor(job_id)
                                 return
         except asyncio.CancelledError:
             raise
@@ -969,6 +966,7 @@ class RunPodServerlessBackend:
                 )
                 async for ev_type, data in stream_iter:
                     if ev_type == "status" and str(data.get("status") or "").strip().lower() in terminal_states:
+                        self._wake_monitor(job_id)
                         return
                     if ev_type == "error":
                         err_obj = data.get("error") if isinstance(data.get("error"), dict) else data
@@ -1277,16 +1275,24 @@ class RunPodServerlessBackend:
                 if rate:
                     self._job_gpu_rate[job_id] = rate
 
-            client = self._client_for(endpoint_id)
-            sse_task = self._sse_tasks.get(job_id)
-            use_lite = is_direct_url(endpoint_id) and sse_task is not None and not sse_task.done()
-            if use_lite:
-                try:
-                    result = await client.status(job_id, lite=True)
-                except TypeError:
-                    result = await client.status(job_id)
+            cached_done = self._sse_terminal_payloads.pop(job_id, None)
+            cached_state = str((cached_done or {}).get("status") or "").strip().upper()
+            if isinstance(cached_done, dict) and (
+                cached_state in ("FAILED", "CANCELLED", "TIMED_OUT")
+                or (cached_state == "COMPLETED" and cached_done.get("output") is not None)
+            ):
+                result = cached_done
             else:
-                result = await client.status(job_id)
+                client = self._client_for(endpoint_id)
+                sse_task = self._sse_tasks.get(job_id)
+                use_lite = is_direct_url(endpoint_id) and sse_task is not None and not sse_task.done()
+                if use_lite:
+                    try:
+                        result = await client.status(job_id, lite=True)
+                    except TypeError:
+                        result = await client.status(job_id)
+                else:
+                    result = await client.status(job_id)
         if job_id in self._cancelled_jobs:
             return ExecutionStatus(prompt_id=job_id, status="cancelled")
 
@@ -1688,12 +1694,17 @@ class RunPodServerlessBackend:
 
     async def _monitor_job(self, job_id: str, initial_delay: float = 1.5) -> None:
         consecutive_errors = 0
+        wake_ev = self._poll_wake_events.setdefault(job_id, asyncio.Event())
         try:
-            if initial_delay > 0:
-                await asyncio.sleep(initial_delay)
+            if initial_delay > 0 and job_id not in self._sse_terminal_payloads and not wake_ev.is_set():
+                try:
+                    await asyncio.wait_for(wake_ev.wait(), timeout=initial_delay)
+                except asyncio.TimeoutError:
+                    pass
             while True:
                 if job_id in self._cancelled_jobs:
                     return
+                wake_ev.clear()
                 try:
                     st = await self._poll_once(job_id)
                     consecutive_errors = 0
@@ -1712,11 +1723,18 @@ class RunPodServerlessBackend:
                         )
                         self._cleanup_job_runtime(job_id)
                         return
-                    await asyncio.sleep(min(SETTINGS.runpod_poll_interval * consecutive_errors, 30.0))
+                    err_wait = min(SETTINGS.runpod_poll_interval * consecutive_errors, 30.0)
+                    if job_id not in self._sse_terminal_payloads and not wake_ev.is_set():
+                        try:
+                            await asyncio.wait_for(wake_ev.wait(), timeout=err_wait)
+                        except asyncio.TimeoutError:
+                            pass
                     continue
 
                 if st.status in TERMINAL_STATUSES:
                     return
+                if job_id in self._sse_terminal_payloads or wake_ev.is_set():
+                    continue
                 sse_task = self._sse_tasks.get(job_id)
                 sse_active = sse_task is not None and not sse_task.done()
                 poll_delay = (
@@ -1724,7 +1742,10 @@ class RunPodServerlessBackend:
                     if (self._job_preview_seq.get(job_id, 0) > 0 and not sse_active)
                     else SETTINGS.runpod_poll_interval
                 )
-                await asyncio.sleep(poll_delay)
+                try:
+                    await asyncio.wait_for(wake_ev.wait(), timeout=poll_delay)
+                except asyncio.TimeoutError:
+                    pass
         except asyncio.CancelledError:
             return
         finally:

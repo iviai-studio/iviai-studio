@@ -3098,7 +3098,7 @@ class RunPodClient:
         return await self._request(
             "GET",
             path,
-            timeout=aiohttp.ClientTimeout(total=15, sock_read=12),
+            timeout=aiohttp.ClientTimeout(total=45, sock_connect=10, sock_read=15),
         )
 
     async def cancel(self, job_id: str) -> dict[str, Any]:
