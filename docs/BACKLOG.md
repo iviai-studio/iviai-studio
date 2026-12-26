@@ -4,6 +4,45 @@ Self-contained pending items, technical debt, and next steps so any future promp
 
 ## Open Items
 
+### [P1] Zero-Trust Per-Pod Secret (`POD_API_KEY` Isolation) & Unified RunPod Credential Provider
+- **Type:** Security / Improvement
+- **Status:** Open (Proposed Foundation)
+- **Reference:** [`docs/Arquitetura de Autenticação e Comunicação com RunPod (API, CLI e Storage).md`](Arquitetura%20de%20Autentica%C3%A7%C3%A3o%20e%20Comunica%C3%A7%C3%A3o%20com%20RunPod%20(API%2C%20CLI%20e%20Storage).md)
+- **Context:**
+  - **Per-Pod `POD_API_KEY` Isolation (High Priority):** Code audit verified that `iviai-server` (`handler.py` in Serverless and `pod_server.py` in Pod mode) never calls the RunPod control-plane API and operates 100% without the account-wide `RUNPOD_API_KEY` (Serverless already sets `include_pod_api_key=False`). However, `_inject_pod_runtime_env()` in `forgehub_backend/runpod_client.py` currently injects the user's account-wide `RUNPOD_API_KEY` as `POD_API_KEY` into GPU Pods (which execute third-party ComfyUI custom nodes). `pod_server.py` only uses `POD_API_KEY` as a shared Bearer token on port 8000 and HMAC key for `/files/`. Additionally, `_build_generic_populate_script()` in `forgehub_backend/runpod_client.py` still passes a master `RUNPOD_API_KEY` fallback even though backend monitoring and Pod-scoped `runpodctl` handle termination. Zero changes are required in `iviai-server`.
+  - **Unified `get_runpod_api_key()` Credential Provider (`rp login` Analysis):** `rp login` does **not** eliminate API keys — it generates a broad-scoped, non-expiring `rpa_...` key stored in plaintext at `~/.runpod/config.toml` (and often still requires browser copy-paste). Requiring or bundling the external `rp` CLI conflicts with the 28.6 MB standalone `--noconsole` PyInstaller architecture (`ADR-040`) and weakens least-privilege security. Centralizing ~25 direct `SETTINGS.runpod_api_key` reads across `forgehub_backend/runpod_client.py`, `main.py`, `executor.py`, and `chat_proxy.py` into a unified `get_runpod_api_key()` provider enables optional auto-detection of `~/.runpod/config.toml` via Python stdlib `tomllib` (zero CLI dependency).
+  - **Local Secret Hardening & Guided Onboarding:** Replace plaintext `settings.json` secret persistence with Windows DPAPI (`CryptProtectData`) encryption, and upgrade onboarding with a direct link to `console.runpod.io/user/credentials`, a visual 2-click creation guide, instant balance validation via `/v2/billing/balance`, and a `$0` credit top-up prompt.
+- **Acceptance Criteria:**
+  - [ ] Generate a random per-Pod token (`secrets.token_urlsafe(32)`) on Pod creation, inject it as `POD_API_KEY`, persist `pod_id -> pod_token` locally, and route `RunPodClient` to use `pod_token` for `*.proxy.runpod.net` calls and `RUNPOD_API_KEY` only for `api.runpod.io` / `api.runpod.ai` (with fallback for legacy Pods).
+  - [ ] Remove the master `RUNPOD_API_KEY` fallback from `_build_generic_populate_script()` in `forgehub_backend/runpod_client.py`.
+  - [ ] Implement a unified `get_runpod_api_key()` Credential Provider (with optional `~/.runpod/config.toml` auto-detection via stdlib `tomllib`) and replace direct `SETTINGS.runpod_api_key` reads across `forgehub_backend/`.
+  - [ ] Encrypt stored API secrets with Windows DPAPI (`CryptProtectData`) with graceful migration from plaintext `settings.json`, and add guided RunPod credential onboarding (visual 2-click guide, `/v2/billing/balance` check, and `$0` credit top-up prompt).
+
+### [P1] Lay-User "Easy Mode" Cloud Experience & Zero-S3 Execution Strategy
+- **Type:** Feature
+- **Status:** Open (Proposal — Pending Decisions)
+- **Reference:** [`docs/Arquitetura de Autenticação e Comunicação com RunPod (API, CLI e Storage).md`](Arquitetura%20de%20Autentica%C3%A7%C3%A3o%20e%20Comunica%C3%A7%C3%A3o%20com%20RunPod%20(API%2C%20CLI%20e%20Storage).md)
+- **Context:**
+  - **End Goal:** Make IVIai Studio effortless for non-technical ("lay") users — create a RunPod account, add credits, and let IVIai Studio provision Pods/Serverless, storage, and models for desired workflows — while preserving advanced infrastructure controls in **RunPod Control Center** (progressive disclosure).
+  - **Serverless & S3 Access Key Bottleneck:** RunPod has no API or CLI to programmatically create S3 keys (`user_...` / `rps_...`), requiring manual Console creation. Code audit verified S3 is **not** needed for model loading (solved by auto-terminating CPU/GPU Populate Storage per `ADR-044`/`ADR-046`), **not** needed for Pods (`pod_server.py` serves large files via signed `/files/` URLs), and **not** needed for small Serverless outputs (< 10 MB inline, e.g., most images). S3 is **only** required for Serverless outputs > 10–15 MB (videos).
+  - **Evaluated Architectural Options:**
+    - **Option A (Recommended 1st Line) — Pod-First with Managed Auto-Sleep:** Easy Mode default using GPU Pods (zero S3, no IVIai-hosted backend, videos of any size, full SSE Live Preview, no cold starts) paired with strict financial guardrails: inactivity auto-stop + sliding server-side `stopAt` fail-safe + System Tray quit prompt when a GPU Pod is running.
+    - **Option B — Zero-Knowledge Ephemeral Relay:** Minimal IVIai-hosted Cloudflare Worker + R2 (`$0` egress, 1h lifecycle) issuing short-lived presigned PUT/GET URLs with per-job client/worker AES-GCM encryption so IVIai never sees user media — unlocking zero-S3 Serverless for large videos.
+    - **Option C — Image-Only Serverless + Contextual Video Switch:** Serverless without S3 for images (< 10 MB inline) + contextual warning and 1-click switch to Pod or S3 setup for videos.
+    - *(Ruled out for interactive Serverless outputs: spinning up a temporary CPU Pod via SSH/SFTP per output due to 30–90s boot latency and extra cost.)*
+  - **Easy Mode UX & Zero-Infra Entry:**
+    - Add an Easy Mode / One-Click Cloud Setup wizard oriented by creative goal (*Images*, *Video with Audio*, *All-in-One*) or workflow-driven provisioning (*"Prepare models for this workflow"* built on `POST /workflows/{id}/preflight` + volume profile tags) that auto-selects the best datacenter (high GPU stock + CPU populate availability + S3 support for future upgrade), auto-sizes the volume, shows transparent human-readable cost estimates, and provisions end-to-end.
+    - Surface existing RunPod Public Endpoints (`public_endpoint: true`) and Comfy Cloud as an immediate *"Zero-Infra / Try in 10 seconds"* option with zero monthly Network Volume fees.
+  - **Open Decisions Pending User Input:**
+    1. Default lay-user execution mode: **Pod-First with Auto-Sleep (Option A)** vs **Serverless from Day 1**?
+    2. Infrastructure posture: strictly local-only/decentralized vs accepting a minimal IVIai-hosted **Zero-Knowledge R2 Relay (Option B)**?
+    3. Sequencing: whether to implement **Zero-Trust `POD_API_KEY` isolation + unified Credential Provider** first as a clean security foundation.
+- **Acceptance Criteria:**
+  - [ ] Resolve the 3 open product/architecture decisions above and record confirmed choices in `docs/DECISIONS.md`.
+  - [ ] Implement Easy Mode / One-Click Cloud Setup wizard (creative-goal & workflow-driven provisioning) with automatic datacenter scoring, volume sizing, transparent cost estimates, and preserved Advanced mode in RunPod Control Center.
+  - [ ] Implement Pod-First financial guardrails (inactivity auto-stop, sliding server-side `stopAt` fail-safe, System Tray quit prompt when a GPU Pod is running) and/or chosen Serverless S3-bypass strategy.
+  - [ ] Surface RunPod Public Endpoints (`public_endpoint: true`) and Comfy Cloud as a *"Zero-Infra / Try in 10 seconds"* option without Network Volume commitments.
+
 ### [P1] RunPod Serverless with Global Volumes, Option-A Worker Shutdown & Cloudflare R2 Offload
 - **Type:** Feature
 - **Status:** Open
