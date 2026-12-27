@@ -341,7 +341,7 @@ def test_describe_translator_image_endpoint():
         SETTINGS.runpod_endpoint_id = "https://example-pod.proxy.runpod.net"
         expected = {
             "description": "Sunlit mountain cabin in winter",
-            "model": "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf",
+            "model": "GGUF: qwen35-9b-heretic-forge-Q6_K.gguf",
             "endpoint_id": "https://example-pod.proxy.runpod.net",
         }
         with patch("forgehub_backend.translator.describe_image_with_qwenvl", return_value=expected):

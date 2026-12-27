@@ -1208,7 +1208,7 @@ async def runpod_manifests():
             profiles.append({"name": p.stem, "estimate": est})
     if not profiles:
         profiles = [
-            {"name": "core", "estimate": "16.79 GiB (18.03 GB)"},
+            {"name": "core", "estimate": "8.22 GiB (8.83 GB)"},
             {"name": "mmh3", "estimate": "84.73 GiB (90.97 GB)"},
             {"name": "ltx25", "estimate": "43.36 GiB (46.56 GB)"},
             {"name": "qwen21", "estimate": "17.69 GiB (18.99 GB)"},

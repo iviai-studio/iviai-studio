@@ -4,13 +4,13 @@ import json
 from pathlib import Path
 
 WORKFLOWS_DIR = Path(__file__).resolve().parents[1] / "workflows"
-EXPECTED_QWENVL_MODEL = "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf"
+EXPECTED_QWENVL_MODEL = "GGUF: qwen35-9b-heretic-forge-Q6_K.gguf"
 EXPECTED_LTX_DIRECTOR_MODEL = (
-    "Qwen3.8-27B-Heretic-RVN-GGUF :: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf"
+    "Qwen3.5-9B-Heretic-Forge-GGUF :: qwen35-9b-heretic-forge-Q6_K.gguf"
 )
 
 
-def test_official_workflows_use_qwen38_rvn_and_unload_vram():
+def test_official_workflows_use_qwen35_heretic_forge_and_unload_vram():
     qwenvl_nodes = 0
     director_nodes = 0
 
@@ -20,6 +20,9 @@ def test_official_workflows_use_qwen38_rvn_and_unload_vram():
         raw = path.read_text(encoding="utf-8")
         assert "Qwen3.5-9B-The-Defiant-Fable" not in raw, (
             f"Legacy Qwen3.5-9B reference still present in {path.name}"
+        )
+        assert "Qwen3.8-27B-Heretic-RVN-Q4_K_M" not in raw, (
+            f"Legacy Qwen3.8-27B reference still present in {path.name}"
         )
         data = json.loads(raw)
         if not isinstance(data, dict):

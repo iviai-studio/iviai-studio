@@ -900,7 +900,7 @@
   },
   "398:423": {
     "inputs": {
-      "model_name": "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf",
+      "model_name": "GGUF: qwen35-9b-heretic-forge-Q6_K.gguf",
       "preset_prompt": "LTX › NSFW I2V",
       "camera_tag": "None",
       "prompt": "",

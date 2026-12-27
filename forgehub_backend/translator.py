@@ -432,7 +432,7 @@ async def list_gemini_models(api_key: str | None = None) -> list[dict[str, str]]
     return models
 
 
-QWENVL_HERETIC_MODEL = "GGUF: Qwen3.8-27B-Heretic-RVN-Q4_K_M.gguf"
+QWENVL_HERETIC_MODEL = "GGUF: qwen35-9b-heretic-forge-Q6_K.gguf"
 _DEFAULT_DESCRIBE_INSTRUCTION = (
     "Describe this image in rich, accurate visual detail for an AI image/video generation prompt in English. "
     "Cover the main subject, appearance, clothing, pose/expression, setting, lighting, camera framing, and style. "
@@ -566,7 +566,7 @@ async def describe_image_with_qwenvl(
     model_options = _extract_combo_options(object_info, "QwenVL_Unified", "model_name")
     chosen_model = QWENVL_HERETIC_MODEL
     if model_options and chosen_model not in model_options:
-        heretic_match = next((m for m in model_options if "Qwen3.8-27B-Heretic" in m), None)
+        heretic_match = next((m for m in model_options if "qwen35-9b-heretic-forge" in m.lower()), None)
         if heretic_match:
             chosen_model = heretic_match
 
