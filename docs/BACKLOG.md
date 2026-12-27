@@ -40,6 +40,24 @@ Self-contained pending items, technical debt, and next steps so any future promp
   - [ ] Add guided RunPod credential onboarding (visual 2-click guide, live `/v2/billing/balance` check, and `$0` credit top-up prompt).
   - [ ] Add `PUT /runpod/pod-token` (and minimal UI entry) for `{{ RUNPOD_SECRET_* }}` and external/self-hosted/Vast.ai endpoints (Case C).
 
+### [P2] RunPod Account Secrets Integration (`POST/GET/DELETE /v2/account/secrets`)
+- **Type:** Security / Improvement
+- **Status:** Open (Deferred Proposal)
+- **Reference:** `ADR-052` (related: `[P1] Zero-Trust Per-Pod Secret (POD_API_KEY Isolation) & Unified RunPod Credential Provider (Phase 3 & Case C)`)
+- **Context:** RunPod exposes `/v2/account/secrets` (`POST`, `GET`, `DELETE`) with `{{ RUNPOD_SECRET_<name> }}` interpolation in Pod/Serverless environment variables so sensitive values are never visible in the RunPod Console UI or returned by `GET /v2/pods` / `GET /v2/serverless`.
+  - **High-ROI Reusable Account Secrets (1 secret per credential, zero orphan risk, preserves multi-PC):**
+    - `HF_TOKEN` → `{{ RUNPOD_SECRET_iviai_hf_token }}`
+    - `GITHUB_TOKEN` → `{{ RUNPOD_SECRET_iviai_github_token }}`
+    - `S3_SECRET_ACCESS_KEY` (Serverless only) → `{{ RUNPOD_SECRET_iviai_s3_secret }}`
+  - **Optional Opt-In Hardening on Pod Creation (Per-Pod `POD_API_KEY`):**
+    - Store per-Pod `POD_API_KEY` as a write-only RunPod Secret (`{{ RUNPOD_SECRET_iviai_pod_<slug> }}`), hidden from the RunPod Console UI and `GET /v2/pods`.
+    - Persist `{token, secret_id}` in `pod_tokens.json`, delete the secret on `terminate_pod`, run orphan-secret garbage collection, and handle HTTP `403` cleanly when Scoped API Keys lack `secrets:write`.
+    - **Trade-off:** Opting into per-Pod secret storage disables multi-PC auto-discovery for those Pods (`env.POD_API_KEY` returns only the `{{ RUNPOD_SECRET_* }}` template) and requires recreating the Pod if the local token is lost (until/unless manually re-registered via Case C `PUT /runpod/pod-token`).
+- **Acceptance Criteria:**
+  - [ ] Add RunPod Account Secrets client helpers (`POST/GET/DELETE /v2/account/secrets`) with graceful `403` handling when Scoped API Keys lack `secrets:write`.
+  - [ ] Sync reusable credentials (`HF_TOKEN` → `{{ RUNPOD_SECRET_iviai_hf_token }}`, `GITHUB_TOKEN` → `{{ RUNPOD_SECRET_iviai_github_token }}`, and Serverless `S3_SECRET_ACCESS_KEY` → `{{ RUNPOD_SECRET_iviai_s3_secret }}`) without creating per-resource orphan secrets.
+  - [ ] Add an optional opt-in Pod-creation hardening toggle storing per-Pod `POD_API_KEY` as `{{ RUNPOD_SECRET_iviai_pod_<slug> }}`, persisting `{token, secret_id}` in `pod_tokens.json`, deleting the secret in `terminate_pod`, and performing orphan-secret GC, with explicit UX warning about the multi-PC auto-discovery / token-loss trade-off.
+
 ### [P1] Lay-User "Easy Mode" Cloud Experience & Zero-S3 Execution Strategy
 - **Type:** Feature
 - **Status:** Open (Proposal — Pending Decisions)
