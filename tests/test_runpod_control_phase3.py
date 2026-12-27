@@ -537,7 +537,9 @@ def test_runpod_billing_route_and_summary(monkeypatch):
 
 
 def test_volume_profiles_and_offline_workflow_preflight(tmp_path, monkeypatch):
+    from pathlib import Path
     monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "workflow_dir", Path(__file__).resolve().parents[1] / "workflows")
     monkeypatch.setattr(SETTINGS, "runpod_api_key", "rpa_test_key")
 
     # Record only "core" on vol_1
