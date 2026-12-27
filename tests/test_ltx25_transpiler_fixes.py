@@ -43,6 +43,16 @@ def test_ltx25_director_preflight_does_not_false_positive_mmh3(monkeypatch):
         return ([{"id": "ep1", "networkVolumeId": "vol1", "networkVolumeName": "test-vol"}], [])
 
     monkeypatch.setattr(rc_mod, "list_endpoints_with_warnings", fake_list_endpoints)
+    monkeypatch.setattr(
+        main_mod,
+        "_load_manifest_model_to_profiles",
+        lambda: {
+            "relayvsr_x2_lightx2v_int8_convrot.safetensors": {"ltx25", "mmh3"},
+            "relayvsr_flash_vae_x2_fp32.safetensors": {"ltx25", "mmh3"},
+            "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors": {"ltx25"},
+            "rife_v4.26.safetensors": {"ltx25"},
+        },
+    )
     monkeypatch.setattr(rc_mod, "get_volume_profiles", lambda vid: ["core", "krea2", "ltx25", "pimpmypony", "qwen21"])
 
     res = asyncio.run(main_mod.workflow_preflight("ltx25-director", endpoint_id="ep1"))

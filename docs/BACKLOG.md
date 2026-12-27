@@ -28,7 +28,7 @@ Self-contained pending items, technical debt, and next steps so any future promp
 ### [P1] Zero-Trust Per-Pod Secret (`POD_API_KEY` Isolation) & Unified RunPod Credential Provider (Phase 3 & Case C)
 - **Type:** Security / Improvement
 - **Status:** Open (Phases 1 & 2 Completed; Phase 3 & Case C Remaining)
-- **Reference:** [`docs/Arquitetura de Autenticação e Comunicação com RunPod (API, CLI e Storage).md`](Arquitetura%20de%20Autentica%C3%A7%C3%A3o%20e%20Comunica%C3%A7%C3%A3o%20com%20RunPod%20(API%2C%20CLI%20e%20Storage).md) · `ADR-052`
+- **Reference:** [`docs/epics/Arquitetura de Autenticação e Comunicação com RunPod (API, CLI e Storage).md`](Arquitetura%20de%20Autentica%C3%A7%C3%A3o%20e%20Comunica%C3%A7%C3%A3o%20com%20RunPod%20(API%2C%20CLI%20e%20Storage).md) · `ADR-052`
 - **Completed Scope (Phases 1 & 2):**
   - [x] **Phase 1 (`iviai-studio`):** Implemented `forgehub_backend/runpod_auth.py` (`get_runpod_api_key`, `is_runpod_platform_url`, `generate_pod_token`, `PodTokenStore` in `default_data_dir/pod_tokens.json`, `ingest_pods_env`, `resolve_pod_token`), switched `_inject_pod_runtime_env()` to per-Pod `iviai_pod_*` tokens, wired all 7 Pod call sites (`runpod_client.py`, `executor.py`, `main.py`) with 1-time 401 refresh retry and zero `RUNPOD_API_KEY` fallback, and updated `chat_proxy.py`/`main.py` host checks.
   - [x] **Phase 2 (`iviai-server`):** Removed `RUNPOD_API_KEY` fallback from `pod_server.py` (`rpa_` startup warning), added `_comfy_subprocess_env()` in `handler.py` stripping `POD_API_KEY`, `RUNPOD_API_KEY`, and `S3_*` credentials from ComfyUI's child process (preserving `HF_TOKEN`), and updated `redact_secrets()` for `iviai_pod_*` and `S3_ACCESS_SECRET`.
@@ -43,7 +43,7 @@ Self-contained pending items, technical debt, and next steps so any future promp
 ### [P1] Lay-User "Easy Mode" Cloud Experience & Zero-S3 Execution Strategy
 - **Type:** Feature
 - **Status:** Open (Proposal — Pending Decisions)
-- **Reference:** [`docs/Arquitetura de Autenticação e Comunicação com RunPod (API, CLI e Storage).md`](Arquitetura%20de%20Autentica%C3%A7%C3%A3o%20e%20Comunica%C3%A7%C3%A3o%20com%20RunPod%20(API%2C%20CLI%20e%20Storage).md)
+- **Reference:** [`docs/epics/Arquitetura de Autenticação e Comunicação com RunPod (API, CLI e Storage).md`](Arquitetura%20de%20Autentica%C3%A7%C3%A3o%20e%20Comunica%C3%A7%C3%A3o%20com%20RunPod%20(API%2C%20CLI%20e%20Storage).md)
 - **Context:**
   - **End Goal:** Make IVIai Studio effortless for non-technical ("lay") users — create a RunPod account, add credits, and let IVIai Studio provision Pods/Serverless, storage, and models for desired workflows — while preserving advanced infrastructure controls in **RunPod Control Center** (progressive disclosure).
   - **Serverless & S3 Access Key Bottleneck:** RunPod has no API or CLI to programmatically create S3 keys (`user_...` / `rps_...`), requiring manual Console creation. Code audit verified S3 is **not** needed for model loading (solved by auto-terminating CPU/GPU Populate Storage per `ADR-044`/`ADR-046`), **not** needed for Pods (`pod_server.py` serves large files via signed `/files/` URLs), and **not** needed for small Serverless outputs (< 10 MB inline, e.g., most images). S3 is **only** required for Serverless outputs > 10–15 MB (videos).
@@ -240,10 +240,10 @@ Self-contained pending items, technical debt, and next steps so any future promp
   - [ ] Pass resolved workflow Markdown doc into `ChatDrawer` / `/chat` prompt context when available.
   - [ ] Add `PUT /workflows/{workflow_id}/doc` (restricted to custom workflows) and an editor/preview tab in `WorkflowStudioView.tsx`.
 
-### [P2] MSIX Packaging & Microsoft Store Submission (`docs/MSIX_STORE_PLAN.md`)
+### [P2] MSIX Packaging & Microsoft Store Submission (`docs/epics/MSIX_STORE_PLAN.md`)
 - **Type:** Feature
 - **Status:** Open
-- **Full Plan:** [`docs/MSIX_STORE_PLAN.md`](MSIX_STORE_PLAN.md)
+- **Full Plan:** [`docs/epics/MSIX_STORE_PLAN.md`](MSIX_STORE_PLAN.md)
 - **Context:** Legal notice UI (`SettingsDialog.tsx` `about` tab, Status Bar badge, `OnboardingWizard.tsx` footer) and TopMost `IFileOpenDialog` are complete. Remaining work covers Store-compliant build flags (`IVIAI_STORE_BUILD=1`: no runtime FFmpeg download, no GitHub self-updater), `packaging/msix/` (`AppxManifest.xml` with `runFullTrust` + Store PNG `Assets/`), `-Target msix` in `iviai-studio-build.ps1`, local WACK (`appcert.exe`) validation, and Partner Center submission (free app, BSL 1.1 custom license terms).
 - **Acceptance Criteria:**
   - [ ] Implement `IVIAI_STORE_BUILD=1` behavior (bundled FFmpeg or disabled auto-download, hidden GitHub update check) and copy `LICENSE`/`NOTICE` into MSIX staging.
