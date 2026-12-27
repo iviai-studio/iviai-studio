@@ -4,6 +4,17 @@ Self-contained pending items, technical debt, and next steps so any future promp
 
 ## Open Items
 
+### [P2] Global Volume Staging Monitor & Lazy Per-Job Caching Polish
+- **Type:** Improvement
+- **Status:** Open
+- **Reference:** `ADR-053`
+- **Context:**
+  1. In `forgehub_backend/runpod_client.py` (`_monitor_populate_task`), when `stage_global_models.py` finishes with `failed == 0` and `missing > 0` (e.g., an optional file not yet populated on the Global Volume), the monitor rounds `downloaded = total - skipped` instead of subtracting `missing`.
+  2. Currently `GLOBAL_STAGE_LOCAL=true` stages all selected `MODEL_PROFILES` at Pod boot; a future optimization can add lazy per-job staging with LRU eviction for multi-profile sessions.
+- **Acceptance Criteria:**
+  - [ ] Subtract `missing` from `downloaded` in `_monitor_populate_task` completion summary when `prep.missing` is reported.
+  - [ ] (Optional) Evaluate lazy per-job staging from `/mnt/global-volume` to `/opt/local-models` with LRU eviction.
+
 ### [P1] Zero-Trust Per-Pod Secret (`POD_API_KEY` Isolation) & Unified RunPod Credential Provider (Phase 3 & Case C)
 - **Type:** Security / Improvement
 - **Status:** Open (Phases 1 & 2 Completed; Phase 3 & Case C Remaining)

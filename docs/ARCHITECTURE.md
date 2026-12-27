@@ -277,3 +277,7 @@ ForgeHub/
   - A collapsible, state-isolated **Translation Playground** sits below the main prompt panels with its own directional buttons, `Clear`, `Copy`, and `Insert into main` actions (never affecting `Apply` or workflow drafts).
   - The **Describe (QwenVL)** button in **Job Input Media** populates or appends (`\n\n`) only to the English prompt without auto-translating, and honors global `mediaHidden` (`outputsHidden` / `Alt+H`) across both the main preview and thumbnail strip.
   - `ForgeHubClient.inputUrl(filename)` resolves uploaded input media via `/outputs/{filename}?type=input`.
+
+
+## Global Volume Local NVMe Staging (GPU Pods)
+When provisioning a GPU Pod with a RunPod Global Volume (`CreateComputeModal.tsx`), `GLOBAL_STAGE_LOCAL=true` mounts the Global Volume at `/mnt/global-volume` and stages the selected `MODEL_PROFILES` into `/opt/local-models` on the Pod's ephemeral Container Disk (`disk = ceil(profile_GB) + 25 GB`) before ComfyUI boots, tracked by `register_ephemeral_pod_monitor()` via `/tmp/comfy-prep.status.json`.
