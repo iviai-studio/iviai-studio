@@ -642,6 +642,10 @@ def transpile_v1_to_v2(
                 (nid for nid, n in _iter_nodes(workflow_graph) if n.get("class_type") == "ForgeEnhance"),
                 None,
             )
+            save_nids = [
+                nid for nid, n in _iter_nodes(workflow_graph) if n.get("class_type") == "PixaromaSaveVideo"
+            ]
+            save_nid = save_nids[0] if len(save_nids) == 1 else None
             if fe_nid:
                 patches = {}
                 for opt in p.get("options") or []:
@@ -657,7 +661,10 @@ def transpile_v1_to_v2(
                         mode_val = "Passthrough"
                     else:
                         continue
-                    patches[opt_s] = {"nodes": {f"node:{fe_nid}:mode": mode_val}}
+                    node_patch: dict[str, Any] = {f"node:{fe_nid}:mode": mode_val}
+                    if save_nid and "RIFE" in mode_val:
+                        node_patch[f"node:{save_nid}:fps"] = 50
+                    patches[opt_s] = {"nodes": node_patch}
                 if patches:
                     p["option_patches"] = patches
                     migrated.append(key)

@@ -26,3 +26,51 @@ def test_ltx25_i2va_t2va_transpiles_seconds_and_latent_upscaler_and_image1():
     lu_patches = params["latent_upscaler"].get("option_patches") or {}
     assert lu_patches["spatial"]["nodes"]["node:398:363:value"] is False
     assert lu_patches["temporal"]["nodes"]["node:398:363:value"] is True
+
+
+def test_ltx25_director_preflight_does_not_false_positive_mmh3(monkeypatch):
+    import asyncio
+    import forgehub_backend.main as main_mod
+
+    import forgehub_backend.runpod_client as rc_mod
+    from forgehub_backend.workflow_catalog import WorkflowCatalog
+
+    cat = WorkflowCatalog(WORKFLOWS_DIR, WORKFLOWS_DIR / "_unused")
+    monkeypatch.setattr(main_mod, "_get_catalog", lambda: cat)
+    monkeypatch.setattr(main_mod, "get_runpod_api_key", lambda: "test-key")
+
+    async def fake_list_endpoints(include_stopped=True):
+        return ([{"id": "ep1", "networkVolumeId": "vol1", "networkVolumeName": "test-vol"}], [])
+
+    monkeypatch.setattr(rc_mod, "list_endpoints_with_warnings", fake_list_endpoints)
+    monkeypatch.setattr(rc_mod, "get_volume_profiles", lambda vid: ["core", "krea2", "ltx25", "pimpmypony", "qwen21"])
+
+    res = asyncio.run(main_mod.workflow_preflight("ltx25-director", endpoint_id="ep1"))
+    assert res["missing_profiles"] == []
+    assert res["missing_models"] == []
+
+    monkeypatch.setattr(rc_mod, "get_volume_profiles", lambda vid: ["core", "krea2", "pimpmypony", "qwen21"])
+    res_missing = asyncio.run(main_mod.workflow_preflight("ltx25-director", endpoint_id="ep1"))
+    assert "ltx25" in res_missing["missing_profiles"]
+    assert len(res_missing["missing_models"]) > 0
+
+
+def test_ltx25_director_transpiles_ready_for_v2_with_no_unmapped_params():
+    graph = json.loads((WORKFLOWS_DIR / "LTX25-Director.json").read_text(encoding="utf-8"))
+    meta_dict = json.loads((WORKFLOWS_DIR / "LTX25-Director.meta.json").read_text(encoding="utf-8"))
+
+    assert "736" not in graph
+    assert "727" not in graph
+    assert "726" in graph
+    v2_meta, report = transpile_v1_to_v2(graph, meta_dict)
+    assert report["ready_for_v2_worker"] is True
+    assert report["unmapped"] == []
+
+    params = {p["key"]: p for p in v2_meta["parameters"]}
+    assert "live_preview" not in params
+
+    pp_patches = params["post_processing"]["option_patches"]
+    assert pp_patches["Upscale + RIFE - upscale_rife"]["nodes"]["node:728:mode"] == "Upscale + RIFE"
+    assert pp_patches["Upscale + RIFE - upscale_rife"]["nodes"]["node:726:fps"] == 50
+    assert pp_patches["Passthrough - passthrough"]["nodes"]["node:728:mode"] == "Passthrough"
+    assert "node:726:fps" not in pp_patches["Passthrough - passthrough"]["nodes"]

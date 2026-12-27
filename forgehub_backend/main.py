@@ -1694,16 +1694,16 @@ async def workflow_preflight(workflow_id: str, endpoint_id: str = ""):
 
     missing_profiles: list[str] = []
     missing_models: list[str] = []
-    if volume_profiles and required_profiles:
+    if volume_profiles and wf_models:
         vol_set = set(volume_profiles)
-        missing_profiles = [p for p in required_profiles if p not in vol_set]
-        if missing_profiles:
-            miss_set = set(missing_profiles)
-            for mfile in wf_models:
-                profs = model_to_profiles.get(mfile.lower())
-                if profs and not (profs & vol_set) and (profs & miss_set):
-                    p_label = ",".join(sorted(profs & miss_set))
-                    missing_models.append(f"{mfile} (perfil: {p_label})")
+        for mfile in wf_models:
+            profs = model_to_profiles.get(mfile.lower())
+            if profs and not (profs & vol_set):
+                for p in sorted(profs):
+                    if p not in missing_profiles:
+                        missing_profiles.append(p)
+                p_label = "/".join(sorted(profs))
+                missing_models.append(f"{mfile} (perfil: {p_label})")
 
     return {
         "ready": len(missing_nodes) == 0 and len(missing_profiles) == 0 and len(missing_models) == 0,
