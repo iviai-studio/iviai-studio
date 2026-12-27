@@ -110,6 +110,41 @@ def _extract_network_volume_id(obj: dict[str, Any]) -> str:
     return ""
 
 
+def _extract_global_volume_id(obj: dict[str, Any]) -> str:
+    mounts = obj.get("mounts")
+    if isinstance(mounts, dict):
+        global_mounts = mounts.get("global")
+        if isinstance(global_mounts, list):
+            fallback_id = ""
+            for entry in global_mounts:
+                if not isinstance(entry, dict):
+                    continue
+                vid = str(entry.get("volumeId") or entry.get("id") or "").strip()
+                if not vid:
+                    continue
+                if entry.get("path") in ("/workspace", "/runpod-volume"):
+                    return vid
+                if not fallback_id:
+                    fallback_id = vid
+            if fallback_id:
+                return fallback_id
+
+    glob_vols = obj.get("globalVolumes")
+    if isinstance(glob_vols, list):
+        for entry in glob_vols:
+            if isinstance(entry, str) and entry.strip():
+                return entry.strip()
+            if isinstance(entry, dict):
+                vid = str(entry.get("id") or entry.get("volumeId") or "").strip()
+                if vid:
+                    return vid
+
+    direct = obj.get("globalVolumeId")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    return ""
+
+
 def _volume_profiles_path():
     return SETTINGS.storage_dir / "volume_profiles.json"
 
@@ -325,6 +360,7 @@ async def _fetch_serverless(session: aiohttp.ClientSession) -> list[dict[str, An
             "createdAt": ep.get("createdAt", ""),
             "kind": "serverless",
             "networkVolumeId": _extract_network_volume_id(ep),
+            "globalVolumeId": _extract_global_volume_id(ep),
             "datacenter": dc,
         })
     return endpoints
@@ -373,6 +409,7 @@ async def _fetch_pods(session: aiohttp.ClientSession, include_stopped: bool = Fa
             "status": status or "RUNNING",
             "port8000": has_port_8000,
             "networkVolumeId": _extract_network_volume_id(pod),
+            "globalVolumeId": _extract_global_volume_id(pod),
             "datacenter": str(pod.get("dataCenterId") or "").strip().lower(),
         })
     return pods
@@ -458,6 +495,7 @@ async def detect_endpoint_storage(
             "found": False,
             "endpointId": target,
             "networkVolumeId": "",
+            "globalVolumeId": "",
             "networkVolumeName": "",
             "datacenter": "",
             "workers": None,
@@ -471,6 +509,7 @@ async def detect_endpoint_storage(
         "endpointName": matched.get("name", ""),
         "kind": matched.get("kind", ""),
         "networkVolumeId": matched.get("networkVolumeId", ""),
+        "globalVolumeId": matched.get("globalVolumeId", ""),
         "networkVolumeName": matched.get("networkVolumeName", ""),
         "datacenter": matched.get("datacenter", ""),
         "s3Supported": is_runpod_s3_datacenter(matched.get("datacenter")),
@@ -1312,8 +1351,7 @@ def _inject_download_acceleration_env(env: dict[str, Any] | None) -> dict[str, A
     if gh_tok and not out.get("GITHUB_TOKEN"):
         out["GITHUB_TOKEN"] = gh_tok
     if getattr(SETTINGS, "hf_fast_transfer", True):
-        out.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "1")
-        out.setdefault("HF_HUB_DISABLE_XET", "1")
+        out.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
     return out
 
 
@@ -1322,26 +1360,28 @@ def _inject_pod_runtime_env(
     *,
     api_key: str | None = None,
     include_pod_api_key: bool = False,
+    include_s3: bool = False,
 ) -> dict[str, Any]:
-    """Inject download acceleration, a random per-Pod POD_API_KEY (never RUNPOD_API_KEY), and S3 offload env vars."""
+    """Inject download acceleration, a random per-Pod POD_API_KEY (never RUNPOD_API_KEY), and S3 offload env vars (Serverless only)."""
     out = _inject_download_acceleration_env(env)
     if include_pod_api_key and not out.get("POD_API_KEY"):
         out["POD_API_KEY"] = generate_pod_token()
 
-    s3_mode = (getattr(SETTINGS, "runpod_s3_mode", "off") or "off").strip().lower()
-    if s3_mode != "off":
-        s3_ep = (getattr(SETTINGS, "runpod_s3_endpoint", "") or "").strip()
-        s3_bkt = (getattr(SETTINGS, "runpod_s3_bucket", "") or "").strip()
-        s3_id = (getattr(SETTINGS, "runpod_s3_access_id", "") or "").strip()
-        s3_sec = (getattr(SETTINGS, "runpod_s3_access_secret", "") or "").strip()
-        s3_reg = (getattr(SETTINGS, "runpod_s3_region", "") or "").strip()
-        if s3_ep and s3_bkt and s3_id and s3_sec:
-            out.setdefault("S3_ENDPOINT_URL", s3_ep)
-            out.setdefault("S3_BUCKET_NAME", s3_bkt)
-            out.setdefault("S3_ACCESS_KEY_ID", s3_id)
-            out.setdefault("S3_SECRET_ACCESS_KEY", s3_sec)
-            if s3_reg:
-                out.setdefault("S3_REGION", s3_reg)
+    if include_s3:
+        s3_mode = (getattr(SETTINGS, "runpod_s3_mode", "off") or "off").strip().lower()
+        if s3_mode != "off":
+            s3_ep = (getattr(SETTINGS, "runpod_s3_endpoint", "") or "").strip()
+            s3_bkt = (getattr(SETTINGS, "runpod_s3_bucket", "") or "").strip()
+            s3_id = (getattr(SETTINGS, "runpod_s3_access_id", "") or "").strip()
+            s3_sec = (getattr(SETTINGS, "runpod_s3_access_secret", "") or "").strip()
+            s3_reg = (getattr(SETTINGS, "runpod_s3_region", "") or "").strip()
+            if s3_ep and s3_bkt and s3_id and s3_sec:
+                out.setdefault("S3_ENDPOINT_URL", s3_ep)
+                out.setdefault("S3_BUCKET_NAME", s3_bkt)
+                out.setdefault("S3_ACCESS_KEY_ID", s3_id)
+                out.setdefault("S3_SECRET_ACCESS_KEY", s3_sec)
+                if s3_reg:
+                    out.setdefault("S3_REGION", s3_reg)
     return out
 
 
@@ -1412,6 +1452,7 @@ def _normalize_pod_create_spec(spec: dict[str, Any], api_key: str | None = None)
         out.get("env") if isinstance(out.get("env"), dict) else None,
         api_key=api_key,
         include_pod_api_key=is_iviai_pod,
+        include_s3=False,
     )
     if runtime_env:
         out["env"] = runtime_env
@@ -1467,6 +1508,7 @@ def _normalize_serverless_create_spec(spec: dict[str, Any]) -> dict[str, Any]:
     accel_env = _inject_pod_runtime_env(
         out.get("env") if isinstance(out.get("env"), dict) else None,
         include_pod_api_key=False,
+        include_s3=True,
     )
     if accel_env:
         out["env"] = accel_env
@@ -3173,9 +3215,10 @@ class RunPodClient:
     async def run(self, job_input: dict[str, Any]) -> str:
         """Queue a job; returns the RunPod job id."""
         body: dict[str, Any] = {"input": job_input}
-        s3 = SETTINGS.resolved_s3_config()
-        if s3:
-            body["s3Config"] = s3
+        if self._is_serverless():
+            s3 = SETTINGS.resolved_s3_config()
+            if s3:
+                body["s3Config"] = s3
         result = await self._request("POST", "/run", json=body)
         job_id = result.get("id")
         if not job_id:

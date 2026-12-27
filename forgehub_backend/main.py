@@ -1633,13 +1633,21 @@ def _load_manifest_model_to_profiles() -> dict[str, set[str]]:
 async def workflow_preflight(workflow_id: str, endpoint_id: str = ""):
     from forgehub_backend.runpod_client import get_volume_profiles, list_endpoints_with_warnings
 
+    graph: Any = None
     wf_path = SETTINGS.custom_workflows_dir / f"{workflow_id}.json"
-    if not wf_path.is_file():
-        official_dir = Path(__file__).resolve().parent.parent / "workflows"
-        wf_path = official_dir / f"{workflow_id}.json"
-    if not wf_path.is_file():
+    if wf_path.is_file():
+        graph = json.loads(wf_path.read_text(encoding="utf-8"))
+    else:
+        loaded = _get_catalog().get_workflow(workflow_id)
+        if loaded is not None:
+            graph, _ = loaded
+        else:
+            official_dir = Path(__file__).resolve().parent.parent / "workflows"
+            wf_path = official_dir / f"{workflow_id}.json"
+            if wf_path.is_file():
+                graph = json.loads(wf_path.read_text(encoding="utf-8"))
+    if graph is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
-    graph = json.loads(wf_path.read_text(encoding="utf-8"))
     ep = (endpoint_id or SETTINGS.runpod_endpoint_id or "").strip().rstrip("/")
     cached_caps = _endpoint_caps_cache.get(ep)
     caps = cached_caps[1] if cached_caps else {}

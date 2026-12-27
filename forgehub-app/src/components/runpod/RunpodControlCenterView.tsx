@@ -1544,7 +1544,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                           Usar
                         </Button>
                       )}
-                      {isPod && !ep.networkVolumeId && (
+                      {isPod && !ep.networkVolumeId && !ep.globalVolumeId && (
                         <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                           {t.runpodEphemeralBadge}
                         </span>
@@ -1603,7 +1603,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                           <Button type="button" variant="ghost" onClick={() => void handleFreeVram(ep.id)}>
                             {t.runpodFreeVram}
                           </Button>
-                          {!ep.networkVolumeId && (() => {
+                          {!ep.networkVolumeId && !ep.globalVolumeId && (() => {
                             const busy =
                               populateTasks.some(
                                 (pt) => pt.podId === ep.podId && ["booting", "populating"].includes(pt.phase),
@@ -1655,7 +1655,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                       </Button>
                     </div>
                   )}
-                  {isPod && ep.podId && !isStopped && !ep.networkVolumeId && updatingModelsPodId === ep.id && (() => {
+                  {isPod && ep.podId && !isStopped && !ep.networkVolumeId && !ep.globalVolumeId && updatingModelsPodId === ep.id && (() => {
                     const estGb = estimateProfilesGb(podModProfiles, manifests);
                     const estMin = estimatePopulateMinutes(estGb);
                     const st = podModStatus[ep.id];

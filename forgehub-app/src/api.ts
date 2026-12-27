@@ -552,6 +552,7 @@ export interface RunpodEndpoint {
   status?: string;
   port8000?: boolean;
   networkVolumeId?: string;
+  globalVolumeId?: string;
   networkVolumeName?: string;
   datacenter?: string;
 }
@@ -692,6 +693,7 @@ export interface RunpodStorageDetection {
   endpointName?: string;
   kind?: "serverless" | "pod" | "";
   networkVolumeId: string;
+  globalVolumeId?: string;
   networkVolumeName?: string;
   datacenter: string;
   workers?: number | null;

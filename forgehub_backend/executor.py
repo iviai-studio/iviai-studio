@@ -1242,22 +1242,32 @@ class RunPodServerlessBackend:
         return job_id
 
     async def _rate_for(self, endpoint_id: str | None) -> float | None:
-        """Serverless $/hr for the endpoint's GPU — cached per endpoint."""
-        if not endpoint_id or is_direct_url(endpoint_id):
+        """Serverless or RunPod Pod $/hr for the endpoint — cached per endpoint."""
+        if not endpoint_id:
             return None
-        if endpoint_id in self._endpoint_rates:
-            return self._endpoint_rates[endpoint_id]
+        ep_key = endpoint_id.strip().rstrip("/")
+        if is_direct_url(ep_key) and not extract_runpod_pod_id(ep_key):
+            return None
+        if ep_key in self._endpoint_rates:
+            return self._endpoint_rates[ep_key]
         try:
             from forgehub_backend.runpod_client import list_endpoints
             for ep in await list_endpoints():
-                gpus = ep.get("gpus") or []
-                if isinstance(gpus, str):
-                    gpus = [g.strip() for g in gpus.split(",") if g.strip()]
-                self._endpoint_rates[ep["id"]] = next(
-                    (GPU_HOURLY_USD[g] for g in gpus if g in GPU_HOURLY_USD), 0.0) or None
+                eid = str(ep.get("id") or "").strip().rstrip("/")
+                if not eid:
+                    continue
+                raw_cost = ep.get("costPerHr")
+                if isinstance(raw_cost, (int, float)) and float(raw_cost) > 0:
+                    rate: float | None = float(raw_cost)
+                else:
+                    gpus = ep.get("gpus") or []
+                    if isinstance(gpus, str):
+                        gpus = [g.strip() for g in gpus.split(",") if g.strip()]
+                    rate = next((GPU_HOURLY_USD[g] for g in gpus if g in GPU_HOURLY_USD), 0.0) or None
+                self._endpoint_rates[eid] = rate
         except Exception:
-            self._endpoint_rates[endpoint_id] = None
-        return self._endpoint_rates.get(endpoint_id)
+            self._endpoint_rates[ep_key] = None
+        return self._endpoint_rates.get(ep_key)
 
     def _cost(self, job_id: str, elapsed_ms: int | None) -> float | None:
         rate = self._job_gpu_rate.get(job_id)

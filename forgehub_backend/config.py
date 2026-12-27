@@ -300,7 +300,7 @@ class Settings:
         self.hf_token = os.getenv("HF_TOKEN", "").strip()
         self.github_token = (os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or "").strip()
         self.hf_fast_transfer = (
-            os.getenv("HF_HUB_ENABLE_HF_TRANSFER", "1").strip().lower()
+            (os.getenv("HF_XET_HIGH_PERFORMANCE") or os.getenv("HF_HUB_ENABLE_HF_TRANSFER") or "1").strip().lower()
             not in ("0", "false", "no", "off")
         )
         self.runpod_registry_id = _env("RUNPOD_REGISTRY_ID", "").strip()

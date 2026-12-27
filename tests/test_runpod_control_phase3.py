@@ -437,8 +437,9 @@ def test_download_acceleration_settings_registries_and_env_injection(tmp_path, m
         assert pod_norm["registry"] == "reg_dh1"
         assert pod_norm["env"]["HF_TOKEN"] == "hf_secret_123"
         assert pod_norm["env"]["GITHUB_TOKEN"] == "ghp_secret_456"
-        assert pod_norm["env"]["HF_HUB_ENABLE_HF_TRANSFER"] == "1"
-        assert pod_norm["env"]["HF_HUB_DISABLE_XET"] == "1"
+        assert pod_norm["env"]["HF_XET_HIGH_PERFORMANCE"] == "1"
+        assert "HF_HUB_ENABLE_HF_TRANSFER" not in pod_norm["env"]
+        assert "HF_HUB_DISABLE_XET" not in pod_norm["env"]
 
         # Cleanup tokens
         r_clear = client.put("/settings", json={"hf_token": "", "github_token": "", "runpod_registry_id": ""})
@@ -570,6 +571,11 @@ def test_volume_profiles_and_offline_workflow_preflight(tmp_path, monkeypatch):
         assert d["missing_profiles"] == ["mmh3"]
         assert d["missing_models"] == ["mmh3_model.safetensors (perfil: mmh3)"]
         assert d["volume_profiles"] == ["core"]
+
+        # Catalog workflow whose id differs from filename (e.g. qwen21-t2i-turbo -> QwenImage21-Turbo-T2I-Wildcards.json)
+        r_cat = client.post("/workflows/qwen21-t2i-turbo/preflight?endpoint_id=ep_sv_1")
+        assert r_cat.status_code == 200
+        assert r_cat.json()["node_count"] > 0
 
 
 def test_parse_catalog_cpus_per_datacenter_availability():

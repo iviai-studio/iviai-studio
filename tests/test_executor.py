@@ -29,15 +29,35 @@ def test_apply_parameters_ignores_invalid_keys():
 
 
 @pytest.mark.asyncio
-async def test_rate_for_pod_url_returns_none_without_listing_endpoints(monkeypatch):
+async def test_rate_for_non_runpod_direct_url_returns_none_without_listing_endpoints(monkeypatch):
     async def fail_list(*args, **kwargs):
-        raise AssertionError("list_endpoints should not be called for Pod URLs")
+        raise AssertionError("list_endpoints should not be called for non-RunPod direct URLs")
 
     monkeypatch.setattr("forgehub_backend.runpod_client.list_endpoints", fail_list)
 
     backend = RunPodServerlessBackend()
-    assert await backend._rate_for("https://abc123-8000.proxy.runpod.net") is None
     assert await backend._rate_for("http://localhost:8000") is None
+
+
+@pytest.mark.asyncio
+async def test_rate_for_runpod_pod_url_uses_cost_per_hr(monkeypatch):
+    async def fake_list(*args, **kwargs):
+        return [
+            {
+                "id": "https://abc123-8000.proxy.runpod.net",
+                "kind": "pod",
+                "costPerHr": 0.89,
+                "gpus": "NVIDIA GeForce RTX 4090",
+            }
+        ]
+
+    monkeypatch.setattr("forgehub_backend.runpod_client.list_endpoints", fake_list)
+
+    backend = RunPodServerlessBackend()
+    rate = await backend._rate_for("https://abc123-8000.proxy.runpod.net")
+    assert rate == 0.89
+    backend._job_gpu_rate["job-pod-1"] = rate
+    assert backend._cost("job-pod-1", 71082) == 0.0176
 
 
 def test_client_for_reflects_runtime_settings_overrides(monkeypatch):

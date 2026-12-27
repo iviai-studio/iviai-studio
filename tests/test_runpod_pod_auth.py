@@ -344,3 +344,67 @@ async def test_negative_lookup_cache_prevents_repeated_remote_calls(monkeypatch)
     # force_refresh bypasses negative cache
     assert await resolve_pod_token(url, force_refresh=True) == ""
     assert calls == ["openpod99", "openpod99"]
+
+
+@pytest.mark.asyncio
+async def test_s3_credentials_injected_only_for_serverless_never_for_pods(monkeypatch):
+    monkeypatch.setattr(SETTINGS, "runpod_s3_mode", "runpod_volume")
+    monkeypatch.setattr(SETTINGS, "runpod_s3_endpoint", "https://s3api-eu-ro-1.runpod.io/")
+    monkeypatch.setattr(SETTINGS, "runpod_s3_datacenter", "eu-ro-1")
+    monkeypatch.setattr(SETTINGS, "runpod_s3_bucket", "vol_s3_123")
+    monkeypatch.setattr(SETTINGS, "runpod_s3_access_id", "user_s3_id")
+    monkeypatch.setattr(SETTINGS, "runpod_s3_access_secret", "rps_s3_secret_val")
+
+    pod_norm = runpod_client._normalize_pod_create_spec({
+        "name": "gpu-pod-no-s3",
+        "imageName": "marcoscmonteiro/iviai-server:latest",
+        "gpuTypeIds": ["NVIDIA RTX A6000"],
+    })
+    for s3_key in ("S3_ENDPOINT_URL", "S3_BUCKET_NAME", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_REGION"):
+        assert s3_key not in pod_norm["env"]
+
+    sv_norm = runpod_client._normalize_serverless_create_spec({
+        "name": "sv-with-s3",
+        "imageName": "marcoscmonteiro/iviai-server:latest",
+        "gpu": {"pools": ["ADA_48_PRO"], "count": 1},
+    })
+    assert sv_norm["env"]["S3_ENDPOINT_URL"] == "https://s3api-eu-ro-1.runpod.io/"
+    assert sv_norm["env"]["S3_BUCKET_NAME"] == "vol_s3_123"
+    assert sv_norm["env"]["S3_ACCESS_KEY_ID"] == "user_s3_id"
+    assert sv_norm["env"]["S3_SECRET_ACCESS_KEY"] == "rps_s3_secret_val"
+
+    captured_bodies = []
+
+    async def fake_request(method, path, **kwargs):
+        captured_bodies.append(kwargs.get("json"))
+        return {"id": "job_test_1"}
+
+    pod_cli = RunPodClient(endpoint_id="https://pod123-8000.proxy.runpod.net")
+    monkeypatch.setattr(pod_cli, "_request", fake_request)
+    await pod_cli.run({"prompt_graph": {"1": {}}})
+    assert "s3Config" not in captured_bodies[-1]
+
+    sv_cli = RunPodClient(endpoint_id="ep_sv_123")
+    monkeypatch.setattr(sv_cli, "_request", fake_request)
+    await sv_cli.run({"prompt_graph": {"1": {}}})
+    assert captured_bodies[-1]["s3Config"]["accessSecret"] == "rps_s3_secret_val"
+
+
+def test_extract_global_volume_id_recognizes_mounts_global_and_fields():
+    assert runpod_client._extract_global_volume_id({
+        "mounts": {"global": [{"volumeId": "gv_abc123", "path": "/workspace"}]},
+    }) == "gv_abc123"
+    assert runpod_client._extract_global_volume_id({
+        "mounts": {"global": [{"id": "gv_sv456", "path": "/runpod-volume"}]},
+    }) == "gv_sv456"
+    assert runpod_client._extract_global_volume_id({
+        "globalVolumes": ["gv_list789"],
+    }) == "gv_list789"
+    assert runpod_client._extract_global_volume_id({
+        "globalVolumeId": "gv_direct000",
+    }) == "gv_direct000"
+    assert runpod_client._extract_global_volume_id({
+        "mounts": {"network": [{"volumeId": "nv_only", "path": "/workspace"}]},
+    }) == ""
+
+
