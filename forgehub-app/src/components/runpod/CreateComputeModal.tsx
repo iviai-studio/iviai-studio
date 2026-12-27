@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, Cpu, HardDrive, Plus, RefreshCw, Server, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Cpu, HardDrive, Info, Plus, RefreshCw, Server, Sparkles } from "lucide-react";
 import type {
   ForgeHubClient,
   RunpodCpuTemplate,
@@ -900,19 +900,11 @@ export default function CreateComputeModal({
               )}
               {selectedGlobalVolume && <Badge tone="muted">Global</Badge>}
             </div>
-            {isGlobalVolumeSelected && (
+            {isGlobalVolumeSelected && !isGlobalStagePod && (
               <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" />
                 <span>
-                  {isGlobalStagePod ? (
-                    <>
-                      <strong>Global Volume (Stage local NVMe):</strong> os perfis selecionados serão copiados em paralelo (~270 MB/s) de <code className="text-[9px]">/mnt/global-volume</code> para o disco efêmero local (<code className="text-[9px]">/opt/local-models</code>) no boot.
-                    </>
-                  ) : (
-                    <>
-                      <strong>Global Volume selecionado:</strong> a taxa de transferência é menor do que em um Network Volume regional, podendo causar lentidão na inicialização (cold start) e no carregamento de modelos grandes.
-                    </>
-                  )}
+                  <strong>Global Volume selecionado:</strong> a taxa de transferência é menor do que em um Network Volume regional, podendo causar lentidão na inicialização (cold start) e no carregamento de modelos grandes.
                 </span>
               </div>
             )}
@@ -931,7 +923,13 @@ export default function CreateComputeModal({
                 </Button>
               </div>
             ) : isEphemeralPod || isGlobalStagePod ? (
-              <div className="space-y-2.5 rounded-lg border border-amber-500/35 bg-amber-500/5 p-3">
+              <div
+                className={`space-y-2.5 rounded-lg border p-3 ${
+                  isGlobalStagePod
+                    ? "border-border bg-panel/40"
+                    : "border-amber-500/35 bg-amber-500/5"
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                   <span className="font-semibold text-text">
                     {isGlobalStagePod
@@ -983,7 +981,36 @@ export default function CreateComputeModal({
                     );
                   })}
                 </div>
-                {computeMode === "gpu" ? (
+                {isGlobalStagePod ? (
+                  (() => {
+                    const stageRecGb = Math.ceil(ephemeralEstGb) + 25;
+                    const gpuPrice = selectedGpuObj?.pricePerHr;
+                    const estSec = Math.round((ephemeralEstGb * 1024) / 220);
+                    const estMin = Math.max(1, Math.round(estSec / 60));
+                    const estCost = formatEstPopulateCost(gpuPrice, estSec / 60);
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-bg/40 px-2.5 py-2 text-[10px] text-muted">
+                        <div className="flex items-start gap-2">
+                          <Info size={13} className="mt-0.5 shrink-0 text-accent/80" />
+                          <span>
+                            Stage automático no boot: ~{ephemeralEstGb.toFixed(1)} GB copiados em paralelo de{" "}
+                            <code className="text-[9px]">/mnt/global-volume</code> para o Container Disk ({containerDiskGb} GB em{" "}
+                            <code className="text-[9px]">/opt/local-models</code>) (~{estMin} min · ~${estCost}), descartados ao parar/terminar o Pod.
+                          </span>
+                        </div>
+                        {(parseInt(containerDiskGb, 10) || 0) < stageRecGb && (
+                          <button
+                            type="button"
+                            onClick={() => setContainerDiskGb(String(stageRecGb))}
+                            className="rounded border border-border bg-panel px-2 py-0.5 font-semibold text-text hover:border-accent/60"
+                          >
+                            Ajustar Container Disk para {stageRecGb} GB
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : computeMode === "gpu" ? (
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                       <label className="flex items-center gap-2 font-medium text-text">
@@ -1027,9 +1054,9 @@ export default function CreateComputeModal({
                     )}
                   </div>
                 )}
-                {(() => {
-                  const estMin = estimatePopulateMinutes(ephemeralEstGb);
+                {!isGlobalStagePod && (() => {
                   const gpuPrice = computeMode === "gpu" ? selectedGpuObj?.pricePerHr : selectedCpuObj?.pricePerHr;
+                  const estMin = estimatePopulateMinutes(ephemeralEstGb);
                   return (
                     <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
                       <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-300" />
