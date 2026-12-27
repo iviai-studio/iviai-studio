@@ -307,17 +307,36 @@ def transpile_v1_to_v2(
                  if "QwenVL" in str(n.get("class_type") or "") and _is_literal(n.get("inputs") or {}, "duration")),
                 None,
             )
-            prim_floats = [
-                nid for nid, n in _iter_nodes(workflow_graph)
-                if n.get("class_type") == "PrimitiveFloat" and _is_literal(n.get("inputs") or {}, "value")
-            ]
+            dur_prim_nid: str | None = None
+            for _, lnode in _iter_nodes(workflow_graph):
+                if lnode.get("class_type") in ("EmptyLTXVLatentVideo", "LTXVEmptyLatentAudio"):
+                    linp = lnode.get("inputs") or {}
+                    ref = linp.get("length") if "length" in linp else linp.get("frames_number")
+                    if isinstance(ref, list) and len(ref) >= 1:
+                        expr_nid = str(ref[0])
+                        expr_node = workflow_graph.get(expr_nid) or {}
+                        if expr_node.get("class_type") == "ComfyMathExpression":
+                            a_ref = (expr_node.get("inputs") or {}).get("values.a")
+                            if isinstance(a_ref, list) and len(a_ref) >= 1:
+                                cand_nid = str(a_ref[0])
+                                cand_node = workflow_graph.get(cand_nid) or {}
+                                if cand_node.get("class_type") in ("PrimitiveInt", "PrimitiveFloat") and _is_literal(cand_node.get("inputs") or {}, "value"):
+                                    dur_prim_nid = cand_nid
+                                    break
+            if dur_prim_nid is None:
+                prim_floats = [
+                    nid for nid, n in _iter_nodes(workflow_graph)
+                    if n.get("class_type") == "PrimitiveFloat" and _is_literal(n.get("inputs") or {}, "value")
+                ]
+                if len(prim_floats) == 1:
+                    dur_prim_nid = prim_floats[0]
             length_nid = next(
                 (nid for nid, n in _iter_nodes(workflow_graph)
                  if _is_literal(n.get("inputs") or {}, "length")),
                 None,
             )
             opts = p.get("options") or []
-            if opts and qwen_dur and len(prim_floats) == 1:
+            if opts and qwen_dur and dur_prim_nid:
                 patches: dict[str, dict[str, Any]] = {}
                 for opt in opts:
                     try:
@@ -326,13 +345,17 @@ def transpile_v1_to_v2(
                         continue
                     patches[str(opt)] = {
                         "nodes": {
-                            f"node:{prim_floats[0]}:value": sec,
+                            f"node:{dur_prim_nid}:value": sec,
                             f"node:{qwen_dur}:duration": f"{sec}s",
                         }
                     }
                 if patches:
                     p["option_patches"] = patches
                     migrated.append(key)
+            elif dur_prim_nid:
+                p["target"] = f"node:{dur_prim_nid}:value"
+                p["cast"] = "int"
+                migrated.append(key)
             elif qwen_dur:
                 p["target"] = f"node:{qwen_dur}:duration"
                 p["format"] = "{v}s"
@@ -599,11 +622,45 @@ def transpile_v1_to_v2(
                 None,
             )
             if prim_bool:
-                p["option_patches"] = {
-                    "on": {"nodes": {f"node:{prim_bool}:value": True}},
-                    "off": {"nodes": {f"node:{prim_bool}:value": False}},
-                }
+                opts_lu = [str(o) for o in (p.get("options") or [])]
+                spatial_opt = next((o for o in opts_lu if o.lower() == "spatial"), None)
+                temporal_opt = next((o for o in opts_lu if o.lower() == "temporal"), None)
+                if spatial_opt and temporal_opt:
+                    p["option_patches"] = {
+                        spatial_opt: {"nodes": {f"node:{prim_bool}:value": False}},
+                        temporal_opt: {"nodes": {f"node:{prim_bool}:value": True}},
+                    }
+                else:
+                    p["option_patches"] = {
+                        "on": {"nodes": {f"node:{prim_bool}:value": True}},
+                        "off": {"nodes": {f"node:{prim_bool}:value": False}},
+                    }
                 migrated.append(key)
+
+        elif key == "post_processing":
+            fe_nid = next(
+                (nid for nid, n in _iter_nodes(workflow_graph) if n.get("class_type") == "ForgeEnhance"),
+                None,
+            )
+            if fe_nid:
+                patches = {}
+                for opt in p.get("options") or []:
+                    opt_s = str(opt)
+                    low = opt_s.lower()
+                    if "upscale_rife" in low or ("upscale" in low and "rife" in low):
+                        mode_val = "Upscale + RIFE"
+                    elif "upscale" in low:
+                        mode_val = "Upscale"
+                    elif "rife" in low:
+                        mode_val = "RIFE"
+                    elif "passthrough" in low:
+                        mode_val = "Passthrough"
+                    else:
+                        continue
+                    patches[opt_s] = {"nodes": {f"node:{fe_nid}:mode": mode_val}}
+                if patches:
+                    p["option_patches"] = patches
+                    migrated.append(key)
 
         elif key in ("edit_lora", "edit_lora_strength"):
             lora_addrs = [

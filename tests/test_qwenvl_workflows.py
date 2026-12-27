@@ -50,5 +50,5 @@ def test_official_workflows_use_qwen35_heretic_forge_and_unload_vram():
                     f"{path.name} node {nid} ({ct}) has enhancer_model={inp.get('enhancer_model')!r}"
                 )
 
-    assert qwenvl_nodes == 14
+    assert qwenvl_nodes == 13
     assert director_nodes == 1

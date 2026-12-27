@@ -38,7 +38,11 @@
       "upscale_method": "lanczos",
       "small_image_mode": "none",
       "pad_color": "#FFFFFF",
-      "use_image_aspect": true
+      "use_image_aspect": true,
+      "image1": [
+        "259",
+        0
+      ]
     },
     "class_type": "ComfyUI-PerfectVideoResolution",
     "_meta": {

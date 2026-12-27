@@ -59,6 +59,10 @@
       "image2": [
         "263",
         0
+      ],
+      "image1": [
+        "261",
+        0
       ]
     },
     "class_type": "ComfyUI-PerfectVideoResolution",
