@@ -475,6 +475,11 @@ export default function CreateComputeModal({
   }, [serviceType, volumes, globalVolumes, selectedVolumeId, userChoseEphemeral, externalVolumeId]);
 
   const isEphemeralPod = serviceType === "pod" && !selectedVolumeId;
+  const isGlobalStagePod =
+    serviceType === "pod" &&
+    computeMode === "gpu" &&
+    isGlobalVolumeSelected &&
+    Boolean(rawGlobalVolumeId);
   const serverlessMissingVolume = serviceType === "serverless" && !selectedVolumeId;
 
   const availManifests = useMemo(
@@ -505,7 +510,7 @@ export default function CreateComputeModal({
       setErr(t.runpodServerlessVolumeRequired);
       return;
     }
-    if (isEphemeralPod && ephemeralProfiles.length === 0) {
+    if ((isEphemeralPod || isGlobalStagePod) && ephemeralProfiles.length === 0) {
       setErr(t.runpodEphemeralProfileRequired);
       return;
     }
@@ -524,11 +529,24 @@ export default function CreateComputeModal({
             MODEL_PROFILES: ephemeralProfiles.join(","),
             COMFY_PREP_TIMEOUT_S: String(prepTimeoutSec),
           }
-        : {
-            VOLUME_READ_ONLY: "true",
-            VOLUME_AUTOPOPULATE: "false",
-            ...(volumeProfiles.length > 0 ? { MODEL_PROFILES: volumeProfiles.join(",") } : {}),
-          };
+        : isGlobalStagePod
+          ? {
+              VOLUME_READ_ONLY: "true",
+              VOLUME_AUTOPOPULATE: "false",
+              GLOBAL_STAGE_LOCAL: "true",
+              GLOBAL_VOL_ROOT: "/mnt/global-volume",
+              LOCAL_MODELS_DIR: "/opt/local-models",
+              MODEL_PROFILES: ephemeralProfiles.join(","),
+              STAGE_WORKERS: "8",
+              COMFY_PREP_TIMEOUT_S: String(
+                Math.min(3600, Math.max(900, Math.ceil(ephemeralEstGb * 15))),
+              ),
+            }
+          : {
+              VOLUME_READ_ONLY: "true",
+              VOLUME_AUTOPOPULATE: "false",
+              ...(volumeProfiles.length > 0 ? { MODEL_PROFILES: volumeProfiles.join(",") } : {}),
+            };
 
       if (serviceType === "pod") {
         const ports = portsText
@@ -540,12 +558,18 @@ export default function CreateComputeModal({
           1,
           parseInt(containerDiskGb, 10) || (computeMode === "cpu" ? 10 : defaultDiskGb),
         );
+        const stageDiskGb = Math.max(baseDisk, Math.ceil(ephemeralEstGb) + 25);
         const spec: Record<string, unknown> = {
           name:
             name.trim() ||
             (computeMode === "cpu" ? "IVIai-cpu-maintenance" : "IVIai-gpu-pod"),
           image: effectiveImage,
-          disk: isEphemeralPod && computeMode === "cpu" ? Math.max(ephSize, baseDisk) : baseDisk,
+          disk:
+            isEphemeralPod && computeMode === "cpu"
+              ? Math.max(ephSize, baseDisk)
+              : isGlobalStagePod
+                ? stageDiskGb
+                : baseDisk,
           ports: ports.length > 0 ? ports : ["8000/http", "8188/http", "22/tcp"],
           env,
         };
@@ -564,7 +588,12 @@ export default function CreateComputeModal({
         }
         if (isGlobalVolumeSelected && rawGlobalVolumeId) {
           spec.mounts = {
-            global: [{ volumeId: rawGlobalVolumeId, path: "/workspace" }],
+            global: [
+              {
+                volumeId: rawGlobalVolumeId,
+                path: isGlobalStagePod ? "/mnt/global-volume" : "/workspace",
+              },
+            ],
           };
         } else if (selectedVolumeId) {
           spec.mounts = {
@@ -875,7 +904,15 @@ export default function CreateComputeModal({
               <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" />
                 <span>
-                  <strong>Global Volume selecionado:</strong> a taxa de transferência é menor do que em um Network Volume regional, podendo causar lentidão na inicialização (cold start) e no carregamento de modelos grandes.
+                  {isGlobalStagePod ? (
+                    <>
+                      <strong>Global Volume (Stage local NVMe):</strong> os perfis selecionados serão copiados em paralelo (~270 MB/s) de <code className="text-[9px]">/mnt/global-volume</code> para o disco efêmero local (<code className="text-[9px]">/opt/local-models</code>) no boot.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Global Volume selecionado:</strong> a taxa de transferência é menor do que em um Network Volume regional, podendo causar lentidão na inicialização (cold start) e no carregamento de modelos grandes.
+                    </>
+                  )}
                 </span>
               </div>
             )}
@@ -893,14 +930,16 @@ export default function CreateComputeModal({
                   <Plus size={11} /> {t.runpodCreateVolumeNowBtn}
                 </Button>
               </div>
-            ) : isEphemeralPod ? (
+            ) : isEphemeralPod || isGlobalStagePod ? (
               <div className="space-y-2.5 rounded-lg border border-amber-500/35 bg-amber-500/5 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                   <span className="font-semibold text-text">
-                    MODEL_PROFILES (Pod efêmero · VOLUME_READ_ONLY=false)
+                    {isGlobalStagePod
+                      ? "MODEL_PROFILES (Global → NVMe local)"
+                      : "MODEL_PROFILES (Pod efêmero · VOLUME_READ_ONLY=false)"}
                   </span>
                   <span className="font-mono text-muted">
-                    ~{ephemeralEstGb.toFixed(1)} GB · Rec.: {ephemeralRecGb} GB
+                    ~{ephemeralEstGb.toFixed(1)} GB · Rec.: {isGlobalStagePod ? Math.ceil(ephemeralEstGb) + 25 : ephemeralRecGb} GB
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -919,9 +958,13 @@ export default function CreateComputeModal({
                             .filter((m) => next.includes(m.name))
                             .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
                           if (nextEst > 0) {
-                            const nextRec = String(recommendedVolumeGb(nextEst));
-                            if (computeMode === "gpu") setEphemeralVolGb(nextRec);
-                            else setContainerDiskGb(nextRec);
+                            if (isGlobalStagePod) {
+                              setContainerDiskGb(String(Math.ceil(nextEst) + 25));
+                            } else {
+                              const nextRec = String(recommendedVolumeGb(nextEst));
+                              if (computeMode === "gpu") setEphemeralVolGb(nextRec);
+                              else setContainerDiskGb(nextRec);
+                            }
                           }
                         }}
                         className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${

@@ -1519,7 +1519,8 @@ async def runpod_create_pod(body: CreatePodRequest):
         created = await create_pod(body.spec, body.api_key or None)
         env = body.spec.get("env") if isinstance(body.spec.get("env"), dict) else {}
         autopop = str(env.get("VOLUME_AUTOPOPULATE") or "").strip().lower() in {"1", "true", "yes", "on"}
-        if autopop and isinstance(created, dict) and created.get("id"):
+        global_stage = str(env.get("GLOBAL_STAGE_LOCAL") or "").strip().lower() in {"1", "true", "yes", "on"}
+        if (autopop or global_stage) and isinstance(created, dict) and created.get("id"):
             register_ephemeral_pod_monitor(str(created["id"]), body.spec, body.api_key or None)
         return created
     except RuntimeError as exc:

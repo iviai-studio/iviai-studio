@@ -866,3 +866,44 @@ def test_resume_populate_monitors_active_and_offline_terminated(tmp_path, monkey
         tasks = client.get("/runpod/storage/populate/status").json()["tasks"]
         assert all(t["podId"] != "pod_gone" for t in tasks)
 
+
+
+def test_create_pod_with_global_stage_local_registers_monitor(tmp_path, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "runpod_api_key", "rpa_test_key")
+
+    async def fake_create_pod(spec, api_key=None):
+        return {"id": "pod_gv_stage_1", "name": spec.get("name")}
+
+    captured = {}
+
+    def fake_register(pod_id, spec, api_key=None):
+        captured["pod_id"] = pod_id
+        captured["spec"] = spec
+        return {"podId": pod_id, "autoTerminate": False, "phase": "booting"}
+
+    monkeypatch.setattr(runpod_client, "create_pod", fake_create_pod)
+    monkeypatch.setattr(runpod_client, "register_ephemeral_pod_monitor", fake_register)
+
+    with TestClient(app) as client:
+        r = client.post(
+            "/runpod/pods",
+            json={
+                "spec": {
+                    "name": "IVIai-gpu-pod",
+                    "image": "marcoscmonteiro/iviai-server:poc-global-stage",
+                    "disk": 45,
+                    "mounts": {"global": [{"volumeId": "gv_1", "path": "/mnt/global-volume"}]},
+                    "env": {
+                        "GLOBAL_STAGE_LOCAL": "true",
+                        "GLOBAL_VOL_ROOT": "/mnt/global-volume",
+                        "LOCAL_MODELS_DIR": "/opt/local-models",
+                        "MODEL_PROFILES": "qwen21",
+                    },
+                }
+            },
+        )
+        assert r.status_code == 200
+        assert r.json()["id"] == "pod_gv_stage_1"
+        assert captured["pod_id"] == "pod_gv_stage_1"
+        assert captured["spec"]["env"]["GLOBAL_STAGE_LOCAL"] == "true"
