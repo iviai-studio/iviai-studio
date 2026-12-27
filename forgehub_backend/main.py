@@ -1683,7 +1683,9 @@ async def workflow_preflight(workflow_id: str, endpoint_id: str = ""):
             eps, _ = await list_endpoints_with_warnings(include_stopped=True)
             matched = next((e for e in eps if str(e.get("id") or "").rstrip("/") == ep), None)
             if matched:
-                volume_id = str(matched.get("networkVolumeId") or "").strip()
+                volume_id = str(
+                    matched.get("networkVolumeId") or matched.get("globalVolumeId") or ""
+                ).strip()
                 volume_name = str(matched.get("networkVolumeName") or "").strip()
                 if volume_id:
                     volume_profiles = get_volume_profiles(volume_id)

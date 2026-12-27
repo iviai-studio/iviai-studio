@@ -1,3 +1,4 @@
+import asyncio
 import json
 from fastapi.testclient import TestClient
 
@@ -907,3 +908,148 @@ def test_create_pod_with_global_stage_local_registers_monitor(tmp_path, monkeypa
         assert r.json()["id"] == "pod_gv_stage_1"
         assert captured["pod_id"] == "pod_gv_stage_1"
         assert captured["spec"]["env"]["GLOBAL_STAGE_LOCAL"] == "true"
+
+
+def test_global_volume_populate_and_profile_tracking(tmp_path, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "runpod_api_key", "rpa_test_key")
+    runpod_client._POPULATE_TASKS.clear()
+    runpod_client._POPULATE_BG.clear()
+
+    async def fake_create_pod(spec, api_key=None):
+        return {"id": "pod_gv_pop_1", "name": spec.get("name")}
+
+    async def fake_fetch_logs(url, key, tail=200):
+        return ["[1/1] OK qwen21.safetensors", "IVIAI_POPULATE_DONE:ok"]
+
+    async def fake_terminate_pod(pod_id, api_key=None):
+        return {"podId": pod_id, "action": "terminate"}
+
+    tag_calls = []
+
+    async def fake_sync_tags(vol_id, profiles, api_key=None, volume_type="network"):
+        tag_calls.append({"vol_id": vol_id, "profiles": profiles, "volume_type": volume_type})
+
+    monkeypatch.setattr(runpod_client, "create_pod", fake_create_pod)
+    monkeypatch.setattr(runpod_client, "_fetch_v2_log_snapshot", fake_fetch_logs)
+    monkeypatch.setattr(runpod_client, "terminate_pod", fake_terminate_pod)
+    monkeypatch.setattr(runpod_client, "sync_volume_profile_tags", fake_sync_tags)
+
+    async def _run():
+        info = await runpod_client.start_storage_populate(
+            {
+                "name": "IVIai-populate-gv",
+                "image": "runpod/base:3.1.1-ubuntu2404",
+                "cpu": {"id": "cpu3c", "vcpuCount": 2},
+                "mounts": {"global": [{"volumeId": "gv_pop_1", "path": "/workspace"}]},
+                "env": {"MODEL_PROFILES": "qwen21"},
+            },
+            api_key="rpa_test_key",
+            auto_terminate=True,
+        )
+        assert info["volumeType"] == "global"
+        assert info["globalVolumeId"] == "gv_pop_1"
+        assert info["networkVolumeId"] == ""
+        bg = runpod_client._POPULATE_BG.get("pod_gv_pop_1")
+        if bg is not None:
+            await bg
+
+    asyncio.run(_run())
+    assert runpod_client.get_volume_profiles("gv_pop_1") == ["qwen21"]
+    assert tag_calls == [{"vol_id": "gv_pop_1", "profiles": ["qwen21"], "volume_type": "global"}]
+
+
+def test_resume_populate_monitors_global_volume_offline(tmp_path, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "runpod_api_key", "rpa_test_key")
+    runpod_client._POPULATE_TASKS.clear()
+    runpod_client._POPULATE_BG.clear()
+
+    runpod_client._POPULATE_TASKS["pod_gv_off_1"] = {
+        "podId": "pod_gv_off_1",
+        "podName": "IVIai-populate-gv-off",
+        "networkVolumeId": "",
+        "globalVolumeId": "gv_off_1",
+        "volumeType": "global",
+        "profiles": "core,mmh3",
+        "autoTerminate": True,
+        "phase": "populating",
+        "terminated": False,
+    }
+    runpod_client._save_populate_tasks()
+
+    async def fake_pod_status(pod_id, key):
+        return "EXITED"
+
+    async def fake_fetch_logs(url, key, tail=80):
+        return ["IVIAI_POPULATE_DONE:ok"]
+
+    tag_calls = []
+
+    async def fake_sync_tags(vol_id, profiles, api_key=None, volume_type="network"):
+        tag_calls.append({"vol_id": vol_id, "profiles": profiles, "volume_type": volume_type})
+
+    monkeypatch.setattr(runpod_client, "_fetch_pod_status_v2", fake_pod_status)
+    monkeypatch.setattr(runpod_client, "_fetch_v2_log_snapshot", fake_fetch_logs)
+    monkeypatch.setattr(runpod_client, "sync_volume_profile_tags", fake_sync_tags)
+
+    asyncio.run(runpod_client.resume_populate_monitors("rpa_test_key"))
+    assert runpod_client._POPULATE_TASKS["pod_gv_off_1"]["phase"] == "completed"
+    assert runpod_client.get_volume_profiles("gv_off_1") == ["core", "mmh3"]
+    assert tag_calls == [{"vol_id": "gv_off_1", "profiles": ["core", "mmh3"], "volume_type": "global"}]
+
+
+def test_workflow_preflight_resolves_global_volume_profiles(tmp_path, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "runpod_api_key", "rpa_test_key")
+    runpod_client.record_volume_profiles("gv_pre_1", ["core"])
+
+    async def fake_list_eps(include_stopped=True):
+        return (
+            [
+                {
+                    "id": "https://pod_pre_1-8000.proxy.runpod.net",
+                    "name": "pod-global",
+                    "kind": "pod",
+                    "networkVolumeId": "",
+                    "globalVolumeId": "gv_pre_1",
+                }
+            ],
+            [],
+        )
+
+    monkeypatch.setattr(runpod_client, "list_endpoints_with_warnings", fake_list_eps)
+
+    with TestClient(app) as client:
+        r = client.post(
+            "/workflows/FluxSchnell-T2I/preflight",
+            params={"endpoint_id": "https://pod_pre_1-8000.proxy.runpod.net"},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["volume_id"] == "gv_pre_1"
+        assert body["volume_profiles"] == ["core"]
+
+
+def test_parse_populate_logs_and_record_volume_stats(tmp_path, monkeypatch):
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    runpod_client.record_volume_profiles("gv_stats_1", ["core", "qwen21"])
+    parsed = runpod_client._parse_populate_logs(
+        [
+            "[1/1] OK qwen21.safetensors",
+            "[IVIAI_VOL_STATS] bytes=118970594099 files=61",
+            "IVIAI_POPULATE_DONE:ok",
+        ]
+    )
+    assert parsed["vol_stats"] == {"sizeBytes": 118970594099, "objectCount": 61}
+
+    runpod_client.record_volume_stats(
+        "gv_stats_1",
+        parsed["vol_stats"]["sizeBytes"],
+        parsed["vol_stats"]["objectCount"],
+    )
+    assert runpod_client.get_volume_profiles("gv_stats_1") == ["core", "qwen21"]
+    stats = runpod_client.get_volume_stats("gv_stats_1")
+    assert stats["measuredBytes"] == 118970594099
+    assert stats["objectCount"] == 61
+    assert stats["measuredAt"]

@@ -653,3 +653,17 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   5. **Progressive 3-Phase Rollout (Deferring Visual Recipe Manager):** Deliver the **Recipes** Tile tab (**Launch** + **Customize** pre-filling `CreateComputeModal.tsx`) in Phase 1, add **"Save as Recipe"** from `CreateComputeModal` / active compute cards + budget guardrails + Workflow contextual suggestions in Phase 2, and build the visual **Recipe Manager** (reusing `WorkflowStudioView` safety patterns) only in Phase 3.
   6. **Multi-Provider Readiness & Sharing Safety:** Separate provider-agnostic fields from `provider_overrides` behind an `InfraProvider` backend interface (`RunPodInfraProvider` first; `vast.ai` / self-hosted later). Strip secrets/private IDs on export and warn when importing recipes with non-official Docker images.
 - **Consequences:** Establishes a clean, extensible contract for one-click cloud provisioning that serves both lay and advanced users while avoiding premature UI editor rework until higher-priority backlog items are completed.
+
+
+---
+
+## ADR-055: Global Volume Telemetry, 100 GB Free-Tier Billing & Pytest Storage Isolation
+
+- **Context:**
+  1. RunPod REST API v2 (`/v2/global-volumes`) returns only `id`, `name`, `createdAt`, and `createdByUserId`—omitting `sizeBytes` and `objectCount` shown in the RunPod web console. Meanwhile, RunPod's Global Volume pricing includes an account-wide **100 GB free tier** with `$0.09/GB·mo` billed only on usage above 100 GB.
+  2. `pytest` runs that did not explicitly monkeypatch `SETTINGS.storage_dir` or clear `runpod_client._POPULATE_TASKS` / `runpod_auth._TOKENS` leaked fake populate tasks and test jobs into the developer's live `data/storage/` directory.
+- **Decision:**
+  1. **Zero-cost post-populate telemetry:** Emit `[IVIAI_VOL_STATS] bytes=<bytes> files=<count>` at the end of `_build_generic_populate_script()`, parse it in `_parse_populate_logs()`, and persist `measuredBytes`, `objectCount`, and `measuredAt` in `volume_profiles.json` via `record_volume_stats()`. When unmeasured, fall back to profile-based size estimation (`estimateProfilesGb`) in the UI.
+  2. **Real Global Volume billing:** Compute account-wide billable GB as `max(0, totalGlobalGb - 100) * $0.09/GB·mo` in `RunpodControlCenterView.tsx` (both in the top financial summary bar and per-volume cards, alongside gross RunPod cost for transparency), and enrich Network Volumes with `billedMonthUsd` from `GET /v2/billing/network-volumes?bucketSize=month`.
+  3. **Global pytest isolation (`tests/conftest.py`):** Add an `autouse` fixture redirecting all `SETTINGS` data/storage paths to `tmp_path`, disabling background syncs during FastAPI lifespan, and resetting `runpod_client` and `runpod_auth` in-memory caches before and after every test.
+- **Consequences:** Global Volumes have full populate/repopulate, profile tracking, and accurate real-cost visibility without extra API polling overhead, and `pytest` runs are guaranteed to leave `data/storage/` untouched.

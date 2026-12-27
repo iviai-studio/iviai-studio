@@ -725,6 +725,12 @@ export interface RunpodVolume {
   s3Supported?: boolean;
   s3Endpoint?: string;
   profiles?: string[];
+  createdAt?: string;
+  costCenter?: string;
+  measuredBytes?: number | null;
+  objectCount?: number | null;
+  measuredAt?: string | null;
+  billedMonthUsd?: number | null;
 }
 
 export interface RunpodGlobalVolume {
@@ -732,6 +738,11 @@ export interface RunpodGlobalVolume {
   name: string;
   sizeBytes?: number | null;
   createdAt?: string;
+  createdByUserId?: string;
+  profiles?: string[];
+  measuredBytes?: number | null;
+  objectCount?: number | null;
+  measuredAt?: string | null;
 }
 
 export interface RunpodDockerTag {
@@ -853,6 +864,8 @@ export interface RunpodPopulateTask {
   podId: string;
   podName: string;
   networkVolumeId: string;
+  globalVolumeId?: string;
+  volumeType?: "network" | "global";
   profiles: string;
   autoTerminate: boolean;
   phase: "booting" | "populating" | "terminating" | "completed" | "partial" | "failed" | "cancelled";

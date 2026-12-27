@@ -227,6 +227,7 @@ def record_volume_profiles(
     prev_list = [] if replace else list(prev.get("profiles") or [])
     merged = _expand_profile_names(prev_list + cleaned)
     data[vid] = {
+        **prev,
         "profiles": merged,
         "updatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
@@ -241,17 +242,66 @@ def record_volume_profiles(
     return merged
 
 
+def get_volume_stats(volume_id: str) -> dict[str, Any]:
+    vid = (volume_id or "").strip()
+    if not vid:
+        return {}
+    entry = load_volume_profiles_map().get(vid)
+    if not isinstance(entry, dict):
+        return {}
+    out: dict[str, Any] = {}
+    if isinstance(entry.get("measuredBytes"), (int, float)):
+        out["measuredBytes"] = int(entry["measuredBytes"])
+    if isinstance(entry.get("objectCount"), (int, float)):
+        out["objectCount"] = int(entry["objectCount"])
+    if entry.get("measuredAt"):
+        out["measuredAt"] = str(entry["measuredAt"])
+    return out
+
+
+def record_volume_stats(
+    volume_id: str,
+    size_bytes: int | None = None,
+    object_count: int | None = None,
+) -> dict[str, Any]:
+    vid = (volume_id or "").strip()
+    if not vid or (size_bytes is None and object_count is None):
+        return {}
+    data = load_volume_profiles_map()
+    prev = data.get(vid) if isinstance(data.get(vid), dict) else {}
+    entry = dict(prev)
+    if size_bytes is not None and size_bytes >= 0:
+        entry["measuredBytes"] = int(size_bytes)
+    if object_count is not None and object_count >= 0:
+        entry["objectCount"] = int(object_count)
+    entry["measuredAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    data[vid] = entry
+    path = _volume_profiles_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
+    return entry
+
+
 async def sync_volume_profile_tags(
     volume_id: str,
     profiles: list[str],
     api_key: str | None = None,
+    volume_type: str = "network",
 ) -> None:
-    """Best-effort sync of iviai:profiles / iviai:<profile> tags onto a RunPod Network Volume via /v2/tags."""
+    """Best-effort sync of iviai:profiles / iviai:<profile> tags onto a RunPod Volume via /v2/tags."""
     vid = (volume_id or "").strip()
     key = get_runpod_api_key(api_key)
     cleaned = _expand_profile_names(profiles)
     if not vid or not key or not cleaned:
         return
+    resource_entry: dict[str, str] = {"id": vid}
+    if str(volume_type or "network").strip().lower() != "global":
+        resource_entry["type"] = "NETWORK_VOLUME"
     try:
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=12),
@@ -263,7 +313,7 @@ async def sync_volume_profile_tags(
                 json={
                     "key": "iviai:profiles",
                     "value": ",".join(cleaned),
-                    "resources": [{"id": vid, "type": "NETWORK_VOLUME"}],
+                    "resources": [resource_entry],
                 },
             )
     except Exception:
@@ -291,19 +341,51 @@ async def _fetch_network_volumes(session: aiohttp.ClientSession) -> dict[str, di
         if not vol_id:
             continue
         dc = str(vol.get("dataCenter") or vol.get("dataCenterId") or "").strip().lower()
+        stats = get_volume_stats(vol_id)
         volumes[vol_id] = {
             "id": vol_id,
             "name": str(vol.get("name") or "").strip(),
             "datacenter": dc,
             "dataCenterId": str(vol.get("dataCenterId") or vol.get("dataCenter") or "").strip(),
             "size": vol.get("size"),
-            "storageTier": vol.get("storageTier"),
+            "storageTier": vol.get("type") or vol.get("storageTier"),
+            "costCenter": str(vol.get("costCenter") or "").strip(),
+            "tags": vol.get("tags") or [],
             "createdAt": vol.get("createdAt"),
             "s3Supported": is_runpod_s3_datacenter(dc),
             "s3Endpoint": runpod_s3_endpoint_for(dc),
             "profiles": get_volume_profiles(vol_id, vol.get("tags")),
+            "measuredBytes": stats.get("measuredBytes"),
+            "objectCount": stats.get("objectCount"),
+            "measuredAt": stats.get("measuredAt"),
         }
     return volumes
+
+
+async def _fetch_network_volume_monthly_billing(session: aiohttp.ClientSession) -> dict[str, float]:
+    """Best-effort lookup of current-month billed USD per Network Volume ID."""
+    async with session.get("https://api.runpod.io/v2/billing/network-volumes?bucketSize=month") as resp:
+        if not resp.ok:
+            return {}
+        data = await resp.json(content_type=None)
+    records = data.get("records") if isinstance(data, dict) else None
+    if not isinstance(records, list):
+        return {}
+    latest_by_vol: dict[str, tuple[str, float]] = {}
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        vid = str(rec.get("networkVolumeId") or "").strip()
+        if not vid:
+            continue
+        amt = rec.get("totalAmount")
+        if not isinstance(amt, (int, float)):
+            continue
+        end_t = str(rec.get("endTime") or rec.get("startTime") or "")
+        prev = latest_by_vol.get(vid)
+        if prev is None or end_t >= prev[0]:
+            latest_by_vol[vid] = (end_t, float(amt))
+    return {vid: round(val, 4) for vid, (_, val) in latest_by_vol.items()}
 
 
 def _extract_scaler_value(
@@ -1159,8 +1241,22 @@ async def list_network_volumes(api_key: str | None = None) -> list[dict[str, Any
         timeout=aiohttp.ClientTimeout(total=20),
         headers={"Authorization": f"Bearer {key}"},
     ) as session:
-        vols = await _fetch_network_volumes(session)
-        return list(vols.values())
+        vols_res, billing_res = await asyncio.gather(
+            _fetch_network_volumes(session),
+            _fetch_network_volume_monthly_billing(session),
+            return_exceptions=True,
+        )
+        if isinstance(vols_res, BaseException):
+            raise vols_res
+        billing_map = billing_res if isinstance(billing_res, dict) else {}
+        out: list[dict[str, Any]] = []
+        for vol in vols_res.values():
+            item = dict(vol)
+            vid = item.get("id") or ""
+            if vid in billing_map:
+                item["billedMonthUsd"] = billing_map[vid]
+            out.append(item)
+        return out
 
 
 async def create_network_volume(
@@ -1272,11 +1368,18 @@ async def list_global_volumes(api_key: str | None = None) -> list[dict[str, Any]
     for vol in items:
         if not isinstance(vol, dict) or not vol.get("id"):
             continue
+        vol_id = str(vol["id"]).strip()
+        stats = get_volume_stats(vol_id)
         out.append({
-            "id": str(vol["id"]).strip(),
+            "id": vol_id,
             "name": str(vol.get("name") or "").strip(),
             "sizeBytes": vol.get("sizeBytes") or vol.get("usedBytes"),
             "createdAt": vol.get("createdAt") or "",
+            "createdByUserId": str(vol.get("createdByUserId") or "").strip(),
+            "profiles": get_volume_profiles(vol_id, vol.get("tags")),
+            "measuredBytes": stats.get("measuredBytes"),
+            "objectCount": stats.get("objectCount"),
+            "measuredAt": stats.get("measuredAt"),
         })
     return out
 
@@ -1399,6 +1502,7 @@ def _normalize_pod_create_spec(spec: dict[str, Any], api_key: str | None = None)
     gpu_type_ids = out.pop("gpuTypeIds", None)
     gpu_count = out.pop("gpuCount", None)
     net_vol_id = out.pop("networkVolumeId", None)
+    global_vol_id = out.pop("globalVolumeId", None)
 
     if "cpu" not in out and (compute_type == "CPU" or cpu_flavor_ids):
         cid = "cpu3c"
@@ -1418,10 +1522,15 @@ def _normalize_pod_create_spec(spec: dict[str, Any], api_key: str | None = None)
         gid = str(gpu_type_ids[0]).strip() if isinstance(gpu_type_ids, list) and gpu_type_ids else "NVIDIA RTX A6000"
         out["gpu"] = {"id": gid, "count": max(1, int(gpu_count or 1))}
 
-    if "mounts" not in out and net_vol_id:
-        out["mounts"] = {
-            "network": [{"volumeId": str(net_vol_id).strip(), "path": "/workspace"}],
-        }
+    if "mounts" not in out:
+        if net_vol_id:
+            out["mounts"] = {
+                "network": [{"volumeId": str(net_vol_id).strip(), "path": "/workspace"}],
+            }
+        elif global_vol_id:
+            out["mounts"] = {
+                "global": [{"volumeId": str(global_vol_id).strip(), "path": "/workspace"}],
+            }
 
     # RunPod POST /v2/pods requires `disk` (container disk in GB) when `templateId` is omitted.
     if not out.get("templateId"):
@@ -2435,6 +2544,9 @@ def _build_generic_populate_script(
         'chmod +x "/tmp/iviai-pop/update-models.sh"; '
         'export VOL_ROOT="${VOL_ROOT:-/workspace}"; '
         f'if "/tmp/iviai-pop/update-models.sh" {flags_str}; then '
+        '_vb=$(du -sb "$VOL_ROOT" 2>/dev/null | cut -f1 || echo ""); '
+        '_vf=$(find "$VOL_ROOT" -type f 2>/dev/null | wc -l | tr -d " " || echo ""); '
+        'echo "[IVIAI_VOL_STATS] bytes=${_vb} files=${_vf}"; '
         'echo "IVIAI_POPULATE_DONE:ok"; _rc=0; '
         "else "
         'echo "IVIAI_POPULATE_DONE:error"; _rc=1; '
@@ -2640,6 +2752,14 @@ def _parse_populate_logs(lines: list[str], prev_prep: dict[str, Any] | None = No
 
         if any(noise in body for noise in _NOISY_LOG_SUBSTRS):
             continue
+        if body.startswith("[IVIAI_VOL_STATS]"):
+            m_b = re.search(r"bytes=(\d+)", body)
+            m_f = re.search(r"files=(\d+)", body)
+            vol_stats = {
+                "sizeBytes": int(m_b.group(1)) if m_b else None,
+                "objectCount": int(m_f.group(1)) if m_f else None,
+            }
+            continue
         if body.startswith("IVIAI_POPULATE_DONE:"):
             continue
         clean_logs.append(body)
@@ -2683,6 +2803,7 @@ def _parse_populate_logs(lines: list[str], prev_prep: dict[str, Any] | None = No
         "prep": prep,
         "error": error_summary,
         "clean_logs": clean_logs[-40:],
+        "vol_stats": locals().get("vol_stats"),
     }
 
 
@@ -2749,12 +2870,30 @@ async def _monitor_populate_task(
                                     task_info["error"] = "Pod encerrou com erro durante a carga (verifique os logs)."
                     if done_status:
                         if done_status == "completed":
-                            vol_id_done = str(task_info.get("networkVolumeId") or "").strip()
+                            vol_id_done = str(
+                                task_info.get("globalVolumeId") or task_info.get("networkVolumeId") or ""
+                            ).strip()
+                            vol_type = str(
+                                task_info.get("volumeType")
+                                or ("global" if task_info.get("globalVolumeId") else "network")
+                            )
                             prof_list = [p.strip() for p in str(task_info.get("profiles") or "").split(",") if p.strip()]
                             if vol_id_done and prof_list:
                                 pruned = bool(maintenance_opts and maintenance_opts.get("prune_models"))
                                 merged_profs = record_volume_profiles(vol_id_done, prof_list, replace=pruned)
-                                await sync_volume_profile_tags(vol_id_done, merged_profs, api_key=api_key)
+                                await sync_volume_profile_tags(
+                                    vol_id_done,
+                                    merged_profs,
+                                    api_key=api_key,
+                                    volume_type=vol_type,
+                                )
+                            vol_stats = parsed.get("vol_stats") if isinstance(parsed, dict) else None
+                            if vol_id_done and isinstance(vol_stats, dict):
+                                record_volume_stats(
+                                    vol_id_done,
+                                    vol_stats.get("sizeBytes"),
+                                    vol_stats.get("objectCount"),
+                                )
                         if auto_terminate:
                             task_info["phase"] = "terminating"
                             _save_populate_tasks()
@@ -2792,12 +2931,30 @@ async def _monitor_populate_task(
                     status_str = str(st_res.get("status") or "").lower()
                     if not running and status_str in {"ok", "done", "completed", "failed", "error"}:
                         if status_str in {"ok", "done", "completed"}:
-                            vol_id_done = str(task_info.get("networkVolumeId") or "").strip()
+                            vol_id_done = str(
+                                task_info.get("globalVolumeId") or task_info.get("networkVolumeId") or ""
+                            ).strip()
+                            vol_type = str(
+                                task_info.get("volumeType")
+                                or ("global" if task_info.get("globalVolumeId") else "network")
+                            )
                             prof_list = [p.strip() for p in str(task_info.get("profiles") or "").split(",") if p.strip()]
                             if vol_id_done and prof_list:
                                 pruned = bool(maintenance_opts and maintenance_opts.get("prune_models"))
                                 merged_profs = record_volume_profiles(vol_id_done, prof_list, replace=pruned)
-                                await sync_volume_profile_tags(vol_id_done, merged_profs, api_key=api_key)
+                                await sync_volume_profile_tags(
+                                    vol_id_done,
+                                    merged_profs,
+                                    api_key=api_key,
+                                    volume_type=vol_type,
+                                )
+                            vol_stats = parsed.get("vol_stats") if isinstance(parsed, dict) else None
+                            if vol_id_done and isinstance(vol_stats, dict):
+                                record_volume_stats(
+                                    vol_id_done,
+                                    vol_stats.get("sizeBytes"),
+                                    vol_stats.get("objectCount"),
+                                )
                         if auto_terminate:
                             task_info["phase"] = "terminating"
                             try:
@@ -2978,15 +3135,26 @@ async def start_storage_populate(
         raise RuntimeError(f"RunPod create_pod did not return an id: {created}")
 
     net_vol_id = str(pod_spec.get("networkVolumeId") or "")
+    mounts_obj = pod_spec.get("mounts") if isinstance(pod_spec.get("mounts"), dict) else {}
     if not net_vol_id:
-        net_mounts = (pod_spec.get("mounts") or {}).get("network") if isinstance(pod_spec.get("mounts"), dict) else None
+        net_mounts = mounts_obj.get("network")
         if isinstance(net_mounts, list) and net_mounts and isinstance(net_mounts[0], dict):
             net_vol_id = str(net_mounts[0].get("volumeId") or "")
+
+    global_vol_id = str(pod_spec.get("globalVolumeId") or "")
+    if not global_vol_id:
+        glob_mounts = mounts_obj.get("global")
+        if isinstance(glob_mounts, list) and glob_mounts and isinstance(glob_mounts[0], dict):
+            global_vol_id = str(glob_mounts[0].get("volumeId") or "")
+
+    vol_type = "global" if global_vol_id and not net_vol_id else "network"
 
     info: dict[str, Any] = {
         "podId": pod_id,
         "podName": pod_spec.get("name") or pod_id,
         "networkVolumeId": net_vol_id,
+        "globalVolumeId": global_vol_id,
+        "volumeType": vol_type,
         "profiles": env.get("MODEL_PROFILES") or "",
         "autoTerminate": auto_terminate,
         "isGenericCpu": is_generic_cpu,
@@ -3092,11 +3260,27 @@ async def resume_populate_monitors(api_key: str | None = None) -> int:
             info["updatedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
             if "IVIAI_POPULATE_DONE:ok" in joined or "populate: done" in joined.lower():
                 info["phase"] = "completed"
-                vol_id_done = str(info.get("networkVolumeId") or "").strip()
+                vol_id_done = str(
+                    info.get("globalVolumeId") or info.get("networkVolumeId") or ""
+                ).strip()
+                vol_type = str(
+                    info.get("volumeType")
+                    or ("global" if info.get("globalVolumeId") else "network")
+                )
                 prof_list = [p.strip() for p in str(info.get("profiles") or "").split(",") if p.strip()]
                 if vol_id_done and prof_list:
                     merged_profs = record_volume_profiles(vol_id_done, prof_list)
-                    await sync_volume_profile_tags(vol_id_done, merged_profs, api_key=key)
+                    await sync_volume_profile_tags(
+                        vol_id_done,
+                        merged_profs,
+                        api_key=key,
+                        volume_type=vol_type,
+                    )
+                if vol_id_done and v2_lines:
+                    parsed_off = _parse_populate_logs(v2_lines)
+                    vs = parsed_off.get("vol_stats") if isinstance(parsed_off, dict) else None
+                    if isinstance(vs, dict):
+                        record_volume_stats(vol_id_done, vs.get("sizeBytes"), vs.get("objectCount"))
             else:
                 info["phase"] = "partial"
                 info["error"] = (

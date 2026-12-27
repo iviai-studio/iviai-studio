@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Cpu, Download, ExternalLink, Globe, HardDrive, Layers, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Server, Settings, SlidersHorizontal, Square, Terminal, Trash2, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Copy, Cpu, Download, ExternalLink, Globe, HardDrive, Layers, PanelRightClose, PanelRightOpen, Pencil, Play, Plus, RefreshCw, RotateCw, Server, Settings, SlidersHorizontal, Square, Terminal, Trash2, Wallet } from "lucide-react";
 import type {
   ForgeHubClient,
   RunPodBalanceInfo,
@@ -58,10 +58,81 @@ function cheapestAvailableGpu(dc?: RunpodDatacenterInfo | null) {
   return [...list].sort((a, b) => (a.pricePerHr ?? 9999) - (b.pricePerHr ?? 9999))[0] ?? null;
 }
 
+function cheapestGlobalCpu(datacenters: RunpodDatacenterInfo[]) {
+  const list = datacenters.flatMap((dc) => (dc.cpuAvailability || []).filter((c) => c.available));
+  if (list.length === 0) return null;
+  return [...list].sort((a, b) => (a.pricePerHr ?? 9999) - (b.pricePerHr ?? 9999))[0] ?? null;
+}
+
+function cheapestGlobalGpu(datacenters: RunpodDatacenterInfo[]) {
+  const list = datacenters.flatMap((dc) => (dc.gpuAvailability || []).filter((g) => g.available));
+  if (list.length === 0) return null;
+  return [...list].sort((a, b) => (a.pricePerHr ?? 9999) - (b.pricePerHr ?? 9999))[0] ?? null;
+}
+
 const DEFAULT_MANIFEST_ESTIMATES: ManifestProfile[] = [
   { name: "core", estimate: "16.79 GiB (18.03 GB)" },
   { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
 ];
+
+const GLOBAL_VOLUME_FREE_GB = 100;
+const GLOBAL_VOLUME_RATE_PER_GB_MONTH = 0.09;
+
+function effectiveGlobalVolumeGb(
+  gv: RunpodGlobalVolume,
+  manifests: ManifestProfile[],
+): { gb: number; source: "api" | "measured" | "estimated" | "none" } {
+  if (typeof gv.sizeBytes === "number" && gv.sizeBytes > 0) {
+    return { gb: gv.sizeBytes / 1e9, source: "api" };
+  }
+  if (typeof gv.measuredBytes === "number" && gv.measuredBytes > 0) {
+    return { gb: gv.measuredBytes / 1e9, source: "measured" };
+  }
+  if (gv.profiles && gv.profiles.length > 0) {
+    const est = estimateProfilesGb(gv.profiles, manifests);
+    if (est > 0) return { gb: est, source: "estimated" };
+  }
+  return { gb: 0, source: "none" };
+}
+
+function computeGlobalVolumesBilling(
+  globalVolumes: RunpodGlobalVolume[],
+  manifests: ManifestProfile[],
+) {
+  const entries = globalVolumes.map((gv) => ({
+    id: gv.id,
+    ...effectiveGlobalVolumeGb(gv, manifests),
+  }));
+  const totalGb = entries.reduce((s, e) => s + e.gb, 0);
+  const billableTotalGb = Math.max(0, totalGb - GLOBAL_VOLUME_FREE_GB);
+  const totalMonthlyUsd = billableTotalGb * GLOBAL_VOLUME_RATE_PER_GB_MONTH;
+  const totalPerHr = totalMonthlyUsd / 730;
+
+  const byId: Record<
+    string,
+    {
+      gb: number;
+      source: "api" | "measured" | "estimated" | "none";
+      grossMonthlyUsd: number;
+      billableGb: number;
+      effectiveMonthlyUsd: number;
+    }
+  > = {};
+
+  for (const e of entries) {
+    const share = totalGb > 0 ? e.gb / totalGb : 0;
+    const billableGb = entries.length === 1 ? billableTotalGb : billableTotalGb * share;
+    byId[e.id] = {
+      gb: e.gb,
+      source: e.source,
+      grossMonthlyUsd: e.gb * GLOBAL_VOLUME_RATE_PER_GB_MONTH,
+      billableGb,
+      effectiveMonthlyUsd: billableGb * GLOBAL_VOLUME_RATE_PER_GB_MONTH,
+    };
+  }
+
+  return { totalGb, billableTotalGb, totalMonthlyUsd, totalPerHr, byId };
+}
 
 function estimateProfilesGb(profiles: string[], manifests: ManifestProfile[]): number {
   const list = manifests.length > 0 ? manifests : DEFAULT_MANIFEST_ESTIMATES;
@@ -227,6 +298,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
     name: string;
     datacenter: string;
     profiles: string[];
+    volumeType?: "network" | "global";
   } | null>(null);
   const [expandedTaskLogs, setExpandedTaskLogs] = useState<Record<string, boolean>>({});
   const [dismissedTaskIds, setDismissedTaskIds] = useState<string[]>([]);
@@ -552,15 +624,9 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
       networkVolumesPerHr += (sz * rate) / 730;
     }
 
-    let globalVolumesPerHr = 0;
-    let gvHasSize = false;
-    for (const gv of globalVolumes) {
-      if (typeof gv.sizeBytes === "number" && gv.sizeBytes > 0) {
-        gvHasSize = true;
-        globalVolumesPerHr += ((gv.sizeBytes / 1e9) * 0.07) / 730;
-      }
-    }
-    if (!gvHasSize && globalVolumes.length > 0 && billingData?.records?.length) {
+    const gvBilling = computeGlobalVolumesBilling(globalVolumes, manifests);
+    let globalVolumesPerHr = gvBilling.totalPerHr;
+    if (gvBilling.totalGb <= 0 && globalVolumes.length > 0 && billingData?.records?.length) {
       const recentGv = billingData.records.filter((r) => (r.globalVolumes ?? 0) > 0).slice(0, 7);
       if (recentGv.length > 0) {
         const avgDay = recentGv.reduce((s, r) => s + (r.globalVolumes ?? 0), 0) / recentGv.length;
@@ -922,10 +988,33 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
     setMsg("");
     try {
       if (volCreateMode === "global") {
-        await client.createRunpodGlobalVolume(volName.trim());
+        const createdName = volName.trim();
+        const created = (await client.createRunpodGlobalVolume(createdName)) as { id?: string };
         setVolName("");
-        setMsg("Global volume created");
+        setMsg(`Global volume "${createdName}" criado com sucesso.`);
         await refreshAll();
+        if (created?.id && volAutoPopulate && volProfiles.length > 0) {
+          await handleStartVolumePopulate(
+            { id: created.id, name: createdName, volumeType: "global" },
+            [...volProfiles],
+          );
+          if (returnToCreate) {
+            setCreateVolumeId(`global:${created.id}`);
+            setReturnToCreate(false);
+            setTab("create");
+          }
+        } else if (created?.id) {
+          setRecentlyCreatedVol({
+            id: created.id,
+            name: createdName,
+            datacenter: "",
+            profiles: volProfiles.length > 0 ? [...volProfiles] : ["core", "mmh3"],
+            volumeType: "global",
+          });
+        } else if (returnToCreate) {
+          setReturnToCreate(false);
+          setTab("create");
+        }
         return;
       }
       const sizeNum = parseInt(volSize, 10);
@@ -972,14 +1061,15 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
   };
 
   const openPopulateForVolume = (
-    v: { id: string; dataCenterId?: string; datacenter?: string },
+    v: { id: string; dataCenterId?: string; datacenter?: string; volumeType?: "network" | "global" },
     profilesOverride?: string[],
   ) => {
-    const dcCode = (v.dataCenterId || v.datacenter || "").toUpperCase();
-    const dcInfo = datacenters.find((d) => d.id === dcCode) ?? null;
-    const bestCpu = cheapestAvailableCpu(dcInfo);
-    const bestGpu = cheapestAvailableGpu(dcInfo);
-    const hasCpu = dcInfo ? dcInfo.hasCpu !== false : true;
+    const isGlobal = v.volumeType === "global";
+    const dcCode = isGlobal ? "" : (v.dataCenterId || v.datacenter || "").toUpperCase();
+    const dcInfo = dcCode ? datacenters.find((d) => d.id === dcCode) ?? null : null;
+    const bestCpu = isGlobal ? cheapestGlobalCpu(datacenters) : cheapestAvailableCpu(dcInfo);
+    const bestGpu = isGlobal ? cheapestGlobalGpu(datacenters) : cheapestAvailableGpu(dcInfo);
+    const hasCpu = isGlobal ? Boolean(bestCpu || cpuFlavors.length > 0) : dcInfo ? dcInfo.hasCpu !== false : true;
     if (profilesOverride && profilesOverride.length > 0) {
       setPopProfiles(profilesOverride);
     }
@@ -997,27 +1087,29 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
     setPopGpuId(bestGpu?.id || dcInfo?.gpuAvailability?.[0]?.id || "");
     setPopulatingVolId(v.id);
     setEditingVolId(null);
+    setEditingGlobalId(null);
   };
 
   const handleStartVolumePopulate = async (
-    v: { id: string; name?: string; dataCenterId?: string; datacenter?: string },
+    v: { id: string; name?: string; dataCenterId?: string; datacenter?: string; volumeType?: "network" | "global" },
     profilesOverride?: string[],
   ) => {
     setPopStarting(true);
     setErr("");
     setMsg("");
     try {
-      const dc = (v.dataCenterId || v.datacenter || "").toUpperCase();
-      const dcInfo = datacenters.find((d) => d.id === dc) ?? null;
+      const isGlobal = v.volumeType === "global";
+      const dc = isGlobal ? "" : (v.dataCenterId || v.datacenter || "").toUpperCase();
+      const dcInfo = dc ? datacenters.find((d) => d.id === dc) ?? null : null;
       const isInline = populatingVolId === v.id;
-      const useGpu = isInline ? popComputeMode === "gpu" : dcInfo?.hasCpu === false;
+      const useGpu = isInline ? popComputeMode === "gpu" : !isGlobal && dcInfo?.hasCpu === false;
       const targetProfiles = profilesOverride && profilesOverride.length > 0 ? profilesOverride : popProfiles;
 
       let computeSpec: Record<string, unknown>;
       if (useGpu) {
         const chosenGpu =
           (isInline && popGpuId ? dcInfo?.gpuAvailability?.find((g) => g.id === popGpuId) : null) ||
-          cheapestAvailableGpu(dcInfo) ||
+          (isGlobal ? cheapestGlobalGpu(datacenters) : cheapestAvailableGpu(dcInfo)) ||
           dcInfo?.gpuAvailability?.[0] ||
           null;
         const gpuId = (isInline && popGpuId) || chosenGpu?.id || "";
@@ -1033,7 +1125,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
         const dcCpus = dcInfo?.cpuAvailability && dcInfo.cpuAvailability.length > 0 ? dcInfo.cpuAvailability : cpuFlavors;
         const cpuObj =
           (isInline ? dcCpus.find((c) => c.id === popCpuId) : null) ||
-          cheapestAvailableCpu(dcInfo) ||
+          (isGlobal ? cheapestGlobalCpu(datacenters) : cheapestAvailableCpu(dcInfo)) ||
           dcCpus.find((c) => c.id === popCpuId) ||
           dcCpus[0];
         computeSpec = {
@@ -1050,9 +1142,9 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
         image: popImage || "runpod/base:3.1.1-ubuntu2404",
         ports: ["8000/http", "22/tcp"],
         ...computeSpec,
-        mounts: {
-          network: [{ volumeId: v.id, path: "/workspace" }],
-        },
+        mounts: isGlobal
+          ? { global: [{ volumeId: v.id, path: "/workspace" }] }
+          : { network: [{ volumeId: v.id, path: "/workspace" }] },
         ...(dc ? { dataCenterIds: [dc] } : {}),
         env: {
           MODEL_PROFILES: targetProfiles.length > 0 ? targetProfiles.join(",") : "core",
@@ -1155,7 +1247,11 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
     }
   };
 
-  const handleDeleteGlobalVolume = async (gv: RunpodGlobalVolume) => {
+  const handleDeleteGlobalVolume = async (gv: RunpodGlobalVolume, attachedNames: string[]) => {
+    if (attachedNames.length > 0) {
+      setErr(t.runpodVolumeInUseWarning.replace("{0}", attachedNames.join(", ")));
+      return;
+    }
     const label = gv.name || gv.id;
     const typed = window.prompt(t.runpodVolumeDeleteConfirm.replace("{0}", label));
     if (typed !== label) return;
@@ -2283,15 +2379,20 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
             )}
 
             {recentlyCreatedVol && (() => {
-              const recentDcInfo = datacenters.find((d) => d.id === recentlyCreatedVol.datacenter.toUpperCase()) ?? null;
-              const recentNoCpu = recentDcInfo?.hasCpu === false;
+              const isRecentGlobal = recentlyCreatedVol.volumeType === "global";
+              const recentDcInfo = !isRecentGlobal && recentlyCreatedVol.datacenter
+                ? datacenters.find((d) => d.id === recentlyCreatedVol.datacenter.toUpperCase()) ?? null
+                : null;
+              const recentNoCpu = !isRecentGlobal && recentDcInfo?.hasCpu === false;
               const recentGpu = recentNoCpu ? cheapestAvailableGpu(recentDcInfo) : null;
               const recentEstMin = estimatePopulateMinutes(estimateProfilesGb(recentlyCreatedVol.profiles, manifests));
               return (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-[11px] text-text">
                 <div className="space-y-0.5">
                   <div className="font-semibold">
-                    Volume &ldquo;{recentlyCreatedVol.name}&rdquo; criado em {recentlyCreatedVol.datacenter}!
+                    {isRecentGlobal
+                      ? <>Global Volume &ldquo;{recentlyCreatedVol.name}&rdquo; criado!</>
+                      : <>Volume &ldquo;{recentlyCreatedVol.name}&rdquo; criado em {recentlyCreatedVol.datacenter}!</>}
                   </div>
                   <div className="text-[10px] text-muted">
                     {recentNoCpu ? (
@@ -2316,10 +2417,15 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                         onClick={async () => {
                           const target = recentlyCreatedVol;
                           await handleStartVolumePopulate(
-                            { id: target.id, name: target.name, datacenter: target.datacenter },
+                            {
+                              id: target.id,
+                              name: target.name,
+                              datacenter: target.datacenter,
+                              volumeType: target.volumeType,
+                            },
                             target.profiles,
                           );
-                          setCreateVolumeId(target.id);
+                          setCreateVolumeId(isRecentGlobal ? `global:${target.id}` : target.id);
                           setRecentlyCreatedVol(null);
                           setReturnToCreate(false);
                           setTab("create");
@@ -2331,7 +2437,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                         type="button"
                         variant="ghost"
                         onClick={() => {
-                          setCreateVolumeId(recentlyCreatedVol.id);
+                          setCreateVolumeId(isRecentGlobal ? `global:${recentlyCreatedVol.id}` : recentlyCreatedVol.id);
                           setRecentlyCreatedVol(null);
                           setReturnToCreate(false);
                           setTab("create");
@@ -2347,7 +2453,11 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                         variant="primary"
                         onClick={() => {
                           openPopulateForVolume(
-                            { id: recentlyCreatedVol.id, datacenter: recentlyCreatedVol.datacenter },
+                            {
+                              id: recentlyCreatedVol.id,
+                              datacenter: recentlyCreatedVol.datacenter,
+                              volumeType: recentlyCreatedVol.volumeType,
+                            },
                             recentlyCreatedVol.profiles,
                           );
                           setRecentlyCreatedVol(null);
@@ -2650,8 +2760,71 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                   </div>
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   <div className="text-[11px] text-muted">{t.runpodGlobalVolumeHint}</div>
+                  {(() => {
+                    const availManifests =
+                      manifests.length > 0
+                        ? manifests
+                        : [
+                            { name: "core", estimate: "16.79 GiB (18.03 GB)" },
+                            { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
+                          ];
+                    const estGb = availManifests
+                      .filter((m) => volProfiles.includes(m.name))
+                      .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
+                    return (
+                      <div className="space-y-1.5 rounded-lg border border-border/70 bg-bg-elev/50 p-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                          <span className="flex items-center gap-1 font-medium text-muted">
+                            <Layers size={11} className="text-accent" />
+                            Popular modelos após criar (MODEL_PROFILES)
+                          </span>
+                          <span className="text-muted">
+                            Estimado: ~{estGb.toFixed(1)} GB · ~${(Math.max(0, estGb - GLOBAL_VOLUME_FREE_GB) * GLOBAL_VOLUME_RATE_PER_GB_MONTH).toFixed(2)}/mês (100 GB grátis, $0.09/GB excedente)
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {availManifests.map((prof) => {
+                            const activeProf = volProfiles.includes(prof.name);
+                            return (
+                              <button
+                                key={prof.name}
+                                type="button"
+                                onClick={() =>
+                                  setVolProfiles((prev) =>
+                                    prev.includes(prof.name)
+                                      ? prev.filter((p) => p !== prof.name)
+                                      : [...prev, prof.name],
+                                  )
+                                }
+                                className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
+                                  activeProf
+                                    ? "border-accent bg-accent/15 text-text"
+                                    : "border-border bg-panel text-muted hover:text-text"
+                                }`}
+                              >
+                                <span className="font-mono font-semibold">{prof.name}</span>
+                                {prof.estimate && (
+                                  <span className="ml-1 text-[9px] text-faint">
+                                    {prof.estimate.split("(")[0].trim()}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <label className="flex items-center gap-2 pt-0.5 text-[10px] text-text">
+                          <input
+                            type="checkbox"
+                            checked={volAutoPopulate}
+                            onChange={(e) => setVolAutoPopulate(e.target.checked)}
+                          />
+                          <span>Popular automaticamente após criar o volume</span>
+                        </label>
+                      </div>
+                    );
+                  })()}
                   <div className="flex flex-wrap items-center gap-2">
                     <TextInput
                       value={volName}
@@ -2680,25 +2853,55 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                 {volumes.map((v) => {
                   const dcCode = (v.dataCenterId || v.datacenter || "—").toUpperCase();
                   const dcInfo = datacenters.find((d) => d.id === dcCode) ?? null;
-                  const { rate } = volumePricePerGbMonth(dcInfo);
+                  const { rate, tier: fallbackTier } = volumePricePerGbMonth(dcInfo);
+                  const tierLabel = (v.storageTier || fallbackTier || "STANDARD").toUpperCase().includes("HIGH")
+                    ? "High-Perf"
+                    : "Standard";
                   const attached = endpoints
                     .filter((ep) => ep.networkVolumeId === v.id)
                     .map((ep) => ep.name || ep.id);
                   const isEditing = editingVolId === v.id;
                   const isPopulating = populatingVolId === v.id;
+                  const usedGb =
+                    typeof v.measuredBytes === "number" && v.measuredBytes > 0
+                      ? v.measuredBytes / 1e9
+                      : v.profiles && v.profiles.length > 0
+                        ? estimateProfilesGb(v.profiles, manifests)
+                        : null;
+                  const usedPct =
+                    usedGb != null && v.size && v.size > 0
+                      ? Math.min(100, Math.round((usedGb / v.size) * 100))
+                      : null;
                   return (
-                    <div key={v.id} className="space-y-2 rounded-xl border border-border bg-panel p-3">
+                    <div key={v.id} className="space-y-2.5 rounded-xl border border-border bg-panel p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-text">
                           <HardDrive size={13} className="shrink-0 text-accent" />
                           <span className="truncate">{v.name || v.id}</span>
+                          <Badge tone={tierLabel === "High-Perf" ? "accent" : "muted"}>
+                            {tierLabel === "High-Perf" ? "⚡ High-Perf" : "Standard"}
+                          </Badge>
+                          {v.s3Supported && <Badge tone="muted">S3</Badge>}
                           {attached.length > 0 && (
-                            <Badge tone="muted">
-                              {t.runpodVolumeInUseBadge.replace("{0}", String(attached.length))}
-                            </Badge>
+                            <span title={attached.join(", ")}>
+                              <Badge tone="muted">
+                                {t.runpodVolumeInUseBadge.replace("{0}", String(attached.length))}
+                              </Badge>
+                            </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              setCreateVolumeId(v.id);
+                              setTab("create");
+                            }}
+                            title="Criar Pod ou Serverless com este volume"
+                          >
+                            <Plus size={11} /> Criar Pod
+                          </Button>
                           <Button
                             type="button"
                             variant={isPopulating ? "primary" : "ghost"}
@@ -2733,22 +2936,72 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                           </Button>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                        <span className="text-faint">Modelos:</span>
-                        {v.profiles && v.profiles.length > 0 ? (
-                          v.profiles.map((p) => (
-                            <Badge key={p} tone="accent">{p}</Badge>
-                          ))
-                        ) : (
-                          <Badge tone="muted">Nenhum perfil registrado</Badge>
-                        )}
+
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div className="rounded-lg border border-border/70 bg-bg-elev/60 px-2.5 py-2">
+                          <div className="text-[9.5px] text-faint">Capacidade</div>
+                          <div className="font-mono text-[12px] font-semibold text-text">
+                            {v.size != null ? `${v.size} GB` : "—"}
+                          </div>
+                          <div className="text-[9.5px] text-muted">
+                            {usedGb != null
+                              ? `${v.measuredBytes ? "Medido" : "Est."}: ${usedGb.toFixed(1)} GB (${usedPct ?? 0}%)`
+                              : "Sem medição"}
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-border/70 bg-bg-elev/60 px-2.5 py-2">
+                          <div className="text-[9.5px] text-faint">Região / Objetos</div>
+                          <div className="font-mono text-[12px] font-semibold text-text">{dcCode}</div>
+                          <div className="text-[9.5px] text-muted">
+                            {v.objectCount != null ? `${v.objectCount} objetos` : tierLabel}
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-border/70 bg-bg-elev/60 px-2.5 py-2">
+                          <div className="text-[9.5px] text-faint">Custo mensal</div>
+                          <div className="font-mono text-[12px] font-semibold text-text">
+                            {v.size != null ? `$${(v.size * rate).toFixed(2)}/mês` : "—"}
+                          </div>
+                          <div className="text-[9.5px] text-muted">
+                            {v.billedMonthUsd != null
+                              ? `Faturado mês: $${v.billedMonthUsd.toFixed(2)}`
+                              : `$${rate.toFixed(2)}/GB·mês`}
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-border/70 bg-bg-elev/60 px-2.5 py-2">
+                          <div className="text-[9.5px] text-faint">Criado / Centro</div>
+                          <div className="text-[11px] font-semibold text-text">
+                            {v.createdAt ? formatBillingDate(v.createdAt) : "—"}
+                          </div>
+                          <div className="truncate text-[9.5px] text-muted">
+                            {v.costCenter || (v.s3Supported ? "S3 compatível" : "POSIX")}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-muted">
-                        {v.size != null ? `${v.size} GB` : "—"} · {dcCode}
-                        {v.s3Supported ? " · S3" : ""}
-                        {v.size != null ? ` · ~$${(v.size * rate).toFixed(2)}/mo` : ""}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="text-faint">Modelos:</span>
+                          {v.profiles && v.profiles.length > 0 ? (
+                            v.profiles.map((p) => (
+                              <Badge key={p} tone="accent">{p}</Badge>
+                            ))
+                          ) : (
+                            <Badge tone="muted">Nenhum perfil registrado</Badge>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(v.id);
+                            setMsg(`ID "${v.id}" copiado.`);
+                          }}
+                          className="inline-flex items-center gap-1 font-mono text-[10px] text-faint hover:text-text"
+                          title="Copiar Volume ID"
+                        >
+                          <span>{v.id}</span>
+                          <Copy size={10} />
+                        </button>
                       </div>
-                      <div className="font-mono text-[10px] text-faint">{v.id}</div>
 
                       {isPopulating && (() => {
                         const availManifests =
@@ -3056,37 +3309,377 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                 </div>
               ) : (
                 <div className="grid gap-3 md:grid-cols-2">
-                  {globalVolumes.map((gv) => {
-                    const isEditing = editingGlobalId === gv.id;
-                    return (
-                      <div key={gv.id} className="space-y-2 rounded-xl border border-border bg-panel p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-text">
-                            <Globe size={13} className="shrink-0 text-accent" />
-                            <span className="truncate">{gv.name || gv.id}</span>
+                  {(() => {
+                    const gvBilling = computeGlobalVolumesBilling(globalVolumes, manifests);
+                    return globalVolumes.map((gv) => {
+                      const isEditing = editingGlobalId === gv.id;
+                      const isPopulating = populatingVolId === gv.id;
+                      const attached = endpoints
+                        .filter((ep) => ep.globalVolumeId === gv.id)
+                        .map((ep) => ep.name || ep.id);
+                      const info = gvBilling.byId[gv.id];
+                      const storedLabel =
+                        info && info.gb > 0
+                          ? `${info.gb.toFixed(1)} GB`
+                          : "—";
+                      const storedSub =
+                        info?.source === "api"
+                          ? "API RunPod"
+                          : info?.source === "measured"
+                            ? `Medido${gv.measuredAt ? ` · ${formatBillingDate(gv.measuredAt)}` : ""}`
+                            : info?.source === "estimated"
+                              ? "Est. pelos perfis"
+                              : "Repopule para medir";
+                      const realCostLabel =
+                        info && info.gb > 0
+                          ? `$${info.effectiveMonthlyUsd.toFixed(2)}/mês`
+                          : "—";
+                      const realCostSub =
+                        info && info.gb > 0
+                          ? info.billableGb > 0
+                            ? `${info.billableGb.toFixed(1)} GB fat. · bruto $${info.grossMonthlyUsd.toFixed(2)}`
+                            : "Free tier (≤ 100 GB)"
+                          : "100 GB grátis · $0.09/GB";
+                      return (
+                        <div key={gv.id} className="space-y-2.5 rounded-xl border border-border bg-panel p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-text">
+                              <Globe size={13} className="shrink-0 text-accent" />
+                              <span className="truncate">{gv.name || gv.id}</span>
+                              <Badge tone="muted">Global</Badge>
+                              {attached.length > 0 && (
+                                <span title={attached.join(", ")}>
+                                  <Badge tone="muted">
+                                    {t.runpodVolumeInUseBadge.replace("{0}", String(attached.length))}
+                                  </Badge>
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => {
+                                  setCreateVolumeId(`global:${gv.id}`);
+                                  setTab("create");
+                                }}
+                                title="Criar Pod ou Serverless com este Global Volume"
+                              >
+                                <Plus size={11} /> Criar Pod
+                              </Button>
+                              <Button
+                                type="button"
+                                variant={isPopulating ? "primary" : "ghost"}
+                                onClick={() => {
+                                  if (isPopulating) {
+                                    setPopulatingVolId(null);
+                                  } else {
+                                    openPopulateForVolume(
+                                      { id: gv.id, volumeType: "global" },
+                                      gv.profiles && gv.profiles.length > 0 ? gv.profiles : undefined,
+                                    );
+                                  }
+                                }}
+                              >
+                                <Download size={11} /> {t.runpodPopulateVolumeBtn}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => {
+                                  setEditingGlobalId(isEditing ? null : gv.id);
+                                  setEditGlobalName(gv.name || "");
+                                }}
+                              >
+                                <Pencil size={11} /> {t.runpodVolumeRenameBtn}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="text-danger hover:bg-danger/10"
+                                onClick={() => void handleDeleteGlobalVolume(gv, attached)}
+                              >
+                                <Trash2 size={11} /> {t.runpodVolumeDeleteBtn}
+                              </Button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1">
-                            <Button
+
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            <div className="rounded-lg border border-border/70 bg-bg-elev/60 px-2.5 py-2">
+                              <div className="text-[9.5px] text-faint">Dados armazenados</div>
+                              <div className="font-mono text-[12px] font-semibold text-text">{storedLabel}</div>
+                              <div className="text-[9.5px] text-muted">{storedSub}</div>
+                            </div>
+                            <div className="rounded-lg border border-border/70 bg-bg-elev/60 px-2.5 py-2">
+                              <div className="text-[9.5px] text-faint">Objetos</div>
+                              <div className="font-mono text-[12px] font-semibold text-text">
+                                {gv.objectCount != null ? gv.objectCount.toLocaleString() : "—"}
+                              </div>
+                              <div className="text-[9.5px] text-muted">
+                                {gv.objectCount != null ? "Arquivos no volume" : "Medido ao popular"}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-border/70 bg-bg-elev/60 px-2.5 py-2">
+                              <div className="text-[9.5px] text-faint">Criado em</div>
+                              <div className="text-[11px] font-semibold text-text">
+                                {gv.createdAt ? formatBillingDate(gv.createdAt) : "—"}
+                              </div>
+                              <div className="text-[9.5px] text-muted">Multi-região</div>
+                            </div>
+                            <div className="rounded-lg border border-border/70 bg-bg-elev/60 px-2.5 py-2">
+                              <div className="text-[9.5px] text-faint">Custo mensal real</div>
+                              <div className="font-mono text-[12px] font-semibold text-text">{realCostLabel}</div>
+                              <div className="text-[9.5px] text-muted">{realCostSub}</div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="text-faint">Modelos:</span>
+                              {gv.profiles && gv.profiles.length > 0 ? (
+                                gv.profiles.map((p) => (
+                                  <Badge key={p} tone="accent">{p}</Badge>
+                                ))
+                              ) : (
+                                <Badge tone="muted">Nenhum perfil registrado</Badge>
+                              )}
+                            </div>
+                            <button
                               type="button"
-                              variant="ghost"
                               onClick={() => {
-                                setEditingGlobalId(isEditing ? null : gv.id);
-                                setEditGlobalName(gv.name || "");
+                                void navigator.clipboard?.writeText(gv.id);
+                                setMsg(`ID "${gv.id}" copiado.`);
                               }}
+                              className="inline-flex items-center gap-1 font-mono text-[10px] text-faint hover:text-text"
+                              title="Copiar Volume ID"
                             >
-                              <Pencil size={11} /> {t.runpodVolumeRenameBtn}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              className="text-danger hover:bg-danger/10"
-                              onClick={() => void handleDeleteGlobalVolume(gv)}
-                            >
-                              <Trash2 size={11} /> {t.runpodVolumeDeleteBtn}
-                            </Button>
+                              <span>{gv.id}</span>
+                              <Copy size={10} />
+                            </button>
                           </div>
-                        </div>
-                        <div className="font-mono text-[10px] text-faint">{gv.id}</div>
+
+                        {isPopulating && (() => {
+                          const availManifests =
+                            manifests.length > 0
+                              ? manifests
+                              : [
+                                  { name: "core", estimate: "16.79 GiB (18.03 GB)" },
+                                  { name: "mmh3", estimate: "84.73 GiB (90.97 GB)" },
+                                ];
+                          const estGb = availManifests
+                            .filter((m) => popProfiles.includes(m.name))
+                            .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
+                          const globalCpuList =
+                            cpuFlavors.length > 0
+                              ? cpuFlavors
+                              : [{ id: "cpu3c", displayName: "CPU3 · Compute-Optimized ($0.030/vCPU·h)", available: true, stockStatus: "High" }];
+                          const globalGpuList = [...datacenters.flatMap((d) => d.gpuAvailability || [])]
+                            .filter((g, idx, arr) => arr.findIndex((x) => x.id === g.id) === idx)
+                            .sort((a, b) => {
+                              if (a.available !== b.available) return a.available ? -1 : 1;
+                              return (a.pricePerHr ?? 9999) - (b.pricePerHr ?? 9999);
+                            });
+                          const selectedGpuObj =
+                            globalGpuList.find((g) => g.id === popGpuId) ||
+                            cheapestGlobalGpu(datacenters) ||
+                            globalGpuList[0] ||
+                            null;
+                          return (
+                            <div className="space-y-2.5 rounded-lg border border-accent/40 bg-bg-elev p-3 text-[11px]">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-semibold text-text">
+                                  {popComputeMode === "gpu"
+                                    ? "Popular / Manter Global Storage (Pod GPU fallback auto-terminável)"
+                                    : "Popular / Manter Global Storage (Pod CPU auto-terminável)"}
+                                </span>
+                                <span className="font-mono text-[10px] text-muted">
+                                  ~{estGb.toFixed(1)} GB · ~${(Math.max(0, estGb - GLOBAL_VOLUME_FREE_GB) * GLOBAL_VOLUME_RATE_PER_GB_MONTH).toFixed(2)}/mês (100 GB grátis)
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="inline-flex rounded-lg border border-border bg-panel p-0.5 text-[10px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPopComputeMode("cpu")}
+                                    className={`rounded-md px-2.5 py-0.5 font-semibold transition-colors ${
+                                      popComputeMode === "cpu"
+                                        ? "bg-accent text-white"
+                                        : "text-muted hover:text-text"
+                                    }`}
+                                  >
+                                    CPU
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPopComputeMode("gpu");
+                                      if (!popGpuId && selectedGpuObj) setPopGpuId(selectedGpuObj.id);
+                                    }}
+                                    className={`rounded-md px-2.5 py-0.5 font-semibold transition-colors ${
+                                      popComputeMode === "gpu"
+                                        ? "bg-amber-500/80 text-white"
+                                        : "text-muted hover:text-text"
+                                    }`}
+                                  >
+                                    GPU (Fallback)
+                                  </button>
+                                </div>
+                                {popComputeMode === "gpu" && (
+                                  <select
+                                    value={popGpuId || selectedGpuObj?.id || ""}
+                                    onChange={(e) => setPopGpuId(e.target.value)}
+                                    className="min-w-[220px] flex-1 rounded-lg border border-amber-500/40 bg-panel px-2 py-1 text-[10px] text-text outline-none"
+                                  >
+                                    {globalGpuList.length > 0 ? (
+                                      globalGpuList.map((g) => (
+                                        <option key={g.id} value={g.id} disabled={!g.available}>
+                                          {g.displayName}
+                                          {g.pricePerHr != null ? ` · $${g.pricePerHr.toFixed(2)}/h` : ""}
+                                          {!g.available ? " · N/A" : ` · ${g.stockStatus}`}
+                                        </option>
+                                      ))
+                                    ) : (
+                                      <option value="">{t.runpodPopulateNoGpuAvail}</option>
+                                    )}
+                                  </select>
+                                )}
+                              </div>
+
+                              {popComputeMode === "gpu" && selectedGpuObj && (() => {
+                                const popEstMin = estimatePopulateMinutes(estGb);
+                                return (
+                                  <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                                    <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-300" />
+                                    <span>
+                                      {t.runpodPopulateGpuCostWarn
+                                        .replace("{0}", (selectedGpuObj.pricePerHr ?? 0).toFixed(2))
+                                        .replace("{1}", formatEstPopulateCost(selectedGpuObj.pricePerHr, popEstMin))
+                                        .replace("{2}", String(popEstMin))}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {availManifests.map((prof) => {
+                                  const activeProf = popProfiles.includes(prof.name);
+                                  return (
+                                    <button
+                                      key={prof.name}
+                                      type="button"
+                                      onClick={() =>
+                                        setPopProfiles((prev) =>
+                                          prev.includes(prof.name)
+                                            ? prev.filter((p) => p !== prof.name)
+                                            : [...prev, prof.name],
+                                        )
+                                      }
+                                      className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
+                                        activeProf
+                                          ? "border-accent bg-accent/15 text-text"
+                                          : "border-border bg-panel text-muted hover:text-text"
+                                      }`}
+                                    >
+                                      <span className="font-mono font-semibold">{prof.name}</span>
+                                      {prof.estimate && (
+                                        <span className="ml-1 text-[9px] text-faint">
+                                          {prof.estimate.split("(")[0].trim()}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="space-y-1.5 border-t border-border/60 pt-2">
+                                <label className="flex items-center gap-2 text-muted">
+                                  <input
+                                    type="checkbox"
+                                    checked={popAutoTerminate}
+                                    onChange={(e) => setPopAutoTerminate(e.target.checked)}
+                                  />
+                                  <span>{t.runpodAutoTerminateLabel}</span>
+                                </label>
+                                <div className="flex flex-wrap items-center gap-3 text-[10px] text-muted">
+                                  <label className="flex items-center gap-1">
+                                    <input type="checkbox" checked={popMissingOnly} onChange={(e) => setPopMissingOnly(e.target.checked)} />
+                                    <span className="font-mono">--missing-only</span>
+                                  </label>
+                                  <label className="flex items-center gap-1">
+                                    <input type="checkbox" checked={popDryRun} onChange={(e) => setPopDryRun(e.target.checked)} />
+                                    <span className="font-mono">--dry-run</span>
+                                  </label>
+                                  <label className="flex items-center gap-1">
+                                    <input type="checkbox" checked={popPruneModels} onChange={(e) => setPopPruneModels(e.target.checked)} />
+                                    <span className="font-mono">--prune-models</span>
+                                  </label>
+                                  <label className="flex items-center gap-1">
+                                    <input type="checkbox" checked={popCleanCache} onChange={(e) => setPopCleanCache(e.target.checked)} />
+                                    <span className="font-mono">--clean-cache</span>
+                                  </label>
+                                </div>
+                              </div>
+
+                              <div className="border-t border-border/60 pt-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setPopShowAdvanced((s) => !s)}
+                                  className="text-[10px] text-accent hover:underline"
+                                >
+                                  {popShowAdvanced ? "Ocultar avançado (CPU / Imagem)" : "Avançado (CPU / Imagem leve padrão)"}
+                                </button>
+                                {popShowAdvanced && (
+                                  <div className="mt-2 grid gap-2 md:grid-cols-2">
+                                    {popComputeMode === "cpu" && (
+                                      <select
+                                        value={popCpuId}
+                                        onChange={(e) => setPopCpuId(e.target.value)}
+                                        className="w-full rounded-lg border border-border bg-panel px-2 py-1 text-[10px] text-text outline-none"
+                                      >
+                                        {globalCpuList.map((c) => (
+                                          <option key={c.id} value={c.id} disabled={c.available === false}>
+                                            {c.displayName}
+                                            {c.available === false ? " · N/A" : ""}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    )}
+                                    <select
+                                      value={popImage}
+                                      onChange={(e) => setPopImage(e.target.value)}
+                                      className="w-full rounded-lg border border-border bg-panel px-2 py-1 font-mono text-[10px] text-text outline-none"
+                                    >
+                                      {(cpuTemplates.length > 0
+                                        ? cpuTemplates
+                                        : [{ id: "u24", name: "Ubuntu 24.04", image: "runpod/base:3.1.1-ubuntu2404" }]
+                                      ).map((tpl) => (
+                                        <option key={tpl.id} value={tpl.image}>
+                                          {tpl.name} · {tpl.image}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex justify-end gap-1.5">
+                                <Button type="button" variant="ghost" onClick={() => setPopulatingVolId(null)}>
+                                  {t.cancel}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="primary"
+                                  disabled={popStarting}
+                                  onClick={() => void handleStartVolumePopulate({ id: gv.id, name: gv.name, volumeType: "global" })}
+                                >
+                                  {popStarting ? t.runpodCreatingAction : t.runpodStartPopulateAction}
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         {isEditing && (
                           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-bg-elev p-2">
                             <TextInput
@@ -3108,7 +3701,8 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                         )}
                       </div>
                     );
-                  })}
+                  });
+                  })()}
                 </div>
               )}
             </div>
@@ -3160,7 +3754,17 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                     : isPartial
                       ? "border-amber-500/40 bg-amber-500/10"
                       : "border-accent/30 bg-panel";
-                  const targetVol = volumes.find((v) => v.id === task.networkVolumeId) ?? null;
+                  const netTargetVol = task.networkVolumeId
+                    ? volumes.find((v) => v.id === task.networkVolumeId) ?? null
+                    : null;
+                  const globalTargetVol = task.globalVolumeId
+                    ? globalVolumes.find((gv) => gv.id === task.globalVolumeId) ?? null
+                    : null;
+                  const targetVol = netTargetVol
+                    ? { ...netTargetVol, volumeType: "network" as const }
+                    : globalTargetVol
+                      ? { id: globalTargetVol.id, name: globalTargetVol.name, volumeType: "global" as const }
+                      : null;
 
                   return (
                     <div key={task.podId} className={`space-y-2 rounded-xl border p-3 text-[11px] ${cardCls}`}>
