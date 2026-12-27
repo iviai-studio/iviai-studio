@@ -4,6 +4,16 @@ Self-contained pending items, technical debt, and next steps so any future promp
 
 ## Open Items
 
+### [P2] Infra Recipes (One-Click Compute Provisioning) & Deferred Recipe Manager
+- **Type:** Feature
+- **Status:** Open (Deferred — paused while higher-priority items are addressed)
+- **Reference:** [`docs/epics/Recipe & Recipe Manager.pt-br.md`](epics/Recipe%20%26%20Recipe%20Manager.pt-br.md) · `ADR-054` (related: `[P1] Lay-User "Easy Mode" Cloud Experience & Zero-S3 Execution Strategy`, `ADR-052`, `ADR-053`)
+- **Context:** Introduce declarative `.recipe.json` (`schema_version: 1`) infrastructure templates in `infra-recipes/` (official, read-only) and `<data_dir>/storage/custom_infra_recipes/` (user-customizable) to enable one-click Pod/Serverless provisioning in the RunPod Control Center (**Recipes** Tile tab), with dynamic GPU/datacenter/price-ceiling resolution, 7-stage SQLite-persisted provisioning monitoring, defense-in-depth budget caps, and a deferred visual **Recipe Manager** (Phase 3).
+- **Acceptance Criteria:**
+  - [ ] **Phase 1 (One-Click Catalog):** Define `schema_version: 1` Pydantic/TS models + loader, implement the Recipe Resolver & 7-stage `provisioning_runs` state machine with transactional rollback, and add the **Recipes** Tile tab (**Launch** + **Customize** pre-filling `CreateComputeModal.tsx`).
+  - [ ] **Phase 2 (Guardrails & Bridges):** Implement defense-in-depth `budget.max_total_usd` (local watchdog + app-close warning + optional `iviai-server` idle/uptime env vars), **"Save as Recipe"** in `CreateComputeModal` / active compute cards, and contextual recipe suggestions in Workflows & `OnboardingWizard`.
+  - [ ] **Phase 3 (Recipe Manager & Multi-Provider):** Build the visual/JSON **Recipe Manager** (reusing `WorkflowStudioView` safety patterns) and extract `InfraProvider` for `vast.ai` / self-hosted targets.
+
 ### [P2] Global Volume Staging Monitor & Lazy Per-Job Caching Polish
 - **Type:** Improvement
 - **Status:** Open
