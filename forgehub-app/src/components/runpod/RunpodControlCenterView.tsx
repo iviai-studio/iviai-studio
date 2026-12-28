@@ -34,7 +34,7 @@ interface Props {
   onOpenSettings?: () => void;
 }
 
-type SubTab = "compute" | "create" | "logs" | "volumes" | "billing";
+type SubTab = "compute" | "logs" | "volumes" | "billing";
 
 function isoDateUtcOffset(daysAgo: number): string {
   const d = new Date(Date.now() - daysAgo * 86400 * 1000);
@@ -223,6 +223,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
   const [err, setErr] = useState("");
   const [volCreateMode, setVolCreateMode] = useState<"regional" | "global">("regional");
   const [volListFilter, setVolListFilter] = useState<"all" | "global" | "regional">("all");
+  const [computeListFilter, setComputeListFilter] = useState<"all" | "pod" | "serverless">("all");
   const [volName, setVolName] = useState("");
   const [volNameErr, setVolNameErr] = useState(false);
   const [volSize, setVolSize] = useState("130");
@@ -290,7 +291,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
   const [podModMissingOnly, setPodModMissingOnly] = useState(true);
   const [podModStarting, setPodModStarting] = useState(false);
   const [podModStatus, setPodModStatus] = useState<Record<string, Record<string, unknown>>>({});
-  const [createPreset, setCreatePreset] = useState<ComputePreset>("pod_gpu");
+  const [createPreset] = useState<ComputePreset>("pod_gpu");
   const [createVolumeId, setCreateVolumeId] = useState("");
   const [createResetSignal, setCreateResetSignal] = useState(0);
   const [returnToCreate, setReturnToCreate] = useState(false);
@@ -1002,7 +1003,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
           if (returnToCreate) {
             setCreateVolumeId(`global:${created.id}`);
             setReturnToCreate(false);
-            setTab("create");
+            setTab("compute");
           }
         } else if (created?.id) {
           setRecentlyCreatedVol({
@@ -1014,7 +1015,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
           });
         } else if (returnToCreate) {
           setReturnToCreate(false);
-          setTab("create");
+          setTab("compute");
         }
         return;
       }
@@ -1043,7 +1044,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
         if (returnToCreate) {
           setCreateVolumeId(created.id);
           setReturnToCreate(false);
-          setTab("create");
+          setTab("compute");
         }
       } else if (created?.id) {
         setRecentlyCreatedVol({
@@ -1054,7 +1055,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
         });
       } else if (returnToCreate) {
         setReturnToCreate(false);
-        setTab("create");
+        setTab("compute");
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -1298,19 +1299,6 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                     : t.runpodCenterVolumes}
             </button>
           ))}
-          <Button
-            type="button"
-            variant="primary"
-            onClick={() => {
-              setCreatePreset("pod_gpu");
-              setCreateVolumeId("");
-              setReturnToCreate(false);
-              setCreateResetSignal((n) => n + 1);
-              setTab("create");
-            }}
-          >
-            {t.runpodNewCompute}
-          </Button>
           <Button type="button" variant="ghost" onClick={() => void refreshAll()} disabled={loading}>
             <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
           </Button>
@@ -1471,19 +1459,116 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="min-w-0 flex-1 overflow-y-auto p-5">
-        {tab === "compute" && (
-          loading && endpoints.length === 0 ? (
-            <div className="flex items-center justify-center gap-2.5 rounded-xl border border-border bg-panel/60 p-8 text-[12px] text-muted">
-              <RefreshCw size={15} className="animate-spin text-accent" />
-              <span>Carregando Pods e Serverless da RunPod...</span>
-            </div>
-          ) : endpoints.length === 0 ? (
-            <div className="rounded-xl border border-border bg-panel/60 p-6 text-center text-[12px] text-muted">
-              Nenhum Pod ou Serverless encontrado na conta RunPod.
-            </div>
-          ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {endpoints.map((ep) => {
+        {(() => {
+          const opsDrawerVisible = opsPanelOpen && (visiblePopTasks.length + preparingPods.length > 0);
+          const podCount = endpoints.filter((ep) => ep.kind === "pod").length;
+          const serverlessCount = endpoints.length - podCount;
+          const filteredEndpoints =
+            computeListFilter === "all"
+              ? endpoints
+              : computeListFilter === "pod"
+                ? endpoints.filter((ep) => ep.kind === "pod")
+                : endpoints.filter((ep) => ep.kind !== "pod");
+
+          return (
+            <div
+              className={
+                tab === "compute"
+                  ? `grid items-start gap-5 ${
+                      opsDrawerVisible
+                        ? "xl:grid-cols-[520px_minmax(0,1fr)] 2xl:grid-cols-[580px_minmax(0,1fr)]"
+                        : "lg:grid-cols-[540px_minmax(0,1fr)] xl:grid-cols-[620px_minmax(0,1fr)] 2xl:grid-cols-[680px_minmax(0,1fr)]"
+                    }`
+                  : "hidden"
+              }
+            >
+              {/* Left Column: Create Pod / Serverless */}
+              <CreateComputeModal
+                active={tab === "compute"}
+                client={client}
+                volumes={volumes}
+                globalVolumes={globalVolumes}
+                manifests={manifests}
+                controlDefaults={controlDefaults}
+                existingNames={endpoints.map((e) => e.name || e.id)}
+                initialPreset={createPreset}
+                externalVolumeId={createVolumeId}
+                resetSignal={createResetSignal}
+                onCreated={async (createdEndpointId) => {
+                  setReturnToCreate(false);
+                  setCreateResetSignal((n) => n + 1);
+                  if (createdEndpointId) {
+                    try {
+                      await client.saveSettings({ runpod_endpoint_id: createdEndpointId });
+                      onEndpointSelected?.(createdEndpointId);
+                    } catch {
+                      /* ignore */
+                    }
+                  }
+                  void refreshAll();
+                }}
+                onRequestCreateVolume={(profiles) => {
+                  if (profiles.length > 0) setVolProfiles(profiles);
+                  setVolCreateMode("regional");
+                  setReturnToCreate(true);
+                  setTab("volumes");
+                }}
+              />
+
+              {/* Right Column: Active Pods & Serverless */}
+              <div className="min-w-0 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-semibold text-text">Compute Ativo</span>
+                    <Badge tone="muted">{endpoints.length}</Badge>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-border bg-bg-elev p-0.5 text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setComputeListFilter("all")}
+                      className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                        computeListFilter === "all" ? "bg-accent text-white" : "text-muted hover:text-text"
+                      }`}
+                    >
+                      Todos ({endpoints.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setComputeListFilter("pod")}
+                      className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                        computeListFilter === "pod" ? "bg-accent text-white" : "text-muted hover:text-text"
+                      }`}
+                    >
+                      Pods ({podCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setComputeListFilter("serverless")}
+                      className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                        computeListFilter === "serverless" ? "bg-accent text-white" : "text-muted hover:text-text"
+                      }`}
+                    >
+                      Serverless ({serverlessCount})
+                    </button>
+                  </div>
+                </div>
+
+                {loading && endpoints.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2.5 rounded-xl border border-border bg-panel/60 p-8 text-[12px] text-muted">
+                    <RefreshCw size={15} className="animate-spin text-accent" />
+                    <span>Carregando Pods e Serverless da RunPod...</span>
+                  </div>
+                ) : filteredEndpoints.length === 0 ? (
+                  <div className="rounded-xl border border-border bg-panel/50 p-4 text-[11px] text-muted">
+                    {endpoints.length === 0
+                      ? "Nenhum Pod ou Serverless em operação. Use o formulário ao lado para criar."
+                      : computeListFilter === "pod"
+                        ? "Nenhum Pod encontrado."
+                        : "Nenhum Serverless encontrado."}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredEndpoints.map((ep) => {
               const isPod = ep.kind === "pod";
               const isStopped = isPod && ep.status && ep.status !== "RUNNING";
               const isRenaming = editingEpId === ep.id;
@@ -1995,10 +2080,13 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                   )}
                 </div>
               );
-            })}
-          </div>
-          )
-        )}
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {tab === "logs" && (
           <div className="space-y-3">
@@ -2168,42 +2256,6 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
           </div>
         )}
 
-        <CreateComputeModal
-          active={tab === "create"}
-          client={client}
-          volumes={volumes}
-          globalVolumes={globalVolumes}
-          manifests={manifests}
-          controlDefaults={controlDefaults}
-          existingNames={endpoints.map((e) => e.name || e.id)}
-          initialPreset={createPreset}
-          externalVolumeId={createVolumeId}
-          resetSignal={createResetSignal}
-          onCancel={() => {
-            setReturnToCreate(false);
-            setTab("compute");
-          }}
-          onCreated={async (createdEndpointId) => {
-            setReturnToCreate(false);
-            setTab("compute");
-            if (createdEndpointId) {
-              try {
-                await client.saveSettings({ runpod_endpoint_id: createdEndpointId });
-                onEndpointSelected?.(createdEndpointId);
-              } catch {
-                /* ignore */
-              }
-            }
-            void refreshAll();
-          }}
-          onRequestCreateVolume={(profiles) => {
-            if (profiles.length > 0) setVolProfiles(profiles);
-            setVolCreateMode("regional");
-            setReturnToCreate(true);
-            setTab("volumes");
-          }}
-        />
-
         {tab === "billing" && (
           <div className="space-y-4">
             {/* Billing Explorer Header & Filters */}
@@ -2371,7 +2423,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                   variant="ghost"
                   onClick={() => {
                     setReturnToCreate(false);
-                    setTab("create");
+                    setTab("compute");
                   }}
                 >
                   <ArrowLeft size={12} /> Voltar para Criar Compute
@@ -2429,7 +2481,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                           setCreateVolumeId(isRecentGlobal ? `global:${target.id}` : target.id);
                           setRecentlyCreatedVol(null);
                           setReturnToCreate(false);
-                          setTab("create");
+                          setTab("compute");
                         }}
                       >
                         <Download size={12} /> Popular em background e voltar
@@ -2441,7 +2493,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                           setCreateVolumeId(isRecentGlobal ? `global:${recentlyCreatedVol.id}` : recentlyCreatedVol.id);
                           setRecentlyCreatedVol(null);
                           setReturnToCreate(false);
-                          setTab("create");
+                          setTab("compute");
                         }}
                       >
                         Voltar sem popular
@@ -2526,6 +2578,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                     </div>
 
                     {volCreateMode === "regional" ? (
+                      <div className="space-y-3">
                       <div
                         className={`grid items-stretch gap-3 ${
                           opsDrawerVisible
@@ -2718,14 +2771,6 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                       })()}
                     </div>
 
-                    <Button
-                      type="button"
-                      variant="primary"
-                      className="w-full justify-center"
-                      onClick={() => void handleCreateVolume()}
-                    >
-                      + {t.runpodNewVolumeBtn}
-                    </Button>
                     </div>
 
                     <div
@@ -2814,6 +2859,15 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                       );
                     })()}
                   </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  className="w-full justify-center"
+                  onClick={() => void handleCreateVolume()}
+                >
+                  + {t.runpodNewVolumeBtn}
+                </Button>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -3011,7 +3065,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                             variant="ghost"
                             onClick={() => {
                               setCreateVolumeId(v.id);
-                              setTab("create");
+                              setTab("compute");
                             }}
                             title="Criar Pod ou Serverless com este volume"
                           >
@@ -3479,9 +3533,9 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                                 variant="ghost"
                                 onClick={() => {
                                   setCreateVolumeId(`global:${gv.id}`);
-                                  setTab("create");
+                                  setTab("compute");
                                 }}
-                                title="Criar Pod ou Serverless com este Global Volume"
+                                title="Criar Pod com este Global Volume"
                               >
                                 <Plus size={11} /> Criar Pod
                               </Button>
