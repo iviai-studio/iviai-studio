@@ -2495,10 +2495,10 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                   className={`grid items-start gap-5 ${
                     opsDrawerVisible
                       ? isRegionalCreate
-                        ? "xl:grid-cols-[360px_minmax(0,1fr)] 2xl:grid-cols-[600px_minmax(0,1fr)]"
+                        ? "xl:grid-cols-[360px_minmax(0,1fr)] 2xl:grid-cols-[655px_minmax(0,1fr)]"
                         : "xl:grid-cols-[360px_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]"
                       : isRegionalCreate
-                        ? "lg:grid-cols-[390px_minmax(0,1fr)] xl:grid-cols-[610px_minmax(0,1fr)] 2xl:grid-cols-[640px_minmax(0,1fr)]"
+                        ? "lg:grid-cols-[390px_minmax(0,1fr)] xl:grid-cols-[670px_minmax(0,1fr)] 2xl:grid-cols-[710px_minmax(0,1fr)]"
                         : "lg:grid-cols-[390px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]"
                   }`}
                 >
@@ -2529,8 +2529,8 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                       <div
                         className={`grid items-stretch gap-3 ${
                           opsDrawerVisible
-                            ? "2xl:grid-cols-[minmax(0,1fr)_245px]"
-                            : "xl:grid-cols-[minmax(0,1fr)_250px] 2xl:grid-cols-[minmax(0,1fr)_265px]"
+                            ? "2xl:grid-cols-[minmax(0,1fr)_300px]"
+                            : "xl:grid-cols-[minmax(0,1fr)_310px] 2xl:grid-cols-[minmax(0,1fr)_330px]"
                         }`}
                       >
                       <div className="min-w-0 space-y-3">
@@ -2783,8 +2783,8 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                               gpuList.length > 0 ? (
                                 gpuList.slice(0, 25).map((g) => (
                                   <div key={g.id} className="flex items-center justify-between gap-1.5">
-                                    <span className="min-w-0 flex-1 truncate text-muted">{g.displayName}</span>
-                                    <span className="w-9 shrink-0 text-right font-mono text-[9px] text-accent/90">
+                                    <span className="min-w-0 flex-1 truncate text-muted" title={g.displayName}>{g.displayName}</span>
+                                    <span className="w-8 shrink-0 text-right font-mono text-[9px] text-accent/90">
                                       {g.memoryInGb ? `${g.memoryInGb}G` : "—"}
                                     </span>
                                     <span className="w-11 shrink-0 text-right font-mono text-[9px] text-faint">
