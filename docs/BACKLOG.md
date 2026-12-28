@@ -4,6 +4,27 @@ Self-contained pending items, technical debt, and next steps so any future promp
 
 ## Open Items
 
+### [P1] Workflow V1 Runtime Discontinuation & V2-Only Official Curation
+- **Type:** Architecture / Refactor
+- **Status:** Open (4-Phase Epic)
+- **Reference:** [`docs/epics/Descontinuidade Workflow V1.md`](epics/Descontinuidade%20Workflow%20V1.md)
+- **Context:** Shift IVIai Studio to curating official ComfyUI workflows exclusively in declarative V2 format (`schema_version: 2`) plus `public_endpoint: true` cloud APIs, eliminating fragile runtime ephemeral V1→V2 transpilation (`_ephemeral_v2` in `forgehub_backend/main.py`). Retain `workflow_v1_transpiler.py` strictly as a design-time assisted import tool (Workflow Studio / ForgeHub import) backed by an automated `pytest` V2 contract gate.
+- **Acceptance Criteria:**
+  - [ ] **Phase 1 — V2 Contract & Validator:** Add `tests/test_v2_workflows_contract.py` validating `schema_version == 2`, zero `unmapped` params, valid `node:<id>:<widget>` targets & `option_patches`, manifest/Dockerfile coverage, native Live Preview (no redundant `LTXPreviewOverride`/`NGH3Preview`), single video saver with synced FPS, QwenVL `keep_model_loaded: false`, Auto Aspect wiring, and valid `.md` `forgehub-preset` blocks; define catalog eligibility (`schema_version == 2` or `public_endpoint == true`).
+  - [ ] **Phase 2 — Block-by-Block Assisted Migration:** Migrate and pod-validate the 18 V1 workflows across Block 1 (LTX 2.5), Block 2 (Qwen 2.1 / Krea 2 / Pony, removing duplicate `QwenImageEdit21-Turbo-Wildcards`), Block 3 (MiniMax H3 + legacy decision), and Block 4 (RelayVSR utilities + TTS contract review).
+  - [ ] **Phase 3 — V1 Runtime Discontinuation:** Filter default UI/catalog to vetted V2 + `public_endpoint` workflows and remove the `_ephemeral_v2` execution path from `forgehub_backend/main.py` with a clear error for unmigrated V1 workflows.
+  - [ ] **Phase 4 — Design-Time Import Transpiler:** Restrict `workflow_v1_transpiler.py` to the V1→V2 import flow (Workflow Studio / ForgeHub import) producing a V2 draft + curation report.
+
+### [P1] Prompt Assistant Reformulation & Unified Prompt/Vision Pipeline
+- **Type:** Feature / Refactor
+- **Status:** Open (Studies Consolidated — Pending Decisions)
+- **Reference:** [`docs/epics/PROMPT_ASSISTANT_REFORMULATION.md`](epics/PROMPT_ASSISTANT_REFORMULATION.md) (related: `[P2] Extend Prompt Translator Beyond primary_prompt`, `[P2] Workflow Markdown Docs Phase 3: ChatDrawer Context Injection & Studio Markdown Editor`)
+- **Context:** Unify the four currently disconnected prompt/vision surfaces (`ChatDrawer` `Alt+C`, inline *Enhance* in `RecipeForm.tsx`, *Translate* / *Describe (QwenVL)* in `PromptTranslatorView.tsx` `Alt+T`, and job-submission `Enhancer` card). Separate configured AI providers from per-role model routing (evaluating a hybrid setup combining a fast ForgeHub-tuned model such as `qwen35-9b-heretic-forge-GGUF` for Prompt Assist/wildcards/Director JSON with `Qwen3.8-27B-Heretic-RVN` on RunPod for heavy vision), unify `/prompt/enhance` and `/translator/describe-image` around orthogonal `mode` (`describe` | `enhance` | `auto`) and `engine` (`auto` | `qwenvl` | `prompt_assist` | `gemini`) axes, and fix existing bugs (hardcoded `"prompt"` write in `RecipeForm.tsx`, double-enhancement risk, raw unresized images, and wildcard destruction during preview).
+- **Acceptance Criteria:**
+  - [ ] Resolve the 8 open architecture/UX decisions in Section 5 of `PROMPT_ASSISTANT_REFORMULATION.md` (model architecture, surface boundaries, local vs. cloud execution, structured wildcard/Director output, anti-double-enhance policy, unified Settings credentials, preview wildcard preservation, and default `ChatDrawer` context) and record confirmed choices in `docs/DECISIONS.md`.
+  - [ ] Unify backend prompt/vision service in `prompt_enhancer.py` (`mode` + `engine` routing, generalized `QwenVL_Unified` graph, shared image resizing, `protect_prompt_tokens` preservation, single system-prompt source, and unified output cleanup, keeping `/translator/describe-image` backward-compatible).
+  - [ ] Align UX across `RecipeForm.tsx` (fix `primaryPromptKey` write, multi-engine *Enhance*, anti-double-enhance), `PromptTranslatorView.tsx` (unified *Describe* + workflow-aware *Enhance* + Undo/Replace-vs-Append), `ChatDrawer.tsx` (optional workflow context & vision toggle + direct prompt actions), and `SettingsDialog.tsx` (centralized provider catalog + configurable QwenVL model + per-role routing).
+
 ### [P1] Zero-Trust Per-Pod Secret (`POD_API_KEY` Isolation) & Unified RunPod Credential Provider (Phase 3 & Case C)
 - **Type:** Security / Improvement
 - **Status:** Open (Phases 1 & 2 Completed per `ADR-052`; Phase 3 & Case C Remaining)
