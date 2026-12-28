@@ -222,6 +222,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [volCreateMode, setVolCreateMode] = useState<"regional" | "global">("regional");
+  const [volListFilter, setVolListFilter] = useState<"all" | "global" | "regional">("all");
   const [volName, setVolName] = useState("");
   const [volNameErr, setVolNameErr] = useState(false);
   const [volSize, setVolSize] = useState("130");
@@ -2479,65 +2480,101 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
               );
             })()}
 
-            {/* Create Volume Card (Regional or Global) */}
-            <div className="space-y-3 rounded-xl border border-border bg-panel p-4">
-              <div className="inline-flex rounded-lg border border-border bg-bg-elev p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setVolCreateMode("regional")}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors ${
-                    volCreateMode === "regional" ? "bg-accent text-white" : "text-muted hover:text-text"
-                  }`}
-                >
-                  <HardDrive size={12} /> {t.runpodVolumeTypeRegional}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVolCreateMode("global")}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors ${
-                    volCreateMode === "global" ? "bg-accent text-white" : "text-muted hover:text-text"
-                  }`}
-                >
-                  <Globe size={12} /> {t.runpodVolumeTypeGlobal}
-                </button>
-              </div>
+            {/* 2-Column Layout: Left = Create Volume, Right = Active Volumes */}
+            {(() => {
+              const opsDrawerVisible = opsPanelOpen && (visiblePopTasks.length + preparingPods.length > 0);
+              const isRegionalCreate = volCreateMode === "regional";
+              const totalVolumesCount = volumes.length + globalVolumes.length;
+              const showGlobalSection =
+                volListFilter === "global" || (volListFilter === "all" && globalVolumes.length > 0);
+              const showRegionalSection =
+                volListFilter === "regional" || (volListFilter === "all" && volumes.length > 0);
 
-              {volCreateMode === "regional" ? (
-                <div className="grid gap-3 md:grid-cols-[1fr_340px]">
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <TextInput
-                        value={volName}
-                        onChange={(e) => {
-                          setVolName(e.target.value);
-                          if (volNameErr && e.target.value.trim()) setVolNameErr(false);
-                        }}
-                        placeholder={t.runpodVolumeNamePlaceholder}
-                        className={`w-52 ${volNameErr ? "border-danger ring-1 ring-danger/50" : ""}`}
-                      />
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <TextInput
-                          type="number"
-                          min={10}
-                          max={4096}
-                          value={volSize}
-                          onChange={(e) => setVolSize(e.target.value)}
-                          className="w-24"
-                        />
-                        <span className="text-[11px] font-medium text-muted">GB (min 10 GB)</span>
-                        {(() => {
-                          const sz = Math.max(0, parseInt(volSize, 10) || 0);
-                          const { rate } = volumePricePerGbMonth(selectedVolDcObj);
-                          return (
-                            <span className="rounded bg-bg-elev px-2 py-0.5 font-mono text-[10px] text-accent">
-                              {t.runpodVolumeEstMonthly
-                                .replace("{0}", (sz * rate).toFixed(2))
-                                .replace("{1}", rate.toFixed(2))}
-                            </span>
-                          );
-                        })()}
-                      </div>
+              return (
+                <div
+                  className={`grid items-start gap-5 ${
+                    opsDrawerVisible
+                      ? isRegionalCreate
+                        ? "xl:grid-cols-[360px_minmax(0,1fr)] 2xl:grid-cols-[600px_minmax(0,1fr)]"
+                        : "xl:grid-cols-[360px_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]"
+                      : isRegionalCreate
+                        ? "lg:grid-cols-[390px_minmax(0,1fr)] xl:grid-cols-[610px_minmax(0,1fr)] 2xl:grid-cols-[640px_minmax(0,1fr)]"
+                        : "lg:grid-cols-[390px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]"
+                  }`}
+                >
+                  {/* Left Column: Create Volume Card */}
+                  <div className="min-w-0 space-y-3 rounded-xl border border-border bg-panel p-4 lg:sticky lg:top-0">
+                    <div className="grid w-full grid-cols-2 rounded-lg border border-border bg-bg-elev p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setVolCreateMode("regional")}
+                        className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                          volCreateMode === "regional" ? "bg-accent text-white" : "text-muted hover:text-text"
+                        }`}
+                      >
+                        <HardDrive size={12} /> {t.runpodVolumeTypeRegional}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVolCreateMode("global")}
+                        className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                          volCreateMode === "global" ? "bg-accent text-white" : "text-muted hover:text-text"
+                        }`}
+                      >
+                        <Globe size={12} /> {t.runpodVolumeTypeGlobal}
+                      </button>
                     </div>
+
+                    {volCreateMode === "regional" ? (
+                      <div
+                        className={`grid items-stretch gap-3 ${
+                          opsDrawerVisible
+                            ? "2xl:grid-cols-[minmax(0,1fr)_245px]"
+                            : "xl:grid-cols-[minmax(0,1fr)_250px] 2xl:grid-cols-[minmax(0,1fr)_265px]"
+                        }`}
+                      >
+                      <div className="min-w-0 space-y-3">
+                        <div className="space-y-1.5">
+                          <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
+                            <div className="space-y-1">
+                              <div className="text-[10px] font-medium text-muted">Nome</div>
+                              <TextInput
+                                value={volName}
+                                onChange={(e) => {
+                                  setVolName(e.target.value);
+                                  if (volNameErr && e.target.value.trim()) setVolNameErr(false);
+                                }}
+                                placeholder={t.runpodVolumeNamePlaceholder}
+                                className={`w-full ${volNameErr ? "border-danger ring-1 ring-danger/50" : ""}`}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <div className="text-[10px] font-medium text-muted">Tamanho (GB)</div>
+                              <TextInput
+                                type="number"
+                                min={10}
+                                max={4096}
+                                value={volSize}
+                                onChange={(e) => setVolSize(e.target.value)}
+                                className="w-full"
+                              />
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                            <span className="text-muted">min 10 GB</span>
+                            {(() => {
+                              const sz = Math.max(0, parseInt(volSize, 10) || 0);
+                              const { rate } = volumePricePerGbMonth(selectedVolDcObj);
+                              return (
+                                <span className="rounded bg-bg-elev px-2 py-0.5 font-mono text-accent">
+                                  {t.runpodVolumeEstMonthly
+                                    .replace("{0}", (sz * rate).toFixed(2))
+                                    .replace("{1}", rate.toFixed(2))}
+                                </span>
+                              );
+                            })()}
+                          </div>
+                        </div>
 
                     {/* Model profiles size estimator & auto-adjust */}
                     {(() => {
@@ -2625,11 +2662,11 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                       );
                     })()}
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="space-y-2">
                       <select
                         value={volDc}
                         onChange={(e) => setVolDc(e.target.value)}
-                        className="min-w-[260px] rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 text-[11px] text-text outline-none focus:border-accent"
+                        className="w-full rounded-lg border border-border bg-bg-elev px-2.5 py-1.5 text-[11px] text-text outline-none focus:border-accent"
                       >
                         {(datacenters.length > 0
                           ? datacenters
@@ -2644,44 +2681,58 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                           </option>
                         ))}
                       </select>
-                      {isHighPerfDc(selectedVolDcObj) && (
-                        <Badge tone="accent">⚡ {t.runpodHighPerfBadge}</Badge>
-                      )}
-                      {selectedVolDcObj?.s3Supported && <Badge tone="muted">S3</Badge>}
-                      {selectedVolDcObj?.hasCpu === false && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                          <AlertTriangle size={10} /> {t.runpodNoCpuTag}
-                        </span>
-                      )}
-                      <Button type="button" variant="primary" onClick={() => void handleCreateVolume()}>
-                        + {t.runpodNewVolumeBtn}
-                      </Button>
-                    </div>
-                    {selectedVolDcObj?.hasCpu === false && (() => {
-                      const cheapestGpu = cheapestAvailableGpu(selectedVolDcObj);
-                      const volEstGb = estimateProfilesGb(volProfiles, manifests);
-                      const volEstMin = estimatePopulateMinutes(volEstGb);
-                      return (
-                        <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[10px] text-amber-200">
-                          <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" />
-                          <div className="space-y-0.5">
-                            <div>{t.runpodDcNoCpuWarning.replace("{0}", volDc)}</div>
-                            {cheapestGpu && cheapestGpu.pricePerHr != null && (
-                              <div className="font-mono text-[9.5px] text-amber-100">
-                                {t.runpodDcNoCpuCheapestGpu
-                                  .replace("{0}", cheapestGpu.displayName)
-                                  .replace("{1}", cheapestGpu.pricePerHr.toFixed(2))
-                                  .replace("{2}", formatEstPopulateCost(cheapestGpu.pricePerHr, volEstMin))
-                                  .replace("{3}", String(volEstMin))}
-                              </div>
-                            )}
-                          </div>
+                      {(isHighPerfDc(selectedVolDcObj) || selectedVolDcObj?.s3Supported || selectedVolDcObj?.hasCpu === false) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isHighPerfDc(selectedVolDcObj) && (
+                            <Badge tone="accent">⚡ {t.runpodHighPerfBadge}</Badge>
+                          )}
+                          {selectedVolDcObj?.s3Supported && <Badge tone="muted">S3</Badge>}
+                          {selectedVolDcObj?.hasCpu === false && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                              <AlertTriangle size={10} /> {t.runpodNoCpuTag}
+                            </span>
+                          )}
                         </div>
-                      );
-                    })()}
-                  </div>
+                      )}
+                      {selectedVolDcObj?.hasCpu === false && (() => {
+                        const cheapestGpu = cheapestAvailableGpu(selectedVolDcObj);
+                        const volEstGb = estimateProfilesGb(volProfiles, manifests);
+                        const volEstMin = estimatePopulateMinutes(volEstGb);
+                        return (
+                          <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[10px] text-amber-200">
+                            <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-300" />
+                            <div className="space-y-0.5">
+                              <div>{t.runpodDcNoCpuWarning.replace("{0}", volDc)}</div>
+                              {cheapestGpu && cheapestGpu.pricePerHr != null && (
+                                <div className="font-mono text-[9.5px] text-amber-100">
+                                  {t.runpodDcNoCpuCheapestGpu
+                                    .replace("{0}", cheapestGpu.displayName)
+                                    .replace("{1}", cheapestGpu.pricePerHr.toFixed(2))
+                                    .replace("{2}", formatEstPopulateCost(cheapestGpu.pricePerHr, volEstMin))
+                                    .replace("{3}", String(volEstMin))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
 
-                  <div className="flex max-h-56 flex-col rounded-lg border border-border bg-bg-elev/70 p-2.5">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      className="w-full justify-center"
+                      onClick={() => void handleCreateVolume()}
+                    >
+                      + {t.runpodNewVolumeBtn}
+                    </Button>
+                    </div>
+
+                    <div
+                      className={`flex min-w-0 flex-col rounded-lg border border-border bg-bg-elev/70 p-2 max-h-56 ${
+                        opsDrawerVisible ? "2xl:max-h-[430px]" : "xl:max-h-[430px]"
+                      }`}
+                    >
                     {(() => {
                       const gpuList = selectedVolDcObj?.gpuAvailability ?? [];
                       const cpuList = selectedVolDcObj?.cpuAvailability ?? [];
@@ -2689,11 +2740,16 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                       const cpuAvailCount = cpuList.filter((c) => c.available).length;
                       return (
                         <>
-                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <span className="truncate text-[10px] font-semibold text-text">
-                              {volAvailTab === "gpu"
-                                ? t.runpodDatacenterGpuAvail.replace("{0}", volDc)
-                                : t.runpodDatacenterCpuAvail.replace("{0}", volDc)}
+                          <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                            <span
+                              className="truncate text-[10px] font-semibold text-text"
+                              title={
+                                volAvailTab === "gpu"
+                                  ? t.runpodDatacenterGpuAvail.replace("{0}", volDc)
+                                  : t.runpodDatacenterCpuAvail.replace("{0}", volDc)
+                              }
+                            >
+                              {volDc}
                             </span>
                             <div className="flex shrink-0 items-center gap-1">
                               <button
@@ -2726,12 +2782,12 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                             {volAvailTab === "gpu" ? (
                               gpuList.length > 0 ? (
                                 gpuList.slice(0, 25).map((g) => (
-                                  <div key={g.id} className="flex items-center justify-between gap-2">
+                                  <div key={g.id} className="flex items-center justify-between gap-1.5">
                                     <span className="min-w-0 flex-1 truncate text-muted">{g.displayName}</span>
-                                    <span className="w-10 shrink-0 text-right font-mono text-[9px] text-accent/90">
-                                      {g.memoryInGb ? `${g.memoryInGb} GB` : "—"}
+                                    <span className="w-9 shrink-0 text-right font-mono text-[9px] text-accent/90">
+                                      {g.memoryInGb ? `${g.memoryInGb}G` : "—"}
                                     </span>
-                                    <span className="w-12 shrink-0 text-right font-mono text-[9px] text-faint">
+                                    <span className="w-11 shrink-0 text-right font-mono text-[9px] text-faint">
                                       {g.pricePerHr != null ? `$${g.pricePerHr.toFixed(2)}/h` : "—"}
                                     </span>
                                     <CapacityBars status={g.stockStatus} outLabel="N/A" />
@@ -2742,7 +2798,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                               )
                             ) : cpuList.length > 0 ? (
                               cpuList.map((c) => (
-                                <div key={c.id} className="flex items-center justify-between gap-2">
+                                <div key={c.id} className="flex items-center justify-between gap-1.5">
                                   <span className="min-w-0 flex-1 truncate text-muted">{c.displayName}</span>
                                   <span className="shrink-0 font-mono text-[9px] text-faint">
                                     {c.pricePerHr != null ? `$${c.pricePerHr.toFixed(2)}/h` : "—"}
@@ -2760,8 +2816,20 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                   </div>
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   <div className="text-[11px] text-muted">{t.runpodGlobalVolumeHint}</div>
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-medium text-muted">Nome</div>
+                    <TextInput
+                      value={volName}
+                      onChange={(e) => {
+                        setVolName(e.target.value);
+                        if (volNameErr && e.target.value.trim()) setVolNameErr(false);
+                      }}
+                      placeholder={t.runpodGlobalVolumeNamePlaceholder}
+                      className={`w-full ${volNameErr ? "border-danger ring-1 ring-danger/50" : ""}`}
+                    />
+                  </div>
                   {(() => {
                     const availManifests =
                       manifests.length > 0
@@ -2775,14 +2843,17 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                       .reduce((acc, m) => acc + parseEstimateGb(m.estimate), 0);
                     return (
                       <div className="space-y-1.5 rounded-lg border border-border/70 bg-bg-elev/50 p-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
                           <span className="flex items-center gap-1 font-medium text-muted">
                             <Layers size={11} className="text-accent" />
-                            Popular modelos após criar (MODEL_PROFILES)
+                            Popular modelos (MODEL_PROFILES)
                           </span>
                           <span className="text-muted">
-                            Estimado: ~{estGb.toFixed(1)} GB · ~${(Math.max(0, estGb - GLOBAL_VOLUME_FREE_GB) * GLOBAL_VOLUME_RATE_PER_GB_MONTH).toFixed(2)}/mês (100 GB grátis, $0.09/GB excedente)
+                            ~{estGb.toFixed(1)} GB · ~${(Math.max(0, estGb - GLOBAL_VOLUME_FREE_GB) * GLOBAL_VOLUME_RATE_PER_GB_MONTH).toFixed(2)}/mês
                           </span>
+                        </div>
+                        <div className="text-[9.5px] text-faint">
+                          100 GB grátis, $0.09/GB excedente
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {availManifests.map((prof) => {
@@ -2825,31 +2896,75 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                       </div>
                     );
                   })()}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <TextInput
-                      value={volName}
-                      onChange={(e) => {
-                        setVolName(e.target.value);
-                        if (volNameErr && e.target.value.trim()) setVolNameErr(false);
-                      }}
-                      placeholder={t.runpodGlobalVolumeNamePlaceholder}
-                      className={`w-64 ${volNameErr ? "border-danger ring-1 ring-danger/50" : ""}`}
-                    />
-                    <Button type="button" variant="primary" onClick={() => void handleCreateVolume()}>
-                      + {t.runpodVolumeTypeGlobal}
-                    </Button>
-                  </div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="w-full justify-center"
+                    onClick={() => void handleCreateVolume()}
+                  >
+                    + {t.runpodVolumeTypeGlobal}
+                  </Button>
                 </div>
               )}
             </div>
 
+            {/* Right Column: Active Volumes */}
+            <div className="min-w-0 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] font-semibold text-text">Volumes Ativos</span>
+                  <Badge tone="muted">{totalVolumesCount}</Badge>
+                </div>
+                <div className="inline-flex rounded-lg border border-border bg-bg-elev p-0.5 text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => setVolListFilter("all")}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      volListFilter === "all" ? "bg-accent text-white" : "text-muted hover:text-text"
+                    }`}
+                  >
+                    Todos ({totalVolumesCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVolListFilter("global")}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      volListFilter === "global" ? "bg-accent text-white" : "text-muted hover:text-text"
+                    }`}
+                  >
+                    Globais ({globalVolumes.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVolListFilter("regional")}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      volListFilter === "regional" ? "bg-accent text-white" : "text-muted hover:text-text"
+                    }`}
+                  >
+                    Regionais ({volumes.length})
+                  </button>
+                </div>
+              </div>
+
+              {volListFilter === "all" && totalVolumesCount === 0 && (
+                <div className="rounded-xl border border-border bg-panel/50 p-4 text-[11px] text-muted">
+                  Nenhum volume criado ainda. Use o formulário ao lado para criar um Volume Regional ou Global.
+                </div>
+              )}
+
             {/* Regional Network Volumes List */}
+            {showRegionalSection && (
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-text">
                 <HardDrive size={13} className="text-accent" />
                 <span>{t.runpodVolumeTypeRegional}</span>
               </div>
-              <div className="grid gap-3 md:grid-cols-2">
+              {volumes.length === 0 ? (
+                <div className="rounded-xl border border-border bg-panel/50 p-3 text-[11px] text-muted">
+                  Nenhum Network Volume regional criado.
+                </div>
+              ) : (
+              <div className="space-y-3">
                 {volumes.map((v) => {
                   const dcCode = (v.dataCenterId || v.datacenter || "—").toUpperCase();
                   const dcInfo = datacenters.find((d) => d.id === dcCode) ?? null;
@@ -3295,9 +3410,12 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                   );
                 })}
               </div>
+              )}
             </div>
+            )}
 
             {/* Global Volumes List */}
+            {showGlobalSection && (
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-text">
                 <Globe size={13} className="text-accent" />
@@ -3308,7 +3426,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                   {t.runpodGlobalVolumeEmpty}
                 </div>
               ) : (
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className="space-y-3">
                   {(() => {
                     const gvBilling = computeGlobalVolumesBilling(globalVolumes, manifests);
                     return globalVolumes.map((gv) => {
@@ -3706,6 +3824,11 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
                 </div>
               )}
             </div>
+            )}
+            </div>
+          </div>
+              );
+            })()}
           </div>
         )}
         </div>
