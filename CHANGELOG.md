@@ -5,6 +5,9 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+- **Output Viewer & Lightbox Stale Cache After Delete & Regenerate (`forgehub_backend/files.py`, `main.py`, `executor.py`, `job_store.py`, `video_editor.py`, `forgehub-app/src/api.ts`, `OutputLightbox.tsx`, `tests/test_delete_output.py`)**: added `mtime`-based `?v=<mtime_ms>` cache-busting to `thumb_url()` and new `output_url()`, propagated `mtime` across backend callers, added `ETag` + `If-None-Match` (`304`) and `Cache-Control` revalidation headers on `/outputs/{filename}/thumb` and `/outputs/{filename}`, added `absMediaUrl()` defense-in-depth in `api.ts`, and decoupled `/meta` URL construction from `output.url` in `OutputLightbox.tsx`.
+
 ## [0.5.0] — 2026-12-27
 
 ### Added

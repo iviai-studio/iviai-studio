@@ -1456,12 +1456,22 @@ export class ForgeHubClient {
     return url.startsWith("/") ? `${this.baseUrl}${url}` : url;
   }
 
-  private absThumb(url: string | undefined): string | undefined {
+  private absMediaUrl(url: string, mtime?: number): string {
+    let full = this.abs(url);
+    if (mtime != null && Number.isFinite(mtime) && mtime > 0 && !/[?&]v=/.test(full)) {
+      const sep = full.includes("?") ? "&" : "?";
+      full = `${full}${sep}v=${Math.round(mtime * 1000)}`;
+    }
+    if (this.dataDirGeneration > 1 && !/[?&]g=/.test(full)) {
+      const sep = full.includes("?") ? "&" : "?";
+      full = `${full}${sep}g=${this.dataDirGeneration}`;
+    }
+    return full;
+  }
+
+  private absThumb(url: string | undefined, mtime?: number): string | undefined {
     if (!url) return undefined;
-    const full = this.abs(url);
-    if (this.dataDirGeneration <= 1) return full;
-    const sep = full.includes("?") ? "&" : "?";
-    return `${full}${sep}g=${this.dataDirGeneration}`;
+    return this.absMediaUrl(url, mtime);
   }
 
   private absOutputItem<T extends OutputFile>(o: T): T {
@@ -1473,8 +1483,8 @@ export class ForgeHubClient {
     const rawThumb = o.thumb || fallbackThumb;
     return {
       ...o,
-      url: this.abs(o.url),
-      thumb: this.absThumb(rawThumb),
+      url: this.absMediaUrl(o.url, o.mtime),
+      thumb: this.absThumb(rawThumb, o.mtime),
     };
   }
 
@@ -2795,8 +2805,8 @@ export class ForgeHubClient {
       ...j,
       outputs: (j.outputs ?? []).map((o) => ({
         ...o,
-        url: this.abs(o.url),
-        thumb: o.thumb ? this.absThumb(o.thumb) : o.thumb,
+        url: this.absMediaUrl(o.url, o.mtime),
+        thumb: o.thumb ? this.absThumb(o.thumb, o.mtime) : o.thumb,
       })),
     };
   }

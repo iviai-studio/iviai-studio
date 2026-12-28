@@ -22,6 +22,7 @@ from forgehub_backend.files import (
     output_path,
     probe_media_tech_info,
     read_output_meta,
+    output_url,
     thumb_url,
 )
 from forgehub_backend.models import BatchRecord, JobOutput, JobRecord, PromptTranslation
@@ -491,9 +492,8 @@ def _enrich_media_dicts(conn: sqlite3.Connection, items: list[dict[str, Any]]) -
 def _media_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     fname = str(row["filename"])
     sub = str(row["subfolder"] or "")
-    qs = f"?subfolder={urllib.parse.quote(sub)}" if sub else ""
-    url = f"/outputs/{urllib.parse.quote(fname)}{qs}"
-    t_url = thumb_url(fname, sub)
+    url = output_url(fname, sub, mtime=float(row["mtime"]) if row["mtime"] else None)
+    t_url = thumb_url(fname, sub, mtime=float(row["mtime"]) if row["mtime"] else None)
     keys = row.keys()
     return {
         "filename": fname,
@@ -750,9 +750,17 @@ def _row_to_record(row: sqlite3.Row, check_files: bool = True) -> JobRecord:
         fname = str(item.get("filename") or "")
         sub = str(item.get("subfolder") or "")
         exists = _check_output_exists(fname, sub) if check_files else bool(item.get("exists", True))
-        qs = f"?subfolder={urllib.parse.quote(sub)}" if sub else ""
-        url = item.get("url") or f"/outputs/{urllib.parse.quote(fname)}{qs}"
-        t_url = item.get("thumb") if "thumb" in item else thumb_url(fname, sub)
+        if item.get("mtime"):
+            url = output_url(fname, sub, mtime=item.get("mtime"))
+        else:
+            qs = f"?subfolder={urllib.parse.quote(sub)}" if sub else ""
+            url = item.get("url") or f"/outputs/{urllib.parse.quote(fname)}{qs}"
+        if "thumb" in item and item.get("thumb") is None:
+            t_url = None
+        elif item.get("mtime"):
+            t_url = thumb_url(fname, sub, mtime=item.get("mtime"))
+        else:
+            t_url = item.get("thumb") if "thumb" in item else thumb_url(fname, sub)
         outputs.append(JobOutput(
             filename=fname,
             subfolder=sub,
@@ -1418,8 +1426,8 @@ class JobStore:
                             filename=p.name,
                             subfolder=sub,
                             type="output",
-                            url=f"/outputs/{urllib.parse.quote(p.name)}{qs}",
-                            thumb=thumb_url(p.name, sub),
+                            url=output_url(p.name, sub, mtime=stat.st_mtime),
+                            thumb=thumb_url(p.name, sub, mtime=stat.st_mtime),
                             size=stat.st_size,
                             mtime=stat.st_mtime,
                             media_type=media_type_for(p.name),
@@ -2049,7 +2057,7 @@ class JobStore:
         is_auto = bool(row["is_autosave"])
         t_file = str(row["thumbnail_filename"] or "")
         t_sub = _normalize_subfolder(str(row["thumbnail_subfolder"] or ""))
-        t_url = thumb_url(t_file, t_sub) if t_file else None
+        t_url = thumb_url(t_file, t_sub, mtime=row["updated_at"]) if t_file else None
         return {
             "project_id": str(row["project_id"]),
             "name": str(row["name"]),
@@ -2634,7 +2642,7 @@ class JobStore:
         is_auto = bool(row["is_autosave"])
         t_file = str(row["thumbnail_filename"] or "")
         t_sub = _normalize_subfolder(str(row["thumbnail_subfolder"] or ""))
-        t_url = thumb_url(t_file, t_sub) if t_file else None
+        t_url = thumb_url(t_file, t_sub, mtime=row["updated_at"]) if t_file else None
         return {
             "project_id": str(row["project_id"]),
             "name": str(row["name"]),
@@ -3348,9 +3356,12 @@ class JobStore:
                         "UPDATE job_outputs SET filename = ? WHERE subfolder = ? AND filename = ?",
                         (new_filename, sub, old_filename),
                     )
-                    qs = f"?subfolder={urllib.parse.quote(sub)}" if sub else ""
-                    new_url = f"/outputs/{urllib.parse.quote(new_filename)}{qs}"
-                    new_thumb = thumb_url(new_filename, sub)
+                    try:
+                        ren_mtime = output_path(new_filename, sub, "output").stat().st_mtime
+                    except OSError:
+                        ren_mtime = None
+                    new_url = output_url(new_filename, sub, mtime=ren_mtime)
+                    new_thumb = thumb_url(new_filename, sub, mtime=ren_mtime)
                     for jid in affected_jobs:
                         jrow = conn.execute(
                             "SELECT outputs_json FROM jobs WHERE job_id = ?",
@@ -3400,7 +3411,7 @@ class JobStore:
         is_auto = bool(row["is_autosave"])
         t_file = str(row["thumbnail_filename"] or "")
         t_sub = _normalize_subfolder(str(row["thumbnail_subfolder"] or ""))
-        t_url = thumb_url(t_file, t_sub) if t_file else None
+        t_url = thumb_url(t_file, t_sub, mtime=row["updated_at"]) if t_file else None
         return {
             "project_id": str(row["project_id"]),
             "name": str(row["name"]),

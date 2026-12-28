@@ -30,6 +30,7 @@ from forgehub_backend.files import (
     output_path,
     prepare_temp_output,
     project_path_for,
+    output_url,
     thumb_url,
 )
 from forgehub_backend.models import (
@@ -921,8 +922,8 @@ def resolve_editor_project(
                 filename=fname,
                 subfolder=norm_sub,
                 type="output",
-                url=f"/outputs/{urllib.parse.quote(fname)}{qs}",
-                thumb=thumb_url(fname, norm_sub),
+                url=output_url(fname, norm_sub, mtime=st.st_mtime),
+                thumb=thumb_url(fname, norm_sub, mtime=st.st_mtime),
                 size=int(st.st_size),
                 mtime=float(st.st_mtime),
                 media_type="image" if is_img else "video",
@@ -1093,7 +1094,7 @@ def list_output_file_projects() -> list[EditorProjectSummary]:
                 if not rp.is_file():
                     missing_count += 1
                 elif first_existing_thumb is None:
-                    first_existing_thumb = thumb_url(ref.filename, r_sub)
+                    first_existing_thumb = thumb_url(ref.filename, r_sub, mtime=rp.stat().st_mtime)
             except (FileNotFoundError, ValueError):
                 missing_count += 1
 
@@ -1942,8 +1943,8 @@ class VideoRenderManager:
                     filename=final_path.name,
                     subfolder=clean_sub,
                     type="output",
-                    url=f"/outputs/{urllib.parse.quote(final_path.name)}{qs}",
-                    thumb=thumb_url(final_path.name, clean_sub),
+                    url=output_url(final_path.name, clean_sub, mtime=st.st_mtime),
+                    thumb=thumb_url(final_path.name, clean_sub, mtime=st.st_mtime),
                     size=int(st.st_size),
                     mtime=float(st.st_mtime),
                     media_type=out_mtype,
@@ -2306,8 +2307,8 @@ def extract_video_frame(
                     filename=final_path.name,
                     subfolder=clean_sub,
                     type="output",
-                    url=f"/outputs/{urllib.parse.quote(final_path.name)}{qs}",
-                    thumb=thumb_url(final_path.name, clean_sub),
+                    url=output_url(final_path.name, clean_sub, mtime=st.st_mtime),
+                    thumb=thumb_url(final_path.name, clean_sub, mtime=st.st_mtime),
                     size=int(st.st_size),
                     mtime=float(st.st_mtime),
                     media_type="image",

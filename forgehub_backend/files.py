@@ -1037,10 +1037,29 @@ def supports_thumbnail(filename: str) -> bool:
     return Path(filename).suffix.lower() in THUMB_EXTS
 
 
-def thumb_url(filename: str, subfolder: str = "") -> str | None:
+def output_url(filename: str, subfolder: str = "", mtime: float | int | None = None) -> str:
+    params: list[str] = []
+    if subfolder:
+        params.append(f"subfolder={urllib.parse.quote(subfolder)}")
+    if mtime is not None:
+        v = int(round(float(mtime) * 1000))
+        if v > 0:
+            params.append(f"v={v}")
+    qs = f"?{'&'.join(params)}" if params else ""
+    return f"/outputs/{urllib.parse.quote(filename)}{qs}"
+
+
+def thumb_url(filename: str, subfolder: str = "", mtime: float | int | None = None) -> str | None:
     if not supports_thumbnail(filename):
         return None
-    qs = f"?subfolder={urllib.parse.quote(subfolder)}" if subfolder else ""
+    params: list[str] = []
+    if subfolder:
+        params.append(f"subfolder={urllib.parse.quote(subfolder)}")
+    if mtime is not None:
+        v = int(round(float(mtime) * 1000))
+        if v > 0:
+            params.append(f"v={v}")
+    qs = f"?{'&'.join(params)}" if params else ""
     return f"/outputs/{urllib.parse.quote(filename)}/thumb{qs}"
 
 

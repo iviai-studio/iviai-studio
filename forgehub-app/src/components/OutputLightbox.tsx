@@ -215,7 +215,8 @@ export default function OutputLightbox({
     setMetaCost(null);
     if (!output || output.cost_usd != null || lookup?.job?.cost_usd != null) return;
     let live = true;
-    fetch(`${output.url}/meta`)
+    const metaQs = output.subfolder ? `?subfolder=${encodeURIComponent(output.subfolder)}` : "";
+    fetch(client.abs(`/outputs/${encodeURIComponent(output.filename)}/meta${metaQs}`))
       .then((r) => (r.ok ? r.json() : null))
       .then((m) => {
         if (live && m && typeof m.cost_usd === "number") setMetaCost(m.cost_usd);
@@ -224,7 +225,7 @@ export default function OutputLightbox({
     return () => {
       live = false;
     };
-  }, [output, lookup?.job?.cost_usd]);
+  }, [output, lookup?.job?.cost_usd, client]);
 
   const displayCost = output?.cost_usd ?? lookup?.job?.cost_usd ?? metaCost;
 

@@ -48,6 +48,7 @@ from forgehub_backend.files import (
     save_preview_bytes,
     save_output_b64,
     save_output_url,
+    output_url,
     thumb_url,
 )
 from forgehub_backend.job_store import TERMINAL_STATUSES, JobStore, media_type_for
@@ -1621,8 +1622,8 @@ class RunPodServerlessBackend:
                             remote_deleted = True
                     except Exception as exc:
                         print(f"[executor] failed to delete remote S3 output {remote_url}: {exc}", flush=True)
-                t_url = thumb_url(saved.name)
-                out_url = f"/outputs/{urllib.parse.quote(saved.name)}"
+                t_url = thumb_url(saved.name, mtime=stat.st_mtime)
+                out_url = output_url(saved.name, mtime=stat.st_mtime)
                 outputs.append(OutputFile(
                     filename=saved.name,
                     subfolder="",

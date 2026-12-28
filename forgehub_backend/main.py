@@ -62,6 +62,7 @@ from forgehub_backend.files import (
     reveal_path_on_host,
     save_uploaded_b64,
     save_uploaded_image,
+    output_url,
     thumb_url,
     thumbnail_path,
 )
@@ -3732,7 +3733,7 @@ async def list_outputs(
             "filename": p.name,
             "subfolder": sub,
             "type": "output",
-            "url": f"/outputs/{quote(p.name)}{qs}",
+            "url": output_url(p.name, sub, mtime=stat.st_mtime),
             "size": stat.st_size,
             "mtime": stat.st_mtime,
             "is_favorite": bool(enr["is_favorite"]) if enr else False,
@@ -3749,7 +3750,7 @@ async def list_outputs(
             "workflow_id": enr["workflow_id"] if enr else None,
             "workflow_name": enr["workflow_name"] if enr else None,
         }
-        t_url = thumb_url(p.name, sub)
+        t_url = thumb_url(p.name, sub, mtime=stat.st_mtime)
         if t_url:
             item["thumb"] = t_url
         items.append(item)
@@ -3903,8 +3904,8 @@ async def output_job(filename: str, subfolder: str = "") -> OutputJobResponse:
         filename=filename,
         subfolder=sub,
         type="output",
-        url=f"/outputs/{quote(filename)}{qs}",
-        thumb=thumb_url(filename, sub),
+        url=output_url(filename, sub, mtime=stat.st_mtime),
+        thumb=thumb_url(filename, sub, mtime=stat.st_mtime),
         size=stat.st_size,
         mtime=stat.st_mtime,
         media_type=media_type_for(filename),
@@ -3962,6 +3963,7 @@ async def output_proxy(
     subfolder: str = "",
     type: str = "output",
     download: bool = False,
+    v: str | None = None,
 ):
     try:
         path = output_path(filename, subfolder, type)
@@ -3974,19 +3976,27 @@ async def output_proxy(
         media_type=_media_mime_type(path.name),
         filename=path.name if download else None,
         content_disposition_type="attachment" if download else "inline",
+        headers={"Cache-Control": "no-cache"},
     )
 
 
 @app.get("/outputs/{filename}/thumb")
-async def output_thumb(filename: str, subfolder: str = ""):
+async def output_thumb(request: Request, filename: str, subfolder: str = "", v: str | None = None):
     try:
         thumb = await asyncio.to_thread(thumbnail_path, filename, subfolder)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Output not found")
     if thumb is None:
         raise HTTPException(status_code=404, detail="No thumbnail for this file type")
-    return Response(content=thumb.read_bytes(), media_type="image/jpeg",
-                    headers={"Cache-Control": "private, max-age=3600"})
+    etag = f'"{thumb.name}"'
+    cache_control = "private, max-age=3600" if v else "no-cache"
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": cache_control})
+    return Response(
+        content=thumb.read_bytes(),
+        media_type="image/jpeg",
+        headers={"Cache-Control": cache_control, "ETag": etag},
+    )
 
 
 @app.get("/library/items")
