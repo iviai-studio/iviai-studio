@@ -667,3 +667,16 @@ Consolidated Architecture and Business Decision Records (ADRs) for **Workflow St
   2. **Real Global Volume billing:** Compute account-wide billable GB as `max(0, totalGlobalGb - 100) * $0.09/GB·mo` in `RunpodControlCenterView.tsx` (both in the top financial summary bar and per-volume cards, alongside gross RunPod cost for transparency), and enrich Network Volumes with `billedMonthUsd` from `GET /v2/billing/network-volumes?bucketSize=month`.
   3. **Global pytest isolation (`tests/conftest.py`):** Add an `autouse` fixture redirecting all `SETTINGS` data/storage paths to `tmp_path`, disabling background syncs during FastAPI lifespan, and resetting `runpod_client` and `runpod_auth` in-memory caches before and after every test.
 - **Consequences:** Global Volumes have full populate/repopulate, profile tracking, and accurate real-cost visibility without extra API polling overhead, and `pytest` runs are guaranteed to leave `data/storage/` untouched.
+
+---
+
+## ADR-056: Unified 2-Column RunPod Control Center Layouts, Regional-Only Serverless & Tab Taxonomy
+
+- **Context:**
+  1. Full-width volume creation and the standalone `tab === "create"` screen (`ADR-045`) wasted horizontal space on wide viewports, pushed active resources below the fold, and forced users to switch away from active Pods/Serverless to provision new compute.
+  2. Live testing with Global Volumes confirmed that acceptable model-loading performance requires copying models to local ephemeral NVMe (`GLOBAL_STAGE_LOCAL=true` per `ADR-053`), which adds multi-minute boot copy overhead incompatible with low-latency, higher-cost Serverless workers.
+- **Decision:**
+  1. **2-column Storage & Pod/Serverless tabs:** Reorganize `volumes` and `compute` in `RunpodControlCenterView.tsx` into responsive 2-column layouts (sticky creation panel on the left, 1-card-per-row active list with type filter pills on the right, adapting track widths when the Operations drawer is open). Remove `tab === "create"` and embed `CreateComputeModal.tsx` directly in `compute` while preserving draft state when jumping to `volumes` to create a volume.
+  2. **Regional-only Serverless:** Remove Global Volume options and `mounts.global` submission from Serverless creation in `CreateComputeModal.tsx`, restricting Serverless strictly to regional Network Volumes while retaining Global Volume + NVMe staging for GPU Pods.
+  3. **Tab taxonomy & UX polish:** Order tabs left-to-right as **Storage** (`volumes`) → **Pod/Serverless** (`compute`) → **Logs** (`logs`) → **Custos** (`billing`) with single-word localized Storage labels (`Storage` / `Armazenamento` / `Almacenamiento` / `Archiviazione`), remove redundant `Pod GPU` / `Serverless Prod` preset buttons, highlight undersized Global-stage `Container Disk` warnings in amber, and hide GPU-speed/read-only notices on CPU maintenance Pods.
+- **Consequences:** Creation and management of both Storage and Compute happen side-by-side without losing context, and Serverless endpoints cannot be accidentally provisioned on high-latency Global Volumes.

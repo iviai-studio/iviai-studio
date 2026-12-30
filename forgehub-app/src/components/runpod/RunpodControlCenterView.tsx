@@ -1276,7 +1276,7 @@ export default function RunpodControlCenterView({ client, activeEndpointId, sett
           <h1 className="text-[14px] font-semibold text-text">{t.modeRunpod}</h1>
         </div>
         <div className="flex items-center gap-1.5">
-          {(["compute", "volumes", "billing", "logs"] as SubTab[]).map((st) => (
+          {(["volumes", "compute", "logs", "billing"] as SubTab[]).map((st) => (
             <button
               key={st}
               type="button"

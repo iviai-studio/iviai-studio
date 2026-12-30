@@ -5,6 +5,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+- **RunPod Control Center 2-Column Storage & Pod/Serverless Layouts, Tab Taxonomy & Regional-Only Serverless (`forgehub-app/src/components/runpod/RunpodControlCenterView.tsx`, `CreateComputeModal.tsx`, `i18n.ts`)**:
+  - Reordered Control Center tabs from left to right to **Storage** (`volumes`) → **Pod/Serverless** (`compute`) → **Logs** (`logs`) → **Custos** (`billing`), renaming `runpodCenterVolumes` to single-word localized labels (`Storage` / `Armazenamento` / `Almacenamiento` / `Archiviazione`) and `runpodCenterCompute` to `Pod/Serverless` across all 4 locales.
+  - Reorganized **Storage** (`tab === "volumes"`) into a responsive 2-column layout (left: sticky creation card with Regional/Global toggle, side-by-side Regional `GPUs`/`CPUs` availability list, and full-width `+ New Volume` CTA; right: active volumes with `All` / `Global` / `Regional` filter pills and 1-card-per-row layout).
+  - Unified **Pod/Serverless** (`tab === "compute"`) and the former `+ New Pod / Serverless` screen (`tab === "create"` removed) into a matching 2-column layout with draft preservation across `compute ↔ volumes`, compact summary footer CTA in `CreateComputeModal.tsx`, `All` / `Pods` / `Serverless` filter pills, removed redundant `Pod GPU` / `Serverless Prod` preset buttons, prominent amber highlight on undersized Global-stage `Container Disk` warnings, and suppression of Global Volume speed and `VOLUME_READ_ONLY=true` notices on CPU Pods.
+  - Restricted Serverless endpoint creation to regional Network Volumes only (removing Global Volume options and `mounts.global` submission for Serverless, as Global Volumes require ephemeral local NVMe staging unsuitable for low-latency Serverless cold starts).
+
 ### Fixed
 - **Output Viewer & Lightbox Stale Cache After Delete & Regenerate (`forgehub_backend/files.py`, `main.py`, `executor.py`, `job_store.py`, `video_editor.py`, `forgehub-app/src/api.ts`, `OutputLightbox.tsx`, `tests/test_delete_output.py`)**: added `mtime`-based `?v=<mtime_ms>` cache-busting to `thumb_url()` and new `output_url()`, propagated `mtime` across backend callers, added `ETag` + `If-None-Match` (`304`) and `Cache-Control` revalidation headers on `/outputs/{filename}/thumb` and `/outputs/{filename}`, added `absMediaUrl()` defense-in-depth in `api.ts`, and decoupled `/meta` URL construction from `output.url` in `OutputLightbox.tsx`.
 
