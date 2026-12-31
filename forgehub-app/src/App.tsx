@@ -729,6 +729,7 @@ export default function App() {
   const lastNonOutputsModeRef = useRef<AppMode>("workflows");
   if (appMode !== "outputs" && appMode !== "history") lastNonOutputsModeRef.current = appMode;
   const studioModeGuardRef = useRef<((next: AppMode) => boolean) | null>(null);
+  const wildcardsModeGuardRef = useRef<((next: AppMode) => boolean) | null>(null);
   const forceSetAppMode = useCallback((next: AppMode) => {
     if (next === "outputs") setGalleryOpen(false);
     if (next === "history") setHistoryOpen(false);
@@ -740,6 +741,14 @@ export default function App() {
       next !== "studio" &&
       studioModeGuardRef.current &&
       !studioModeGuardRef.current(next)
+    ) {
+      return;
+    }
+    if (
+      appModeRef.current === "wildcards" &&
+      next !== "wildcards" &&
+      wildcardsModeGuardRef.current &&
+      !wildcardsModeGuardRef.current(next)
     ) {
       return;
     }
@@ -1171,7 +1180,6 @@ export default function App() {
     reason: string;
   } | null>(null);
   const [dataDirVersion, setDataDirVersion] = useState(0);
-  const [wildcardsOpen, setWildcardsOpen] = useState(false);
   const [wildcardsInitialPrefix, setWildcardsInitialPrefix] = useState("");
   const [wildcardsInitialDraft, setWildcardsInitialDraft] = useState("");
   const [wildcardsVersion, setWildcardsVersion] = useState(0);
@@ -2913,14 +2921,14 @@ export default function App() {
     const wp = firstWithRole(workflow?.parameters, "primary_prompt")?.wildcard_prefix || "";
     setWildcardsInitialPrefix(wp);
     setWildcardsInitialDraft("");
-    setWildcardsOpen(true);
-  }, [workflow]);
+    setAppMode("wildcards");
+  }, [workflow, setAppMode]);
 
   executeRef.current = execute;
   openWildcardsRef.current = openWildcards;
   toggleOutputsHiddenRef.current = toggleOutputsHidden;
   hasWorkflowRef.current = Boolean(workflow);
-  blockingModalOpenRef.current = settingsOpen || wildcardsOpen || onboarding || Boolean(lightboxState);
+  blockingModalOpenRef.current = settingsOpen || onboarding || Boolean(lightboxState);
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
@@ -2939,7 +2947,7 @@ export default function App() {
         editorCount={editorSources.length}
         outputsCompactOpen={galleryOpen}
         onToggleOutputsCompact={toggleCompactOutputs}
-        wildcardsOpen={wildcardsOpen}
+        wildcardsOpen={appMode === "wildcards"}
         onOpenWildcards={openWildcards}
         chatOpen={chatOpen}
         onToggleChat={toggleChatDrawer}
@@ -3063,6 +3071,32 @@ export default function App() {
           }}
           onOpenSettings={() => {
             setSettingsInitialSection("runpod_control");
+            setSettingsOpen(true);
+          }}
+        />
+      ) : appMode === "wildcards" ? (
+        <WildcardManagerModal
+          client={client}
+          open={true}
+          registerModeGuard={(fn) => {
+            wildcardsModeGuardRef.current = fn;
+          }}
+          initialPrefix={wildcardsInitialPrefix}
+          initialDraftText={wildcardsInitialDraft}
+          onInsertInPrompt={
+            hasRole(workflow?.parameters, "primary_prompt")
+              ? (token) => {
+                  const promptKey = primaryPromptKey(workflow?.parameters);
+                  const cur = String(values[promptKey] ?? "");
+                  const sep = cur && !/\s$/.test(cur) ? " " : "";
+                  setValue(promptKey, `${cur}${sep}${token}`);
+                  forceSetAppMode("workflows");
+                }
+              : undefined
+          }
+          onChanged={() => setWildcardsVersion((n) => n + 1)}
+          onOpenLlmSettings={() => {
+            setSettingsInitialSection("llm");
             setSettingsOpen(true);
           }}
         />
@@ -3763,12 +3797,12 @@ export default function App() {
                   onOpenWildcards={(prefix) => {
                     setWildcardsInitialPrefix(prefix || "");
                     setWildcardsInitialDraft("");
-                    setWildcardsOpen(true);
+                    setAppMode("wildcards");
                   }}
                   onSaveSelectionAsWildcard={(selectedText, prefix) => {
                     setWildcardsInitialPrefix(prefix || "");
                     setWildcardsInitialDraft(selectedText);
-                    setWildcardsOpen(true);
+                    setAppMode("wildcards");
                   }}
                   directorConfig={workflow.director_config}
                   onPickFromOutputs={openOutputPicker}
@@ -4091,34 +4125,6 @@ export default function App() {
         onBatchConfirmThresholdChange={setBatchConfirmThreshold}
         favoritesOnlyDefault={favoritesOnlyDefault}
         onFavoritesOnlyDefaultChange={setFavoritesOnlyDefault}
-      />
-
-      <WildcardManagerModal
-        client={client}
-        open={wildcardsOpen}
-        onClose={() => {
-          setWildcardsOpen(false);
-          setWildcardsInitialDraft("");
-        }}
-        initialPrefix={wildcardsInitialPrefix}
-        initialDraftText={wildcardsInitialDraft}
-        onInsertInPrompt={
-          hasRole(workflow?.parameters, "primary_prompt")
-            ? (token) => {
-                const promptKey = primaryPromptKey(workflow?.parameters);
-                const cur = String(values[promptKey] ?? "");
-                const sep = cur && !/\s$/.test(cur) ? " " : "";
-                setValue(promptKey, `${cur}${sep}${token}`);
-                setWildcardsOpen(false);
-              }
-            : undefined
-        }
-        onChanged={() => setWildcardsVersion((n) => n + 1)}
-        onOpenLlmSettings={() => {
-          setWildcardsOpen(false);
-          setSettingsInitialSection("llm");
-          setSettingsOpen(true);
-        }}
       />
 
       <ExportMediaModal

@@ -5,7 +5,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+- **Parallel `ForgeHub.bat` Launcher (`ForgeHub.bat`)**: added a Windows launcher script to run the sibling `huchukato/ForgeHub` repository concurrently on port `8485` (overriding `FORGEHUB_PORT` via environment variables without modifying `huchukato`), using isolated `forgehub-parallel.*` PID/log files and `Get-NetTCPConnection` + child-process tree termination in `:stop_server`.
+
 ### Changed
+- **Full-Interface Wildcards Workspace Mode (`forgehub-app/src/App.tsx`, `components/ModeSwitcher.tsx`, `components/wildcards/WildcardManagerModal.tsx`, `utils/mediaInputTargets.ts`)**: promoted Wildcards (`Alt+M`) from a blocking modal overlay (`fixed inset-0`) to a full-viewport workspace mode (`appMode === "wildcards"`) with unsaved-changes mode-switch confirmation (`wildcardsModeGuardRef`) and automatic return to `"workflows"` when inserting a wildcard token into the prompt.
 - **RunPod Control Center 2-Column Storage & Pod/Serverless Layouts, Tab Taxonomy & Regional-Only Serverless (`forgehub-app/src/components/runpod/RunpodControlCenterView.tsx`, `CreateComputeModal.tsx`, `i18n.ts`)**:
   - Reordered Control Center tabs from left to right to **Storage** (`volumes`) → **Pod/Serverless** (`compute`) → **Logs** (`logs`) → **Custos** (`billing`), renaming `runpodCenterVolumes` to single-word localized labels (`Storage` / `Armazenamento` / `Almacenamiento` / `Archiviazione`) and `runpodCenterCompute` to `Pod/Serverless` across all 4 locales.
   - Reorganized **Storage** (`tab === "volumes"`) into a responsive 2-column layout (left: sticky creation card with Regional/Global toggle, side-by-side Regional `GPUs`/`CPUs` availability list, and full-width `+ New Volume` CTA; right: active volumes with `All` / `Global` / `Regional` filter pills and 1-card-per-row layout).

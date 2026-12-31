@@ -7,6 +7,7 @@ import type {
   WildcardTreeEntry,
 } from "../../api";
 import { useT } from "../../i18n";
+import type { AppMode } from "../ModeSwitcher";
 import { Button, Label, TextInput } from "../ui";
 import ImportExportWildcardsModal from "./ImportExportWildcardsModal";
 import WildcardKeyEditor from "./WildcardKeyEditor";
@@ -15,8 +16,9 @@ import WildcardTreeSidebar, { TreeSourceFilter } from "./WildcardTreeSidebar";
 
 interface Props {
   client: ForgeHubClient;
-  open: boolean;
-  onClose: () => void;
+  open?: boolean;
+  onClose?: () => void;
+  registerModeGuard?: (fn: (next: AppMode) => boolean) => void;
   initialPrefix?: string;
   initialDraftText?: string;
   onInsertInPrompt?: (token: string) => void;
@@ -34,8 +36,8 @@ const EMPTY_COUNTS: WildcardTreeCounts = {
 
 export default function WildcardManagerModal({
   client,
-  open,
-  onClose,
+  open = true,
+  registerModeGuard,
   initialPrefix = "",
   initialDraftText = "",
   onInsertInPrompt,
@@ -127,21 +129,13 @@ export default function WildcardManagerModal({
     };
   }, [client, open, selectedKey, isDraftNew, previewTick]);
 
-  const requestClose = useCallback(() => {
-    if (dirty && !window.confirm(t.wildcardsConfirmDiscard)) return;
-    onClose();
-  }, [dirty, onClose, t.wildcardsConfirmDiscard]);
-
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !importExportTab && !showNewForm) {
-        requestClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, importExportTab, showNewForm, requestClose]);
+    if (!registerModeGuard) return;
+    registerModeGuard(() => {
+      if (dirty && !window.confirm(t.wildcardsConfirmDiscard)) return false;
+      return true;
+    });
+  }, [registerModeGuard, dirty, t.wildcardsConfirmDiscard]);
 
   if (!open) return null;
 
@@ -185,33 +179,24 @@ export default function WildcardManagerModal({
   const allTokens = fullCatalog.length > 0 ? fullCatalog : entries.map((e) => e.token);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-      <div className="flex h-[86vh] w-full max-w-[1380px] flex-col overflow-hidden rounded-2xl border border-border-strong bg-bg shadow-[var(--shadow-pop)]">
-        {/* Modal Header */}
-        <header className="flex items-center justify-between border-b border-border bg-panel/85 px-5 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
-              <Braces size={16} />
-            </div>
-            <div>
-              <h2 className="text-[14.5px] font-bold tracking-tight text-text">{t.wildcardsManager}</h2>
-              <div className="text-[11px] text-faint">
-                {counts.total} total · {counts.user} custom · {counts.overrides} overrides · {counts.garage} garage
-              </div>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg">
+      {/* Workspace Header */}
+      <header className="flex shrink-0 items-center justify-between border-b border-border bg-panel/85 px-5 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
+            <Braces size={16} />
+          </div>
+          <div>
+            <h2 className="text-[14.5px] font-bold tracking-tight text-text">{t.wildcardsManager}</h2>
+            <div className="text-[11px] text-faint">
+              {counts.total} total · {counts.user} custom · {counts.overrides} overrides · {counts.garage} garage
             </div>
           </div>
-          <button
-            type="button"
-            onClick={requestClose}
-            aria-label={t.close}
-            className="rounded-lg border border-border bg-panel p-1.5 text-muted transition-colors hover:border-border-strong hover:text-text"
-          >
-            <X size={16} />
-          </button>
-        </header>
+        </div>
+      </header>
 
-        {/* 3-Pane Body */}
-        <div className="flex min-h-0 flex-1">
+      {/* 3-Pane Body */}
+      <div className="flex min-h-0 flex-1">
           <WildcardTreeSidebar
             entries={entries}
             counts={counts}
@@ -298,7 +283,6 @@ export default function WildcardManagerModal({
             refreshTick={previewTick}
             onSelectKey={selectKeyGuarded}
           />
-        </div>
       </div>
 
       {/* New Wildcard inline modal */}

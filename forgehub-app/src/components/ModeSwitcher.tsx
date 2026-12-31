@@ -4,9 +4,9 @@ import type { KeyboardEvent } from "react";
 import { useT } from "../i18n";
 import { VideoEditorIcon, WorkflowStudioIcon } from "./ModeIcons";
 
-export type AppMode = "workflows" | "translate" | "outputs" | "history" | "editor" | "studio" | "runpod";
+export type AppMode = "workflows" | "translate" | "outputs" | "history" | "editor" | "wildcards" | "studio" | "runpod";
 
-const MODE_ORDER: AppMode[] = ["workflows", "translate", "outputs", "history", "editor", "studio", "runpod"];
+const MODE_ORDER: AppMode[] = ["workflows", "translate", "outputs", "history", "editor", "wildcards", "studio", "runpod"];
 
 interface Props {
   mode: AppMode;
@@ -152,8 +152,8 @@ export default function ModeSwitcher({
       id: "wildcards",
       label: `${t.wildcardsManager} (Alt+M)`,
       icon: <Braces size={19} />,
-      active: wildcardsOpen,
-      isWorkspaceMode: false,
+      active: mode === "wildcards" || wildcardsOpen,
+      isWorkspaceMode: true,
       onClick: onOpenWildcards,
     });
   }

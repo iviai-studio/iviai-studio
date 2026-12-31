@@ -6,6 +6,7 @@ export type PickerReturnMode =
   | "history"
   | "editor"
   | "translate"
+  | "wildcards"
   | "runpod"
   | "studio";
 
