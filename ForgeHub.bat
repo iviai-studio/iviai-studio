@@ -184,7 +184,7 @@ if exist "%PID_FILE%" (
         tasklist /FI "PID eq !OLD_PID!" 2>nul | findstr /C:"!OLD_PID!" >nul
         if not errorlevel 1 (
             echo [*] Encerrando ForgeHub ^(PID !OLD_PID!^)...
-            powershell -NoProfile -ExecutionPolicy Bypass -Command "Stop-Process -Id !OLD_PID! -Force -ErrorAction SilentlyContinue" >nul 2>&1
+            powershell -NoProfile -ExecutionPolicy Bypass -Command "$id = [int]'!OLD_PID!'; Get-CimInstance Win32_Process -Filter ('ParentProcessId=' + $id) -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Stop-Process -Id $id -Force -ErrorAction SilentlyContinue" >nul 2>&1
             set "STOPPED=1"
         )
     )
@@ -205,12 +205,7 @@ if "%STOPPED%"=="0" (
 )
 
 REM Aguarda a porta liberar (ate 5 segundos)
-for /l %%I in (1,1,10) do (
-    netstat -ano -p TCP 2^>nul | findstr /R /C:":%FH_PORT% .*LISTENING" >nul
-    if errorlevel 1 goto :stop_done
-    powershell -NoProfile -Command "Start-Sleep -Milliseconds 500" >nul 2>&1
-)
-:stop_done
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$port = [int]'%FH_PORT%'; for ($i = 0; $i -lt 10; $i++) { $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue; if (-not $c) { exit 0 }; Start-Sleep -Milliseconds 500 }; exit 0" >nul 2>&1
 echo [OK] ForgeHub encerrado.
 exit /b 0
 
