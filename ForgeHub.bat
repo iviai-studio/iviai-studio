@@ -15,6 +15,7 @@ REM   ForgeHub.bat logs            -> exibe as ultimas linhas do log
 REM
 REM Opcoes adicionais (combinaveis com start / restart / stop / status):
 REM   --port <porta>               -> porta HTTP do ForgeHub (padrao: 8485)
+REM   --pull / --no-pull           -> faz git pull antes de iniciar (padrao: --pull)
 REM   --build                      -> forca recompilacao do frontend antes de iniciar
 REM   --fg                         -> executa em primeiro plano (logs no terminal)
 REM   --open                       -> abre o navegador ao concluir o inicio (padrao)
@@ -49,6 +50,7 @@ set "VENV_PY=%FORGEHUB_DIR%\.venv\Scripts\python.exe"
 set "APP_DIR=%FORGEHUB_DIR%\forgehub-app"
 
 set "ACTION=restart"
+set "DO_PULL=1"
 set "DO_BUILD=0"
 set "FOREGROUND=0"
 set "OPEN_BROWSER=1"
@@ -61,7 +63,9 @@ if /i "%~1"=="restart" (set "ACTION=restart" & shift & goto :parse_args)
 if /i "%~1"=="stop"    (set "ACTION=stop"    & shift & goto :parse_args)
 if /i "%~1"=="status"  (set "ACTION=status"  & shift & goto :parse_args)
 if /i "%~1"=="logs"    (set "ACTION=logs"    & shift & goto :parse_args)
-if /i "%~1"=="--build" (set "DO_BUILD=1"     & shift & goto :parse_args)
+if /i "%~1"=="--pull"    (set "DO_PULL=1"    & shift & goto :parse_args)
+if /i "%~1"=="--no-pull" (set "DO_PULL=0"    & shift & goto :parse_args)
+if /i "%~1"=="--build"   (set "DO_BUILD=1"   & shift & goto :parse_args)
 if /i "%~1"=="--fg"    (set "FOREGROUND=1"   & shift & goto :parse_args)
 if /i "%~1"=="--open"    (set "OPEN_BROWSER=1" & shift & goto :parse_args)
 if /i "%~1"=="--no-open" (set "OPEN_BROWSER=0" & shift & goto :parse_args)
@@ -108,7 +112,7 @@ if /i "%ACTION%"=="start"   goto :cmd_start
 if /i "%ACTION%"=="restart" goto :cmd_restart
 
 :usage
-echo Uso: %SCRIPT_NAME% [start^|restart^|stop^|status^|logs] [--port ^<porta^>] [--build] [--fg] [--open^|--no-open]
+echo Uso: %SCRIPT_NAME% [start^|restart^|stop^|status^|logs] [--port ^<porta^>] [--pull^|--no-pull] [--build] [--fg] [--open^|--no-open]
 exit /b 1
 
 :cmd_logs
@@ -210,6 +214,16 @@ echo [OK] ForgeHub encerrado.
 exit /b 0
 
 :ensure_setup
+if "%DO_PULL%"=="1" (
+    if exist "%FORGEHUB_DIR%\.git" (
+        echo [*] Atualizando ForgeHub ^(git pull --ff-only^)...
+        git -C "%FORGEHUB_DIR%" pull --ff-only
+        if errorlevel 1 (
+            echo [!] Aviso: falha ao executar git pull --ff-only; seguindo com a versao local.
+        )
+    )
+)
+
 if not exist "%DATA_DIR%" mkdir "%DATA_DIR%"
 
 if not exist "%FORGEHUB_DIR%\.env" (
