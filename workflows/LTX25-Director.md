@@ -32,12 +32,13 @@ O comportamento do **LTX 2.5 Director** se adapta automaticamente ao número de 
 
 ## 3. Referência de Parâmetros
 
-### Prompt, Segmentos e Keyframes
-- **Global prompt (`prompt`)**: descreve o estilo visual, iluminação, clima e trilha sonora/áudio global da sequência. Suporta wildcards `ltx/`.
-- **Segment prompts (`segments`)**: prompts individuais para cada cena, separados por `|` (ex.: `she walks onto the beach | she smiles at the camera | waves crash at sunset`).
-- **Keyframe stills (`images`)**: até **12 imagens** em ordem cronológica (uma por segmento).
-- **Seconds per segment (`segment_seconds`)**: lista separada por vírgulas (ex.: `3,4,3`). Se vazio, divide `Total duration` igualmente entre os segmentos.
-- **Total duration (`seconds`)**: duração total do vídeo em segundos (padrão `10s`).
+### Prompt, Storyboard e Keyframes
+1. **Global prompt (`prompt`)** *(informado primeiro)*: descreve o estilo visual, iluminação, câmera e trilha sonora/áudio global da sequência. Suporta wildcards `ltx/`.
+2. **LTX Storyboard (`Scene #1..N`, até 12 cenas)** *(logo abaixo do Global prompt)*:
+   - Cada cena permite anexar um **keyframe** (upload local ou seleção da biblioteca **Outputs**), escrever a descrição da cena e, opcionalmente, definir a duração em segundos (`auto (s)` divide `Total duration` igualmente entre as cenas).
+   - Use as setas `↑`/`↓` para reordenar cenas e `+ Add scene` para adicionar novas.
+   - **Modo Raw Text**: no cabeçalho do card **Prompt**, o botão **Raw Text** alterna para edição em texto puro (`segments` separados por `|` e `segment_seconds` separados por vírgula).
+3. **Total duration (`seconds`)**: duração total do vídeo em segundos (padrão `10s`).
 
 ### Enhancer QwenVL
 - **QwenVL enhance (`enhance`)**: `on` (recomendado) ou `off`.

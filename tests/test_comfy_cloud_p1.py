@@ -415,7 +415,7 @@ async def test_remote_media_cleanup_outputs_all_resume_and_error_guards(tmp_path
         return out_file
 
     monkeypatch.setattr("forgehub_backend.executor.save_output_url", _fake_save_output_url)
-    monkeypatch.setattr("forgehub_backend.executor.thumb_url", lambda name: f"/thumbs/{name}")
+    monkeypatch.setattr("forgehub_backend.executor.thumb_url", lambda name, **_: f"/thumbs/{name}")
 
     deleted_assets: list[str] = []
     fail_delete_for: set[str] = set()

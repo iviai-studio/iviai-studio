@@ -7,7 +7,11 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _WORKFLOWS_DIR = _REPO_ROOT / "workflows"
-_MANIFESTS_DIR = _REPO_ROOT.parent / "runpod-forgehub" / "manifests"
+_MANIFESTS_DIR = (
+    _REPO_ROOT.parent / "iviai-server" / "manifests"
+    if (_REPO_ROOT.parent / "iviai-server" / "manifests").is_dir()
+    else _REPO_ROOT.parent / "runpod-forgehub" / "manifests"
+)
 
 _MODEL_EXTS = (
     ".safetensors", ".sft", ".ckpt", ".pth", ".pt", ".bin",

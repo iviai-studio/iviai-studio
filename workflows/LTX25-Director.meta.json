@@ -9,42 +9,53 @@
       "key": "prompt",
       "label": "Global prompt",
       "type": "text",
-      "target": "job",
-      "wildcard_prefix": "ltx/"
+      "target": "node:724:local_prompts",
+      "wildcard_prefix": "ltx/",
+      "role": "primary_prompt",
+      "widget": "wildcard_textarea",
+      "section": "Prompt"
     },
     {
       "key": "segments",
       "label": "Segment prompts (one per still, | separated)",
       "type": "text",
-      "target": "job"
+      "target": "job",
+      "section": "Prompt",
+      "role": "none"
     },
     {
       "key": "images",
       "label": "Keyframe stills (one per segment, in order)",
       "type": "images",
       "target": "job",
-      "max": 12
+      "max": 12,
+      "role": "media_image"
     },
     {
       "key": "segment_seconds",
       "label": "Seconds per segment (comma list, empty = even split of Duration)",
       "type": "text",
       "target": "job",
-      "default": ""
+      "section": "Prompt",
+      "default": "",
+      "role": "none"
     },
     {
       "key": "seconds",
       "label": "Total duration (s)",
       "type": "int",
       "target": "job",
-      "default": 10
+      "default": 10,
+      "role": "none"
     },
     {
       "key": "seed",
       "label": "Seed",
       "type": "int",
-      "target": "job",
-      "default": -1
+      "target": "node:147:30:noise_seed",
+      "default": -1,
+      "role": "random_seed",
+      "section": "Generation"
     },
     {
       "key": "enhance",
@@ -55,7 +66,8 @@
       "options": [
         "on",
         "off"
-      ]
+      ],
+      "role": "enhancer_toggle"
     },
     {
       "key": "vl_preset",
@@ -67,7 +79,9 @@
         "LTX › Director",
         "LTX › SFW T2V",
         "LTX › NSFW T2V"
-      ]
+      ],
+      "parent": "enhance",
+      "role": "none"
     },
     {
       "key": "post_processing",
@@ -81,7 +95,32 @@
         "RIFE 50fps - rife",
         "Upscale + RIFE - upscale_rife"
       ],
-      "segmented": true
+      "segmented": true,
+      "option_patches": {
+        "Passthrough - passthrough": {
+          "nodes": {
+            "node:728:mode": "Passthrough"
+          }
+        },
+        "Upscale x2 - upscale": {
+          "nodes": {
+            "node:728:mode": "Upscale"
+          }
+        },
+        "RIFE 50fps - rife": {
+          "nodes": {
+            "node:728:mode": "RIFE",
+            "node:726:fps": 50
+          }
+        },
+        "Upscale + RIFE - upscale_rife": {
+          "nodes": {
+            "node:728:mode": "Upscale + RIFE",
+            "node:726:fps": 50
+          }
+        }
+      },
+      "role": "none"
     },
     {
       "key": "image_size",
@@ -94,7 +133,8 @@
         "768x1376 (9:16)",
         "960x960 (1:1)",
         "1152x768 (3:2)"
-      ]
+      ],
+      "role": "none"
     },
     {
       "key": "fps",
@@ -105,7 +145,8 @@
       "options": [
         "24",
         "25"
-      ]
+      ],
+      "role": "none"
     }
   ],
   "outputs": [
@@ -127,5 +168,10 @@
   "remote_source_path": "",
   "base_workflow_id": "",
   "is_custom": false,
-  "schema_version": 1
+  "schema_version": 2,
+  "director_config": {
+    "kind": "ltx25",
+    "node_id": "724",
+    "fps": 25
+  }
 }

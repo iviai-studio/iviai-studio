@@ -1854,9 +1854,9 @@ async def delete_comfy_cloud_remote_workflow(body: dict[str, Any]):
 
 
 @app.get("/workflows")
-async def list_workflows() -> WorkflowListResponse:
+async def list_workflows(v2_only: bool = False) -> WorkflowListResponse:
     catalog = _get_catalog()
-    return WorkflowListResponse(workflows=catalog.list_workflows())
+    return WorkflowListResponse(workflows=catalog.list_workflows(v2_only=v2_only))
 
 
 @app.get("/runpod/object-info")

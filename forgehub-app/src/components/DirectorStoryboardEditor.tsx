@@ -11,6 +11,7 @@ interface Props {
   imageSlots: Record<string, string[]>;
   setImageSlots: React.Dispatch<React.SetStateAction<Record<string, string[]>>>;
   promptKey: string;
+  maxScenes?: number;
   onError: (msg: string) => void;
   onPickKeyframeFromOutputs?: (sceneIdx: number) => void;
 }
@@ -23,6 +24,7 @@ export default function DirectorStoryboardEditor({
   imageSlots,
   setImageSlots,
   promptKey,
+  maxScenes = 12,
   onError,
   onPickKeyframeFromOutputs,
 }: Props) {
@@ -119,15 +121,21 @@ export default function DirectorStoryboardEditor({
 
   // LTX 2.5 Storyboard: segments (| separated) + segment_seconds (comma) + imageSlots.images
   const rawSegs = String(values.segments ?? "");
-  const scenes = rawSegs === "" ? [""] : rawSegs.split("|").map((s) => s.trim());
+  const scenes = rawSegs === "" ? [""] : rawSegs.split("|");
   const rawSecs = String(values.segment_seconds ?? "")
     .split(",")
     .map((s) => s.trim());
   const imgs = imageSlots.images || [];
+  const totalSec = Math.max(1, Number(values.seconds ?? 10) || 10);
+  const autoPerSec = Math.max(1, Math.round(totalSec / scenes.length));
+  const hasCustomSecs = rawSecs.some((s) => s.length > 0);
+
+  const normalizeSecs = (secs: string[]) =>
+    secs.every((s) => !s.trim()) ? "" : secs.map((s) => s.trim()).join(", ");
 
   const commitLtx = (nextSegs: string[], nextSecs: string[], nextImgs: string[]) => {
-    setValue("segments", nextSegs.join(" | "));
-    setValue("segment_seconds", nextSecs.join(", "));
+    setValue("segments", nextSegs.join("|"));
+    setValue("segment_seconds", normalizeSecs(nextSecs));
     setImageSlots((prev) => ({ ...prev, images: nextImgs }));
   };
 
@@ -148,12 +156,14 @@ export default function DirectorStoryboardEditor({
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
           <Film size={12} className="text-accent" />
-          LTX Storyboard ({scenes.length} scene{scenes.length > 1 ? "s" : ""})
+          LTX Storyboard ({scenes.length} scene{scenes.length > 1 ? "s" : ""}
+          {!hasCustomSecs ? ` · ~${autoPerSec}s auto` : ""})
         </span>
         <button
           type="button"
+          disabled={scenes.length >= maxScenes}
           onClick={() => commitLtx([...scenes, ""], [...rawSecs, ""], [...imgs])}
-          className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent-hover hover:bg-accent/20"
+          className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent-hover hover:bg-accent/20 disabled:opacity-40"
         >
           <Plus size={11} /> Add scene
         </button>
@@ -177,7 +187,7 @@ export default function DirectorStoryboardEditor({
                       const nextSecs = [...rawSecs];
                       while (nextSecs.length <= idx) nextSecs.push("");
                       nextSecs[idx] = e.target.value;
-                      setValue("segment_seconds", nextSecs.join(", "));
+                      setValue("segment_seconds", normalizeSecs(nextSecs));
                     }}
                     placeholder="auto (s)"
                     className="w-20 py-0.5 text-center font-mono text-[11px]"
@@ -307,7 +317,7 @@ export default function DirectorStoryboardEditor({
                   onChange={(e) => {
                     const copy = [...scenes];
                     copy[idx] = e.target.value.replace(/\|/g, " ");
-                    setValue("segments", copy.join(" | "));
+                    setValue("segments", copy.join("|"));
                   }}
                   placeholder={`Describe scene #${idx + 1}...`}
                   className="min-h-[56px] flex-1 text-[12px]"

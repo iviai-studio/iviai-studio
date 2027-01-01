@@ -9,7 +9,7 @@ from typing import Any
 
 from forgehub_backend.config import SETTINGS
 from forgehub_backend.models import WorkflowMeta
-from forgehub_backend.param_roles import migrate_meta_dict_to_v2
+from forgehub_backend.param_roles import SCHEMA_VERSION, migrate_meta_dict_to_v2
 
 
 CATEGORY_HINTS = {
@@ -142,6 +142,21 @@ def _write_json_atomic(path: Path, data: Any) -> None:
 def _as_v2(meta: WorkflowMeta) -> WorkflowMeta:
     """Custom workflows are persisted only as schema v2 (explicit roles)."""
     return WorkflowMeta(**migrate_meta_dict_to_v2(meta.model_dump(exclude_none=True)))
+
+
+def is_v2_catalog_eligible(meta: WorkflowMeta | dict[str, Any]) -> bool:
+    """Return True if a workflow is eligible for the V2-only official catalog.
+
+    Eligible workflows are declarative V2 graphs (``schema_version >= 2``)
+    or graphless cloud APIs (``public_endpoint == True``).
+    """
+    if isinstance(meta, dict):
+        sv = int(meta.get("schema_version") or 1)
+        pe = bool(meta.get("public_endpoint", False))
+    else:
+        sv = int(getattr(meta, "schema_version", 1) or 1)
+        pe = bool(getattr(meta, "public_endpoint", False))
+    return sv >= SCHEMA_VERSION or pe
 
 
 def load_meta(
@@ -280,7 +295,7 @@ class WorkflowCatalog:
             roots.append((custom_dir, True))
         return roots
 
-    def list_workflows(self) -> list[WorkflowMeta]:
+    def list_workflows(self, *, v2_only: bool = False) -> list[WorkflowMeta]:
         results: list[WorkflowMeta] = []
         seen_ids: set[str] = set()
         for directory, is_custom in self._scan_roots():
@@ -292,6 +307,8 @@ class WorkflowCatalog:
                 try:
                     workflow = load_workflow(path)
                     meta = load_meta(path, workflow, directory, is_custom=is_custom)
+                    if v2_only and not is_v2_catalog_eligible(meta):
+                        continue
                     if (
                         meta.provider != "comfy_cloud"
                         and meta.requires_endpoint

@@ -1005,9 +1005,21 @@ export default function RecipeForm({
     );
   };
 
+  const hiddenByStoryboard = new Set<string>();
+  if (directorConfig?.node_id && storyboardVisual) {
+    if (directorConfig.kind === "ltx25") {
+      hiddenByStoryboard.add("segments");
+      hiddenByStoryboard.add("segment_seconds");
+      hiddenByStoryboard.add("images");
+    } else {
+      hiddenByStoryboard.add(primaryPromptKey(parameters));
+    }
+  }
+
   const sections = SECTIONS.map((s) => ({
     ...s,
     params: parameters.filter((p) => {
+      if (hiddenByStoryboard.has(p.key)) return false;
       if (p.section) return p.section === s.title;
       return (
         s.keys.includes(p.key) ||
@@ -1017,7 +1029,7 @@ export default function RecipeForm({
     }),
   })).filter((s) => s.params.length > 0);
   const sectioned = new Set(sections.flatMap((s) => s.params.map((p) => p.key)));
-  const rest = parameters.filter((p) => !sectioned.has(p.key));
+  const rest = parameters.filter((p) => !sectioned.has(p.key) && !hiddenByStoryboard.has(p.key));
 
   // Tuning params declared with "parent": "<toggleKey>" appear only while that
   // toggle is "on", in a compact two-column panel under the toggle row.
@@ -1449,6 +1461,7 @@ export default function RecipeForm({
             )}
           </div>
           <div className="space-y-3">
+            {renderRows(s.params)}
             {s.title === "Prompt" && directorConfig?.node_id && storyboardVisual && (
               <DirectorStoryboardEditor
                 client={client}
@@ -1458,6 +1471,7 @@ export default function RecipeForm({
                 imageSlots={imageSlots}
                 setImageSlots={setImageSlots}
                 promptKey={primaryPromptKey(parameters)}
+                maxScenes={parameters.find((p) => p.key === "images")?.max ?? 12}
                 onError={onError}
                 onPickKeyframeFromOutputs={
                   onPickFromOutputs
@@ -1473,7 +1487,6 @@ export default function RecipeForm({
                 }
               />
             )}
-            {renderRows(s.params)}
           </div>
           {s.title === "Prompt" && (
             <div className="mt-3 space-y-2 border-t border-border/60 pt-3">

@@ -9,14 +9,17 @@
       "key": "prompt",
       "label": "Prompt",
       "type": "text",
-      "target": "job",
-      "wildcard_prefix": "ltx/"
+      "target": "node:129:232:prompt",
+      "wildcard_prefix": "ltx/",
+      "role": "primary_prompt",
+      "widget": "wildcard_textarea",
+      "section": "Prompt"
     },
     {
       "key": "style",
       "label": "Video style",
       "type": "select",
-      "target": "job",
+      "target": "prompt",
       "default": "None",
       "options": [
         "None",
@@ -32,14 +35,21 @@
         "[COLLAGE] - __ltx/style/collage__",
         "[HANDDRAWN] - __ltx/style/handdrawn__",
         "[RANDOM] - __ltx/style__"
-      ]
+      ],
+      "role": "prompt_modifier",
+      "prepend": true
     },
     {
       "key": "images",
       "label": "First / Last frame",
       "type": "images",
-      "target": "job",
-      "max": 2
+      "target": "node:229:image",
+      "max": 2,
+      "targets": [
+        "node:229:image",
+        "node:230:image"
+      ],
+      "role": "media_image"
     },
     {
       "key": "seconds",
@@ -51,14 +61,37 @@
         "5",
         "10",
         "20"
-      ]
+      ],
+      "option_patches": {
+        "5": {
+          "nodes": {
+            "node:129:102:value": 5,
+            "node:129:232:duration": "5s"
+          }
+        },
+        "10": {
+          "nodes": {
+            "node:129:102:value": 10,
+            "node:129:232:duration": "10s"
+          }
+        },
+        "20": {
+          "nodes": {
+            "node:129:102:value": 20,
+            "node:129:232:duration": "20s"
+          }
+        }
+      },
+      "role": "none"
     },
     {
       "key": "seed",
       "label": "Seed",
       "type": "int",
-      "target": "job",
-      "default": -1
+      "target": "node:129:100:noise_seed",
+      "default": -1,
+      "role": "random_seed",
+      "section": "Generation"
     },
     {
       "key": "image_size",
@@ -73,47 +106,90 @@
         "960x960 (1:1)",
         "1152x768 (3:2)",
         "768x1152 (2:3)"
-      ]
+      ],
+      "option_patches": {
+        "auto": {
+          "nodes": {
+            "node:220:use_image_aspect": true
+          }
+        },
+        "1312x736 (16:9)": {
+          "nodes": {
+            "node:220:resolution": "1312x736",
+            "node:220:use_image_aspect": false
+          }
+        },
+        "736x1312 (9:16)": {
+          "nodes": {
+            "node:220:resolution": "736x1312",
+            "node:220:use_image_aspect": false
+          }
+        },
+        "960x960 (1:1)": {
+          "nodes": {
+            "node:220:resolution": "960x960",
+            "node:220:use_image_aspect": false
+          }
+        },
+        "1152x768 (3:2)": {
+          "nodes": {
+            "node:220:resolution": "1152x768",
+            "node:220:use_image_aspect": false
+          }
+        },
+        "768x1152 (2:3)": {
+          "nodes": {
+            "node:220:resolution": "768x1152",
+            "node:220:use_image_aspect": false
+          }
+        }
+      },
+      "role": "none"
     },
     {
       "key": "enhance",
       "label": "Enhancer QwenVL",
       "type": "bool",
-      "target": "job",
-      "default": true
+      "target": "node:129:232:passthrough",
+      "default": true,
+      "role": "enhancer_toggle",
+      "invert": true
     },
     {
       "key": "vl_preset",
       "label": "Enhancer preset",
       "type": "select",
-      "target": "job",
+      "target": "node:129:232:preset_prompt",
       "default": "LTX › NSFW FL2VA",
       "options": [
         "LTX › NSFW FL2VA",
         "LTX › NSFW Loop",
         "LTX › NSFW I2V"
       ],
-      "parent": "enhance"
+      "parent": "enhance",
+      "role": "none"
     },
     {
       "key": "upscale",
       "label": "Upscale",
       "type": "bool",
-      "target": "job",
-      "default": true
+      "target": "bypass_group:upscale",
+      "default": true,
+      "role": "bypass_toggle"
     },
     {
       "key": "rife",
       "label": "RIFE 50fps (post)",
       "type": "bool",
-      "target": "job",
-      "default": true
+      "target": "bypass_group:rife",
+      "default": true,
+      "role": "bypass_toggle"
     },
     {
       "key": "upscale_model",
       "label": "Upscale model",
       "type": "select",
-      "target": "job",
+      "target": "node:219:217:model",
       "default": "2xLexicaRRDBNet",
       "options": [
         "2x-CGIMaster-v1",
@@ -130,13 +206,14 @@
         "RealESRGAN_x4plus_anime_6B",
         "realesrgan-x4minus"
       ],
-      "parent": "upscale"
+      "parent": "upscale",
+      "role": "none"
     },
     {
       "key": "upscale_target",
       "label": "Upscale target",
       "type": "select",
-      "target": "job",
+      "target": "node:219:218:resize_to",
       "default": "2K",
       "options": [
         "2x",
@@ -147,13 +224,14 @@
         "4K",
         "custom"
       ],
-      "parent": "upscale"
+      "parent": "upscale",
+      "role": "none"
     },
     {
       "key": "198:format",
       "label": "Video format",
       "type": "select",
-      "target": "node",
+      "target": "node:198:format",
       "default": "video/h264-mp4",
       "options": [
         "video/h264-mp4",
@@ -162,14 +240,16 @@
         "video/webm",
         "image/gif",
         "image/webp"
-      ]
+      ],
+      "role": "none"
     },
     {
       "key": "198:crf",
       "label": "Video quality (CRF, lower=better)",
       "type": "int",
-      "target": "node",
-      "default": 19
+      "target": "node:198:crf",
+      "default": 19,
+      "role": "none"
     }
   ],
   "outputs": [
@@ -184,12 +264,26 @@
   "requires_endpoint": false,
   "public_endpoint": false,
   "price_hint": "",
-  "bypass_groups": {},
-  "bypass_group_overrides": {},
+  "bypass_groups": {
+    "upscale": [
+      "219:218"
+    ],
+    "rife": [
+      "219:176",
+      "219:177"
+    ]
+  },
+  "bypass_group_overrides": {
+    "rife": {
+      "node:198:frame_rate": {
+        "divide": 2
+      }
+    }
+  },
   "provider": "runpod",
   "comfy_cloud_url": "",
   "remote_source_path": "",
   "base_workflow_id": "",
   "is_custom": false,
-  "schema_version": 1
+  "schema_version": 2
 }
