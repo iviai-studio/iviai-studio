@@ -3005,6 +3005,8 @@ export default function App() {
         <div className={appMode === "translate" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
           <PromptTranslatorView
             isActive={appMode === "translate"}
+            chatEnabled={chatEnabled}
+            promptEnhancer={promptEnhancer}
             initialDraft={translatorDraft}
             onDraftChange={(draft) => {
               setTranslatorDraft(draft);

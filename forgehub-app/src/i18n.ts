@@ -141,6 +141,8 @@ export interface Translations {
   enhancerPendingBannerReady: string;
   enhancerExecuteRunningConfirm: string;
   enhancerExecuteReadyConfirm: string;
+  translatorAutoBackTranslate: string;
+  translatorAutoBackTranslateTitle: string;
   enhancerSendImages: string;
   enhancerSendImagesHint: string;
   storyboardVisualBtn: string;
@@ -1348,6 +1350,8 @@ export const translations: Record<Language, Translations> = {
     enhancerPendingBannerReady: "Prompt enhancement ready for review",
     enhancerExecuteRunningConfirm: "A prompt enhancement is still running. Execute the job with the current prompt anyway?",
     enhancerExecuteReadyConfirm: "A prompt enhancement suggestion is ready for review and has not been applied yet. Execute with the current prompt anyway?",
+    translatorAutoBackTranslate: "Auto-translate back",
+    translatorAutoBackTranslateTitle: "Automatically translate the enhanced English prompt back to your native language for verification",
     enhancerSendImages: "Send reference images to LLM (Vision)",
     enhancerSendImagesHint: "Attach input images when enhancing I2V/Edit prompts; falls back to text-only if the model doesn't support vision.",
     storyboardVisualBtn: "Storyboard",
@@ -2533,6 +2537,8 @@ export const translations: Record<Language, Translations> = {
     enhancerPendingBannerReady: "Miglioramento prompt pronto per la revisione",
     enhancerExecuteRunningConfirm: "Un miglioramento del prompt è ancora in corso. Eseguire comunque il job con il prompt attuale?",
     enhancerExecuteReadyConfirm: "C'è un suggerimento di miglioramento non ancora applicato. Eseguire comunque con il prompt attuale?",
+    translatorAutoBackTranslate: "Traduci indietro",
+    translatorAutoBackTranslateTitle: "Traduci automaticamente il prompt inglese migliorato nella tua lingua per verifica",
     enhancerSendImages: "Invia immagini di riferimento all'LLM (Vision)",
     enhancerSendImagesHint: "Allega le immagini di input per migliorare prompt I2V/Edit; usa solo testo se il modello non supporta vision.",
     storyboardVisualBtn: "Storyboard",
@@ -3718,6 +3724,8 @@ export const translations: Record<Language, Translations> = {
     enhancerPendingBannerReady: "Mejora de prompt lista para revisar",
     enhancerExecuteRunningConfirm: "Una mejora de prompt aún está en curso. ¿Ejecutar igualmente con el prompt actual?",
     enhancerExecuteReadyConfirm: "Hay una sugerencia de mejora lista sin aplicar. ¿Ejecutar igualmente con el prompt actual?",
+    translatorAutoBackTranslate: "Retraducir",
+    translatorAutoBackTranslateTitle: "Traducir automáticamente el prompt en inglés mejorado a tu idioma nativo para verificar",
     enhancerSendImages: "Enviar imágenes de referencia al LLM (Visión)",
     enhancerSendImagesHint: "Adjunta imágenes de entrada al mejorar prompts I2V/Edit; usa solo texto si el modelo no soporta visión.",
     storyboardVisualBtn: "Storyboard",
@@ -4903,6 +4911,8 @@ export const translations: Record<Language, Translations> = {
     enhancerPendingBannerReady: "Sugestão de aprimoramento pronta para revisão",
     enhancerExecuteRunningConfirm: "Há um aprimoramento de prompt em andamento. Deseja executar o job com o prompt atual mesmo assim?",
     enhancerExecuteReadyConfirm: "Há uma sugestão de aprimoramento pronta que ainda não foi aplicada. Deseja executar com o prompt atual mesmo assim?",
+    translatorAutoBackTranslate: "Conferir no idioma nativo",
+    translatorAutoBackTranslateTitle: "Traduz automaticamente o prompt em inglês aprimorado de volta para o seu idioma nativo para conferência",
     enhancerSendImages: "Enviar imagens de referência para o LLM (Visão)",
     enhancerSendImagesHint: "Anexa imagens de entrada ao aprimorar prompts I2V/Edit; usa apenas texto se o modelo não suportar visão.",
     storyboardVisualBtn: "Storyboard",

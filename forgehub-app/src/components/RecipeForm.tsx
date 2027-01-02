@@ -1180,6 +1180,17 @@ export default function RecipeForm({
         : finalText;
     setValue(primaryKey, nextText);
     enhancer.markApplied(workflowId, primaryKey, currentText, nextText);
+    if (onPromptTranslationChange && currentText.trim()) {
+      const preservedNative = promptTranslation?.native_prompt?.trim()
+        ? promptTranslation.native_prompt
+        : currentText.trim();
+      onPromptTranslationChange({
+        native_lang: promptTranslation?.native_lang || lang,
+        native_prompt: preservedNative,
+        english_prompt: nextText,
+        provider: promptTranslation?.provider || "prompt_assist",
+      });
+    }
     if (enhancerParam && enhanceOn) {
       setValue(enhanceKey, enhancerPair ? enhancerPair[1] : false);
       setAutoDisabledEnhancer(true);
@@ -1202,7 +1213,7 @@ export default function RecipeForm({
           <div
             key={p.key}
             className={`grid items-center gap-3 ${
-              enhanceOn && presetChild ? "grid-cols-1 sm:grid-cols-[minmax(200px,auto)_1fr]" : "grid-cols-1"
+              presetChild ? "grid-cols-1 sm:grid-cols-[minmax(200px,auto)_1fr]" : "grid-cols-1"
             }`}
           >
             {wrapField(
@@ -1212,15 +1223,22 @@ export default function RecipeForm({
                 {renderField(p)}
               </div>,
             )}
-            {enhanceOn &&
-              presetChild &&
+            {presetChild &&
               wrapField(
                 presetChild.key,
-                <div className="flex items-center gap-2.5">
+                <div className={`flex items-center gap-2.5 transition-opacity ${enhanceOn ? "" : "opacity-45"}`}>
                   <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                     {pLabel(presetChild)}
                   </span>
-                  <div className="min-w-0 flex-1">{renderField(presetChild)}</div>
+                  <div className="min-w-0 flex-1">
+                    {enhanceOn ? (
+                      renderField(presetChild)
+                    ) : (
+                      <Select value="" disabled className="cursor-not-allowed">
+                        <option value="" />
+                      </Select>
+                    )}
+                  </div>
                 </div>,
               )}
           </div>,
@@ -1526,6 +1544,9 @@ export default function RecipeForm({
                   if (primaryEnhEntry?.appliedOriginal !== undefined) {
                     setValue(primaryKey, primaryEnhEntry.appliedOriginal);
                     enhancer.clearAppliedHistory(workflowId, primaryKey);
+                    if (promptTranslation?.provider === "prompt_assist") {
+                      onPromptTranslationChange?.(null);
+                    }
                   }
                 }}
               />

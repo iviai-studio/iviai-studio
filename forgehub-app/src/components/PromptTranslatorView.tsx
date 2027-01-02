@@ -33,6 +33,8 @@ import type {
 } from "../api";
 import { useT } from "../i18n";
 import { TRANSLATOR_LANGUAGES, getTranslatorLanguageLabel } from "../utils/translatorLanguages";
+import { usePromptEnhancer, type PromptEnhancerController } from "../hooks/usePromptEnhancer";
+import PromptEnhancerTray from "./PromptEnhancerTray";
 
 export interface TranslatorDraft {
   nativeText: string;
@@ -82,6 +84,8 @@ interface Props {
   onApply: (englishPrompt: string, translation: PromptTranslation) => void;
   onBackToWorkflow?: () => void;
   isActive?: boolean;
+  chatEnabled?: boolean;
+  promptEnhancer?: PromptEnhancerController;
   initialDraft?: TranslatorDraft | null;
   onDraftChange?: (draft: TranslatorDraft | null) => void;
 }
@@ -109,6 +113,8 @@ export default function PromptTranslatorView({
   onApply,
   onBackToWorkflow,
   isActive = true,
+  chatEnabled = false,
+  promptEnhancer,
   initialDraft = null,
   onDraftChange,
 }: Props) {
@@ -134,6 +140,16 @@ export default function PromptTranslatorView({
   const [imageZoom, setImageZoom] = useState(false);
   const [dragOverMedia, setDragOverMedia] = useState(false);
   const [describingImage, setDescribingImage] = useState(false);
+  const localEnhancer = usePromptEnhancer();
+  const enhancer = promptEnhancer ?? localEnhancer;
+  const [autoBackTranslate, setAutoBackTranslate] = useState<boolean>(() => {
+    try {
+      const v = localStorage.getItem("forgehub_translator_auto_back_translate");
+      return v === null ? true : v === "true";
+    } catch {
+      return true;
+    }
+  });
 
   // Playground state (completely isolated from main prompt & Apply)
   const [pgCollapsed, setPgCollapsed] = useState(() => {
@@ -1171,9 +1187,9 @@ export default function PromptTranslatorView({
               )}
             </div>
 
-            {/* English */}
+              {/* English */}
             <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-panel/60">
-              <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wide text-text">English (Model)</span>
                   {activeSide === "english" && (
@@ -1182,7 +1198,77 @@ export default function PromptTranslatorView({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 text-[10px] text-faint">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-faint">
+                  {chatEnabled && workflowId && (() => {
+                    const enhKey = "translator:english";
+                    const enhEntry = enhancer.getEntry(workflowId, enhKey);
+                    const enhRunning = enhEntry?.status === "running";
+                    const enhElapsed = enhancer.getElapsedSec(enhEntry);
+                    const sourcePrompt = englishText.trim() || nativeText.trim();
+                    const triggerEnhance = () => {
+                      if (!sourcePrompt || !workflowId || enhRunning) return;
+                      const imgs: string[] = [];
+                      for (const p of parameters) {
+                        if (p.type === "images") imgs.push(...(imageSlots[p.key] ?? []));
+                      }
+                      const styleTagParam = parameters.find((p) => p.key.endsWith(":style_tag"));
+                      void enhancer.startEnhance({
+                        workflowId,
+                        targetKey: enhKey,
+                        snapshotText: englishText,
+                        run: async (signal) => {
+                          const res = await client.enhancePrompt(
+                            {
+                              workflow_id: workflowId,
+                              prompt: sourcePrompt,
+                              vl_preset: String(values.vl_preset ?? ""),
+                              seconds: values.seconds != null ? String(values.seconds) : undefined,
+                              camera_tag: String(values.camera_tag ?? ""),
+                              style_tag: styleTagParam ? String(values[styleTagParam.key] ?? "") : "",
+                              style: String(values.style ?? ""),
+                              images: imgs,
+                            },
+                            signal,
+                          );
+                          return { enhancedText: res.enhanced_prompt, warning: res.warning };
+                        },
+                      });
+                    };
+                    return (
+                      <>
+                        <label
+                          className="inline-flex cursor-pointer select-none items-center gap-1 text-[10px] text-muted hover:text-text"
+                          title={t.translatorAutoBackTranslateTitle}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={autoBackTranslate}
+                            onChange={(e) => {
+                              const next = e.target.checked;
+                              setAutoBackTranslate(next);
+                              try {
+                                localStorage.setItem("forgehub_translator_auto_back_translate", String(next));
+                              } catch {
+                                /* ignore */
+                              }
+                            }}
+                            className="h-3 w-3 accent-accent"
+                          />
+                          <span>{t.translatorAutoBackTranslate}</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={triggerEnhance}
+                          disabled={enhRunning || !sourcePrompt}
+                          title={t.enhancerPreviewBtn}
+                          className="flex items-center gap-1 rounded border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent transition-colors hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Sparkles size={10} className={enhRunning ? "animate-pulse" : ""} />
+                          {enhRunning ? `${t.enhancerPreviewing} (${enhElapsed}s)` : t.enhancerPreviewBtn}
+                        </button>
+                      </>
+                    );
+                  })()}
                   <span>{englishText.length} chars</span>
                   <button
                     type="button"
@@ -1207,6 +1293,75 @@ export default function PromptTranslatorView({
                 placeholder="English prompt…"
                 className="min-h-0 flex-1 resize-none bg-transparent p-3.5 text-[13px] leading-relaxed text-text outline-none placeholder:text-faint"
               />
+              {chatEnabled && workflowId && (() => {
+                const enhKey = "translator:english";
+                const enhEntry = enhancer.getEntry(workflowId, enhKey);
+                if (!enhEntry) return null;
+                const applyTranslatedEnhance = (finalText: string, mode: "replace" | "append") => {
+                  if (!finalText) return;
+                  const prevEn = englishText;
+                  const nextEn =
+                    mode === "append" && prevEn.trim()
+                      ? `${prevEn.trim()}\n\n${finalText}`
+                      : finalText;
+                  setEnglishText(nextEn);
+                  setActiveSide("english");
+                  setStatus("idle");
+                  enhancer.markApplied(workflowId, enhKey, prevEn, nextEn);
+                  if (autoBackTranslate) {
+                    void runTranslation("english", nextEn);
+                  }
+                };
+                return (
+                  <div className="border-t border-border/60 p-2.5">
+                    <PromptEnhancerTray
+                      entry={enhEntry}
+                      elapsedSec={enhancer.getElapsedSec(enhEntry)}
+                      currentText={englishText}
+                      onCancel={() => enhancer.cancelEnhance(workflowId, enhKey)}
+                      onApply={(finalText) => applyTranslatedEnhance(finalText, "replace")}
+                      onAppend={(finalText) => applyTranslatedEnhance(finalText, "append")}
+                      onRetry={() => {
+                        const sourcePrompt = englishText.trim() || nativeText.trim();
+                        if (!sourcePrompt) return;
+                        const imgs: string[] = [];
+                        for (const p of parameters) {
+                          if (p.type === "images") imgs.push(...(imageSlots[p.key] ?? []));
+                        }
+                        const styleTagParam = parameters.find((p) => p.key.endsWith(":style_tag"));
+                        void enhancer.startEnhance({
+                          workflowId,
+                          targetKey: enhKey,
+                          snapshotText: englishText,
+                          run: async (signal) => {
+                            const res = await client.enhancePrompt(
+                              {
+                                workflow_id: workflowId,
+                                prompt: sourcePrompt,
+                                vl_preset: String(values.vl_preset ?? ""),
+                                seconds: values.seconds != null ? String(values.seconds) : undefined,
+                                camera_tag: String(values.camera_tag ?? ""),
+                                style_tag: styleTagParam ? String(values[styleTagParam.key] ?? "") : "",
+                                style: String(values.style ?? ""),
+                                images: imgs,
+                              },
+                              signal,
+                            );
+                            return { enhancedText: res.enhanced_prompt, warning: res.warning };
+                          },
+                        });
+                      }}
+                      onDiscard={() => enhancer.dismissProposal(workflowId, enhKey)}
+                      onRestoreOriginal={() => {
+                        if (enhEntry.appliedOriginal !== undefined) {
+                          setEnglishText(enhEntry.appliedOriginal);
+                          enhancer.clearAppliedHistory(workflowId, enhKey);
+                        }
+                      }}
+                    />
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
