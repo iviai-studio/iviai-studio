@@ -96,6 +96,8 @@
         "Upscale + RIFE - upscale_rife"
       ],
       "segmented": true,
+      "widget": "segmented",
+      "section": "Post-processing",
       "option_patches": {
         "Passthrough - passthrough": {
           "nodes": {
@@ -127,8 +129,11 @@
       "label": "Resolution",
       "type": "select",
       "target": "job",
+      "widget": "aspect_ratio",
+      "section": "Generation",
       "default": "1376x768 (16:9)",
       "options": [
+        "auto",
         "1376x768 (16:9)",
         "768x1376 (9:16)",
         "960x960 (1:1)",
@@ -141,10 +146,47 @@
       "label": "FPS",
       "type": "select",
       "target": "job",
+      "widget": "segmented",
+      "segmented": true,
+      "section": "Advanced",
       "default": "25",
       "options": [
         "24",
         "25"
+      ],
+      "role": "none"
+    },
+    {
+      "key": "726:format",
+      "label": "Video format",
+      "type": "select",
+      "target": "node:726:SaveVideoState",
+      "json_field": "format",
+      "widget": "segmented",
+      "segmented": true,
+      "section": "Advanced",
+      "default": "mp4",
+      "options": [
+        "mp4",
+        "webm",
+        "gif"
+      ],
+      "role": "none"
+    },
+    {
+      "key": "726:quality",
+      "label": "Video quality (0-100, higher=better)",
+      "type": "int",
+      "target": "node:726:SaveVideoState",
+      "json_field": "quality",
+      "section": "Advanced",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "options": [
+        "60",
+        "75",
+        "90"
       ],
       "role": "none"
     }

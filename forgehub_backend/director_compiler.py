@@ -290,6 +290,20 @@ async def compile_director_params(
         if vl_preset:
             node_params[f"{nid}:enhancer_preset"] = vl_preset
 
+        # Keep PixaromaSaveVideo fps in sync with RIFE 2x multiplier when ForgeEnhance uses RIFE
+        fe_nid = next(
+            (k for k, v in workflow.items() if isinstance(v, dict) and v.get("class_type") == "ForgeEnhance"),
+            None,
+        )
+        save_nid = next(
+            (k for k, v in workflow.items() if isinstance(v, dict) and v.get("class_type") == "PixaromaSaveVideo"),
+            None,
+        )
+        if fe_nid and save_nid:
+            fe_mode = str(node_params.get(f"{fe_nid}:mode") or "")
+            if "rife" in fe_mode.lower():
+                node_params[f"{save_nid}:fps"] = fps * 2
+
         parsed_size = _parse_size(size_raw)
         if parsed_size is None:
             node_params[f"{nid}:custom_width"] = 0

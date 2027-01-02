@@ -1,3 +1,4 @@
+import { resolveJobSeedValue } from "../utils/seedUtils";
 import {
   AlertCircle,
   Check,
@@ -1083,12 +1084,28 @@ export default function JobsHistoryView({
                     {t.parametersLabel} ({paramEntries.length})
                   </div>
                   <div className="divide-y divide-border/60 rounded-xl border border-border bg-panel/60">
-                    {paramEntries.map(([k, v]) => (
-                      <div key={k} className="flex items-start justify-between gap-3 px-3 py-2 text-[11px]">
-                        <span className="shrink-0 font-mono text-faint">{k}</span>
-                        <span className="break-all text-right font-mono text-text">{String(v)}</span>
-                      </div>
-                    ))}
+                    {paramEntries.map(([k, v]) => {
+                      const isSeedParam =
+                        (selectedJob?.inputs?.seed_modes && k in (selectedJob.inputs.seed_modes as Record<string, unknown>)) ||
+                        ((k === "seed" || k.endsWith(":seed") || k.endsWith(":noise_seed")) && Number(v) < 0);
+                      const resolvedSeed =
+                        isSeedParam && selectedJob ? resolveJobSeedValue(selectedJob, k) : null;
+                      const displayVal =
+                        resolvedSeed && resolvedSeed.value !== null ? String(resolvedSeed.value) : String(v);
+                      return (
+                        <div key={k} className="flex items-start justify-between gap-3 px-3 py-2 text-[11px]">
+                          <span className="shrink-0 font-mono text-faint">{k}</span>
+                          <span className="flex items-center gap-1.5 break-all text-right font-mono text-text">
+                            <span>{displayVal}</span>
+                            {resolvedSeed?.wasAuto && (
+                              <span className="rounded bg-accent/15 px-1 py-0.5 text-[9px] font-sans font-semibold uppercase text-accent-hover">
+                                {t.seedAutoTag}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

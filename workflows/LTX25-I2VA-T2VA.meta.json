@@ -98,6 +98,8 @@
       "label": "Resolution",
       "type": "select",
       "target": "job",
+      "widget": "aspect_ratio",
+      "section": "Generation",
       "default": "auto",
       "options": [
         "auto",
@@ -171,109 +173,96 @@
       "role": "none"
     },
     {
-      "key": "upscale",
-      "label": "Upscale",
-      "type": "bool",
-      "target": "bypass_group:upscale",
-      "default": true,
-      "role": "bypass_toggle"
-    },
-    {
-      "key": "rife",
-      "label": "RIFE 50fps (post)",
-      "type": "bool",
-      "target": "bypass_group:rife",
-      "default": true,
-      "role": "bypass_toggle"
-    },
-    {
-      "key": "latent_upscaler",
-      "label": "Latent upscaler (stage 2)",
+      "key": "post_processing",
+      "label": "Mode",
       "type": "select",
       "target": "job",
-      "default": "spatial",
+      "default": "Upscale + RIFE - upscale_rife",
       "options": [
-        "spatial",
-        "temporal"
+        "Passthrough - passthrough",
+        "Upscale x2 - upscale",
+        "RIFE 50fps - rife",
+        "Upscale + RIFE - upscale_rife"
       ],
+      "segmented": true,
+      "widget": "segmented",
+      "section": "Post-processing",
       "option_patches": {
-        "spatial": {
+        "Passthrough - passthrough": {
           "nodes": {
-            "node:398:363:value": false
+            "node:418:mode": "Passthrough",
+            "node:407:fps": 25
           }
         },
-        "temporal": {
+        "Upscale x2 - upscale": {
           "nodes": {
-            "node:398:363:value": true
+            "node:418:mode": "Upscale",
+            "node:407:fps": 25
+          }
+        },
+        "RIFE 50fps - rife": {
+          "nodes": {
+            "node:418:mode": "RIFE",
+            "node:407:fps": 50
+          }
+        },
+        "Upscale + RIFE - upscale_rife": {
+          "nodes": {
+            "node:418:mode": "Upscale + RIFE",
+            "node:407:fps": 50
           }
         }
       },
       "role": "none"
     },
     {
-      "key": "upscale_model",
-      "label": "Upscale model",
+      "key": "fps",
+      "label": "FPS",
       "type": "select",
-      "target": "node:418:199:model",
-      "default": "2xLexicaRRDBNet",
+      "target": "node:398:361:value",
+      "cast": "int",
+      "widget": "segmented",
+      "segmented": true,
+      "section": "Advanced",
+      "default": "25",
       "options": [
-        "2x-CGIMaster-v1",
-        "2x-AnimeSharpV3",
-        "2xLexicaRRDBNet",
-        "2xLexicaRRDBNet_Sharp",
-        "RealESRGAN_x2plus",
-        "4xUltrasharp_4xUltrasharpV10",
-        "4x-AnimeSharp",
-        "4xNomos2_hq_dat2",
-        "4xNomos2_otf_esrgan",
-        "4xLSDIRplusC",
-        "RealESRGAN_x4plus",
-        "RealESRGAN_x4plus_anime_6B",
-        "realesrgan-x4minus"
+        "24",
+        "25"
       ],
-      "parent": "upscale",
-      "role": "none"
-    },
-    {
-      "key": "upscale_target",
-      "label": "Upscale target",
-      "type": "select",
-      "target": "node:418:200:resize_to",
-      "default": "2K",
-      "options": [
-        "2x",
-        "3x",
-        "4x",
-        "1080p",
-        "2K",
-        "4K",
-        "custom"
-      ],
-      "parent": "upscale",
       "role": "none"
     },
     {
       "key": "407:format",
       "label": "Video format",
       "type": "select",
-      "target": "node:407:format",
-      "default": "video/h264-mp4",
+      "target": "node:407:SaveVideoState",
+      "json_field": "format",
+      "widget": "segmented",
+      "segmented": true,
+      "section": "Advanced",
+      "default": "mp4",
       "options": [
-        "video/h264-mp4",
-        "video/h265-mp4",
-        "video/av1-webm",
-        "video/webm",
-        "image/gif",
-        "image/webp"
+        "mp4",
+        "webm",
+        "gif"
       ],
       "role": "none"
     },
     {
-      "key": "407:crf",
-      "label": "Video quality (CRF, lower=better)",
+      "key": "407:quality",
+      "label": "Video quality (0-100, higher=better)",
       "type": "int",
-      "target": "node:407:crf",
-      "default": 19,
+      "target": "node:407:SaveVideoState",
+      "json_field": "quality",
+      "section": "Advanced",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "options": [
+        "60",
+        "75",
+        "90"
+      ],
       "role": "none"
     }
   ],
@@ -289,22 +278,8 @@
   "requires_endpoint": false,
   "public_endpoint": false,
   "price_hint": "",
-  "bypass_groups": {
-    "upscale": [
-      "418:200"
-    ],
-    "rife": [
-      "418:176",
-      "418:177"
-    ]
-  },
-  "bypass_group_overrides": {
-    "rife": {
-      "node:407:frame_rate": {
-        "divide": 2
-      }
-    }
-  },
+  "bypass_groups": {},
+  "bypass_group_overrides": {},
   "provider": "runpod",
   "comfy_cloud_url": "",
   "remote_source_path": "",

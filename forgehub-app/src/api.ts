@@ -57,9 +57,11 @@ export interface WorkflowParam {
   type?: string; // text | int | float | select | images | video
   target?: string; // "job" | "node:<id>:<widget>"
   targets?: string[]; // ordered multi-node targets (e.g. ["node:470:image", ...])
-  widget?: string; // aspect_ratio | searchable_select | chips | toggle | textarea | wildcard_textarea | input | select
+  widget?: string; // aspect_ratio | segmented | searchable_select | chips | toggle | textarea | wildcard_textarea | input | select
   section?: string; // Prompt | Generation | Post-processing | Parameters
+  segmented?: boolean;
   options?: string[];
+  min?: number;
   max?: number;
   default?: unknown;
   wildcard_prefix?: string;
@@ -198,6 +200,7 @@ export interface InspectedWidget {
   section?: string;
   default: unknown;
   options?: string[];
+  min?: number;
   max?: number;
   recommended: boolean;
   is_media: boolean;
@@ -2794,8 +2797,18 @@ export class ForgeHubClient {
     images: string[] = [],
     video?: string,
     repeatCount = 1,
-    opts?: { audio?: string; mediaSlots?: Record<string, string[]>; promptTranslation?: PromptTranslation | null; livePreview?: boolean | null }
+    opts?: {
+      audio?: string;
+      mediaSlots?: Record<string, string[]>;
+      promptTranslation?: PromptTranslation | null;
+      livePreview?: boolean | null;
+      seedModes?: Record<string, "auto" | "fixed">;
+    }
   ): Promise<ExecuteResult> {
+    const extra_data: Record<string, unknown> = {};
+    if (opts?.seedModes && Object.keys(opts.seedModes).length > 0) {
+      extra_data._seed_modes = opts.seedModes;
+    }
     return this.request<ExecuteResult>("/execute", {
       method: "POST",
       body: JSON.stringify({
@@ -2805,6 +2818,7 @@ export class ForgeHubClient {
         video: video ?? null,
         audio: opts?.audio ?? null,
         media_slots: opts?.mediaSlots ?? {},
+        extra_data,
         repeat_count: Math.max(1, Math.min(500, Math.floor(repeatCount || 1))),
         prompt_translation: opts?.promptTranslation ?? null,
         live_preview: opts?.livePreview ?? null,

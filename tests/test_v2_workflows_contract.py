@@ -532,6 +532,17 @@ def test_v2_workflow_schema_targets_and_runtime_safety(wf_path: Path, meta_path:
     check_single_video_saver_and_fps(wf, meta)
     check_qwenvl_vram_contract(wf, meta)
     check_auto_aspect_wiring(wf, meta)
+    for p in meta.parameters:
+        if not isinstance(p, dict):
+            continue
+        if p.get("key") == "image_size" or p.get("role") == "resolution_split":
+            assert p.get("widget") == "aspect_ratio", (
+                f"{meta.id}: param '{p.get('key')}' must declare widget='aspect_ratio'"
+            )
+        if p.get("key") == "post_processing" or p.get("segmented") is True:
+            assert p.get("widget") == "segmented", (
+                f"{meta.id}: param '{p.get('key')}' must declare widget='segmented'"
+            )
 
 
 @pytest.mark.parametrize("wf_path,meta_path", OFFICIAL_V2_WORKFLOWS, ids=lambda p: p.stem if isinstance(p, Path) else str(p))
@@ -713,6 +724,17 @@ def test_negative_auto_aspect_unwired_image1_rejected():
     wf["21"] = {"class_type": "ComfyUI-PerfectVideoResolution", "inputs": {"use_image_aspect": True}}
     with pytest.raises(AssertionError, match="must wire 'image1'"):
         check_auto_aspect_wiring(wf, meta)
+    for p in meta.parameters:
+        if not isinstance(p, dict):
+            continue
+        if p.get("key") == "image_size" or p.get("role") == "resolution_split":
+            assert p.get("widget") == "aspect_ratio", (
+                f"{meta.id}: param '{p.get('key')}' must declare widget='aspect_ratio'"
+            )
+        if p.get("key") == "post_processing" or p.get("segmented") is True:
+            assert p.get("widget") == "segmented", (
+                f"{meta.id}: param '{p.get('key')}' must declare widget='segmented'"
+            )
 
 
 def test_negative_invalid_markdown_preset_rejected():

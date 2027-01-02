@@ -1,5 +1,6 @@
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, EyeOff, Film, GripVertical, History, ImagePlus, Images, Languages, Music, RotateCcw, Search, Sparkles, X, XCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Dices, EyeOff, Film, GripVertical, History, ImagePlus, Images, Languages, Lock, Music, RotateCcw, Search, Shuffle, Sparkles, X, XCircle } from "lucide-react";
 import type { OutputPickerTarget } from "../utils/mediaInputTargets";
+import { generateRandomSeed, type SeedMode } from "../utils/seedUtils";
 import { useEffect, useRef, useState } from "react";
 import type { DirectorConfig, ForgeHubClient, JobRecord, PromptTranslation, WorkflowParam } from "../api";
 import DirectorStoryboardEditor from "./DirectorStoryboardEditor";
@@ -16,6 +17,7 @@ const SEC_TITLES: Record<string, keyof Translations> = {
   "Enhancer (QwenVL)": "secEnhancer",
   "Generation": "secGeneration",
   "Post-processing": "secPost",
+  "Advanced": "secAdvanced",
   "Parameters": "secParameters",
 };
 
@@ -66,9 +68,10 @@ function gcd(a: number, b: number): number {
 }
 
 function SizePicker({ value, onChange, options }: { value: string; onChange: (v: string) => void; options?: string[] }) {
+  const t = useT();
   const opts = options ?? [];
-  const autoOpt = opts.find((o) => /^auto/i.test(o.trim()));
-  const tagged = opts.filter((o) => /^\d+x\d+\s*\(/.test(o));
+  const autoOpt = opts.find((o) => /^auto\b/i.test(o.trim()));
+  const tagged = opts.filter((o) => /^\d+[xX×*]\d+\s*\(/.test(o));
   const ratioOnly =
     tagged.length === 0
       ? opts
@@ -138,17 +141,25 @@ function SizePicker({ value, onChange, options }: { value: string; onChange: (v:
   }
 
   const useTagged = tagged.length > 0;
-  const plainSizes = !useTagged ? opts.filter((o) => /^\d+x\d+$/.test(o.trim())) : [];
+  const plainSizes = !useTagged ? opts.filter((o) => /^\d+[xX×*]\d+$/.test(o.trim())) : [];
   const usePlainCustom = !useTagged && plainSizes.length > 0;
   const groups: Record<string, string[]> = {};
+  const taggedMeta: Record<string, { dims: string; tier: string }> = {};
   if (useTagged) {
     for (const o of tagged) {
-      const m = o.match(/^(\d+)x(\d+)\s*\((.+)\)\s*$/);
-      if (m) (groups[m[3]] ??= []).push(o);
+      const m = o.match(/^(\d+)[xX×*](\d+)\s*\((.+)\)\s*$/);
+      if (m) {
+        const inner = m[3].trim();
+        const rm = inner.match(/(\d+\s*:\s*\d+)/);
+        const canonicalRatio = rm ? rm[1].replace(/\s+/g, "") : inner;
+        const tier = rm ? inner.replace(rm[1], "").trim() : "";
+        (groups[canonicalRatio] ??= []).push(o);
+        taggedMeta[o] = { dims: `${m[1]}×${m[2]}`, tier };
+      }
     }
   } else if (usePlainCustom) {
     for (const o of plainSizes) {
-      const [w, h] = o.trim().split("x").map(Number);
+      const [w, h] = o.trim().split(/[xX×*]/).map(Number);
       const r = ratioOf(o) ?? `${w / gcd(w, h)}:${h / gcd(w, h)}`;
       (groups[r] ??= []).push(o);
     }
@@ -157,7 +168,7 @@ function SizePicker({ value, onChange, options }: { value: string; onChange: (v:
   const active = isAuto
     ? "__auto__"
     : useTagged
-      ? (tagged.find((o) => o === value)?.match(/\((.+)\)/)?.[1] ?? Object.keys(groups)[0])
+      ? (Object.keys(groups).find((r) => groups[r].includes(value)) ?? Object.keys(groups)[0])
       : usePlainCustom
         ? (Object.keys(groups).find((r) => groups[r].includes(value)) ?? Object.keys(groups)[0])
         : (ratioOf(value) ?? "1:1");
@@ -204,22 +215,31 @@ function SizePicker({ value, onChange, options }: { value: string; onChange: (v:
           );
         })}
       </div>
+      {isAuto && (
+        <div className="mt-2 text-[11px] text-muted">{t.sizeAutoHint}</div>
+      )}
       {!isAuto && presets[active] && (
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {presets[active].map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => onChange(s)}
-              className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-all duration-150 ${
-                s === value
-                  ? "border-accent/60 bg-accent/10 text-accent"
-                  : "border-border bg-bg-elev text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
-              }`}
-            >
-              {s.replace("x", "×")}
-            </button>
-          ))}
+          {presets[active].map((s) => {
+            const tm = taggedMeta[s];
+            const label = tm
+              ? `${tm.dims}${tm.tier ? ` · ${tm.tier}` : ""}`
+              : s.replace(/[xX*]/g, "×");
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => onChange(s)}
+                className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-all duration-150 ${
+                  s === value
+                    ? "border-accent/60 bg-accent/10 text-accent"
+                    : "border-border bg-bg-elev text-muted hover:border-border-strong hover:bg-panel-hover hover:text-text"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -348,12 +368,38 @@ function ChipsPicker({ value, options, onChange }: { value: string; options: str
   );
 }
 
+function SegmentedPicker({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
+  const t = useT();
+  const many = options.length > 3;
+  return (
+    <div className="flex overflow-hidden rounded-full border border-border">
+      {options.map((o, i) => {
+        const sel = value === o;
+        const clean = o.replace(/\s+-\s+.*$/, "").trim();
+        const label = clean.toLowerCase() === "passthrough" ? t.postPassthrough : clean;
+        return (
+          <button
+            key={o}
+            type="button"
+            onClick={() => onChange(o)}
+            className={`min-w-0 flex-1 ${many ? "px-1.5 py-1.5 text-[11px] leading-tight" : "px-3 py-2 text-[12px]"} font-semibold uppercase tracking-wide transition-colors ${
+              sel ? "bg-accent text-white" : "bg-bg-elev text-muted hover:text-text"
+            } ${i > 0 ? "border-l border-border" : ""}`}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 // Param keys grouped into sections — everything else falls to "Parameters".
 const SECTIONS: Array<{ title: string; keys: string[] }> = [
   { title: "Prompt", keys: ["prompt", "style", "images", "video", "global_prompt", "subject_description"] },
   { title: "Enhancer (QwenVL)", keys: ["enhance", "vl_preset", "camera_tag"] },
-  { title: "Generation", keys: ["seconds", "config", "seed"] },
-  { title: "Post-processing", keys: ["upscale", "upscale_model", "upscale_target", "rife"] },
+  { title: "Generation", keys: ["seconds", "config", "seed", "image_size", "pass1_resolution", "final_resolution"] },
+  { title: "Post-processing", keys: ["post_processing", "upscale", "upscale_model", "upscale_target", "rife", "enable_rife", "enable_film_grain"] },
 ];
 
 const BINARY_PAIRS: Array<[string, string]> = [
@@ -378,8 +424,8 @@ const binarySelectPair = (p: WorkflowParam): [string, string] | null => {
 
 const resolveDisplayWidget = (p: WorkflowParam): string | undefined => {
   if (p.widget && p.widget !== "auto") return p.widget;
-  // Legacy (v1) key shortcut; v2 metas pick the control through `widget`.
-  if (!p.role && p.key === "image_size") return "aspect_ratio";
+  if (p.segmented) return "segmented";
+  if (effectiveRole(p) === "resolution_split" || p.key === "image_size") return "aspect_ratio";
   if (effectiveRole(p) === "primary_prompt") return "wildcard_textarea";
   if (p.type === "select" && (p.options?.length ?? 0) > 50) return "searchable_select";
   return undefined;
@@ -396,7 +442,10 @@ const isToggle = (p: WorkflowParam) => {
 // Numeric and plain-select params pack two per row; everything else gets a full row.
 const isCompact = (p: WorkflowParam) => {
   const w = resolveDisplayWidget(p);
-  if (w === "aspect_ratio" || w === "size_picker" || w === "chips" || w === "textarea" || w === "wildcard_textarea") {
+  if (w === "aspect_ratio" || w === "size_picker" || w === "segmented" || w === "chips" || w === "textarea" || w === "wildcard_textarea") {
+    return false;
+  }
+  if ((p.type === "int" || p.type === "float") && (p.options?.length ?? 0) > 0) {
     return false;
   }
   if (w === "searchable_select" || w === "select" || w === "input") {
@@ -434,6 +483,10 @@ interface Props {
   onPromptTranslationChange?: (t: PromptTranslation | null) => void;
   onOpenTranslator?: () => void;
   onPickFromOutputs?: (target: Omit<OutputPickerTarget, "returnMode">) => void;
+  seedModes?: Record<string, SeedMode>;
+  onSeedModeChange?: (key: string, mode: SeedMode) => void;
+  importedOriginalSeeds?: Record<string, number>;
+  onClearImportedSeed?: (key: string) => void;
 }
 
 export default function RecipeForm({
@@ -464,6 +517,10 @@ export default function RecipeForm({
   onPromptTranslationChange,
   onOpenTranslator,
   onPickFromOutputs,
+  seedModes,
+  onSeedModeChange,
+  importedOriginalSeeds,
+  onClearImportedSeed,
 }: Props) {
   const t = useT();
   const { lang } = useLang();
@@ -824,6 +881,9 @@ export default function RecipeForm({
     if (dw === "aspect_ratio" || dw === "size_picker") {
       return <SizePicker value={String(v ?? "")} options={p.options} onChange={(nv) => setValue(p.key, nv)} />;
     }
+    if (dw === "segmented" && p.options?.length) {
+      return <SegmentedPicker value={String(v ?? "")} options={p.options} onChange={(nv) => setValue(p.key, nv)} />;
+    }
     if (dw === "chips" && p.options?.length) {
       return <ChipsPicker value={String(v ?? "")} options={p.options} onChange={(nv) => setValue(p.key, nv)} />;
     }
@@ -857,6 +917,129 @@ export default function RecipeForm({
       );
     }
     if (p.type === "int" || p.type === "float") {
+      if (p.type === "int" && effectiveRole(p) === "random_seed") {
+        const mode: SeedMode = seedModes?.[p.key] ?? "auto";
+        const isAuto = mode === "auto";
+        const numVal = typeof v === "number" ? v : Number(v);
+        const displayVal = v === undefined || v === null || (Number.isFinite(numVal) && numVal < 0) ? "" : String(v);
+        const origSeed = importedOriginalSeeds?.[p.key];
+        const showOrigRescue = origSeed !== undefined && Number.isFinite(origSeed) && numVal !== origSeed;
+
+        return (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <TextInput
+                type="number"
+                min={0}
+                value={displayVal}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value || "0", 10);
+                  const safe = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+                  setValue(p.key, safe);
+                  onSeedModeChange?.(p.key, "fixed");
+                }}
+                className="min-w-0 flex-1 font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setValue(p.key, generateRandomSeed(p))}
+                title={t.seedRollNowTitle}
+                className="flex h-[38px] w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elev text-muted transition-colors hover:border-accent/60 hover:text-accent-hover"
+              >
+                <Dices size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextMode: SeedMode = isAuto ? "fixed" : "auto";
+                  onSeedModeChange?.(p.key, nextMode);
+                  if (nextMode === "auto" && (!Number.isFinite(numVal) || numVal < 0)) {
+                    setValue(p.key, generateRandomSeed(p));
+                  }
+                }}
+                title={isAuto ? t.seedModeAutoTitle : t.seedModeFixedTitle}
+                className={`inline-flex h-[38px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
+                  isAuto
+                    ? "border-accent/50 bg-accent/15 text-accent-hover hover:bg-accent/25"
+                    : "border-border bg-bg-elev text-muted hover:border-border-strong hover:text-text"
+                }`}
+              >
+                {isAuto ? <Shuffle size={12} /> : <Lock size={12} />}
+                <span>{isAuto ? t.seedModeAuto : t.seedModeFixed}</span>
+              </button>
+            </div>
+            {showOrigRescue && (
+              <button
+                type="button"
+                onClick={() => {
+                  setValue(p.key, origSeed);
+                  onSeedModeChange?.(p.key, "fixed");
+                  onClearImportedSeed?.(p.key);
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-bg-elev/70 px-2 py-0.5 text-[10.5px] font-medium text-muted transition-colors hover:border-accent/50 hover:text-accent-hover"
+              >
+                <RotateCcw size={10} />
+                {format(t.seedUseImportedOriginal, origSeed)}
+              </button>
+            )}
+          </div>
+        );
+      }
+      if (p.options?.length) {
+        const numVal = v === undefined || v === null || v === "" ? NaN : Number(v);
+        return (
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 overflow-hidden rounded-full border border-border">
+              {p.options.map((o, i) => {
+                const optNum = Number(o);
+                const sel = Number.isFinite(numVal) && numVal === optNum;
+                const optLabel = p.key.endsWith(":quality")
+                  ? o === "60"
+                    ? t.qualityCompact
+                    : o === "75"
+                      ? t.qualityStandard
+                      : o === "90"
+                        ? t.qualityHigh
+                        : o
+                  : o;
+                return (
+                  <button
+                    key={o}
+                    type="button"
+                    onClick={() => setValue(p.key, p.type === "int" ? parseInt(o, 10) : parseFloat(o))}
+                    className={`min-w-0 flex-1 px-2 py-2 text-[11px] font-semibold tracking-wide transition-colors ${
+                      sel ? "bg-accent text-white" : "bg-bg-elev text-muted hover:text-text"
+                    } ${i > 0 ? "border-l border-border" : ""}`}
+                  >
+                    {optLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="w-20 shrink-0">
+              <TextInput
+                type="number"
+                min={p.min}
+                max={p.max}
+                value={v === undefined || v === null ? "" : String(v)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === "") {
+                    setValue(p.key, "");
+                    return;
+                  }
+                  let parsed = p.type === "int" ? parseInt(raw, 10) : parseFloat(raw);
+                  if (!Number.isFinite(parsed)) return;
+                  if (p.min !== undefined && parsed < p.min) parsed = p.min;
+                  if (p.max !== undefined && parsed > p.max) parsed = p.max;
+                  setValue(p.key, parsed);
+                }}
+                className="text-center font-mono [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+            </div>
+          </div>
+        );
+      }
       return (
         <TextInput
           type="number"
@@ -1033,15 +1216,25 @@ export default function RecipeForm({
     }),
   })).filter((s) => s.params.length > 0);
   const sectioned = new Set(sections.flatMap((s) => s.params.map((p) => p.key)));
-  const rest = parameters.filter((p) => !sectioned.has(p.key) && !hiddenByStoryboard.has(p.key));
+  const advancedParams = parameters.filter((p) => !hiddenByStoryboard.has(p.key) && p.section === "Advanced");
+  const rest = parameters.filter((p) => !sectioned.has(p.key) && !hiddenByStoryboard.has(p.key) && p.section !== "Advanced");
 
   // Tuning params declared with "parent": "<toggleKey>" appear only while that
   // toggle is "on", in a compact two-column panel under the toggle row.
   const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  useEffect(() => {
+    setAdvancedOpen(false);
+  }, [workflowId]);
 
   useEffect(() => {
     const key = scrollToParam?.key;
     if (!key) return;
+    const targetParam = parameters.find((item) => item.key === key);
+    if (targetParam?.section === "Advanced") {
+      setAdvancedOpen(true);
+    }
     let el = fieldRefs.current[key];
     if (!el) {
       const p = parameters.find((item) => item.key === key);
@@ -1623,6 +1816,27 @@ export default function RecipeForm({
             {t.secParameters}
           </div>
           <div className="space-y-3">{renderRows(rest)}</div>
+        </Card>
+      )}
+      {advancedParams.length > 0 && (
+        <Card>
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((v) => !v)}
+            className="flex w-full items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted transition-colors hover:text-text"
+          >
+            <span className="h-3 w-[3px] rounded-full bg-gradient-to-b from-accent to-magenta" />
+            <span>{t.secAdvanced}</span>
+            <span className="rounded bg-bg-elev px-1.5 py-0.5 font-mono text-[10px] font-normal text-faint">
+              {advancedParams.length}
+            </span>
+            <span className="ml-auto text-faint">
+              {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </span>
+          </button>
+          {advancedOpen && (
+            <div className="mt-3 space-y-3">{renderRows(advancedParams)}</div>
+          )}
         </Card>
       )}
       {parameters.length === 0 && (

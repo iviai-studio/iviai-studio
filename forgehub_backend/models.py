@@ -12,15 +12,17 @@ class WorkflowParameter(BaseModel):
     target: str = "job"  # "job" | "node:<id>:<widget>" | "prompt" (appended to prompt)
     targets: list[str] = Field(default_factory=list)  # ordered multi-node targets (e.g. ["node:470:image", ...])
     role: str | None = None  # v2 semantic role (see param_roles.VALID_ROLES); None = infer from legacy key/type
-    widget: str | None = None  # optional display control override (aspect_ratio, searchable_select, chips, toggle, textarea, wildcard_textarea, input, select)
+    widget: str | None = None  # optional display control override (aspect_ratio, segmented, searchable_select, chips, toggle, textarea, wildcard_textarea, input, select)
     section: str | None = None  # optional form section override (Prompt, Generation, Post-processing, Parameters)
+    segmented: bool | None = None
     wildcard_prefix: str | None = None
     prepend: bool | None = None
     splits: list[str] = Field(default_factory=list)
     cast: str | None = None  # optional "int" | "float"
     parent: str | None = None
     options: list[str] = Field(default_factory=list)
-    max: int | None = None
+    min: int | float | None = None
+    max: int | float | None = None
     default: Any = None
     invert: bool | None = None
     format: str | None = None

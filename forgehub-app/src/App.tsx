@@ -20,7 +20,8 @@ import {
   Workflow,
 } from "./api";
 import { resolveNativeLanguage } from "./utils/translatorLanguages";
-import { firstWithRole, hasRole, primaryPromptKey } from "./paramRoles";
+import { effectiveRole, firstWithRole, hasRole, primaryPromptKey } from "./paramRoles";
+import { generateRandomSeed, resolveJobSeedValue, type SeedMode } from "./utils/seedUtils";
 import AccountBalancesBar from "./components/AccountBalancesBar";
 import ActiveJobsBar from "./components/ActiveJobsBar";
 import ChatDrawer from "./components/ChatDrawer";
@@ -258,6 +259,8 @@ export default function App() {
 
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [imageSlots, setImageSlots] = useState<Record<string, string[]>>({});
+  const [seedModes, setSeedModes] = useState<Record<string, SeedMode>>({});
+  const [importedOriginalSeeds, setImportedOriginalSeeds] = useState<Record<string, number>>({});
   const pendingImportRef = useRef<PendingImport | null>(null);
   const draftsRef = useRef<Record<string, WorkflowDraft>>(loadStoredDrafts());
   const appliedWfIdRef = useRef<string>("");
@@ -1487,7 +1490,10 @@ export default function App() {
   useEffect(() => {
     if (!selectedId || !workflow) return;
 
-    const pending = pendingImportRef.current;
+    const pending = pendingImportRef.current as (PendingImport & {
+      seedModes?: Record<string, SeedMode>;
+      importedOriginalSeeds?: Record<string, number>;
+    }) | null;
     if (pending && pending.workflowId === selectedId) {
       pendingImportRef.current = null;
       appliedWfIdRef.current = selectedId;
@@ -1502,6 +1508,8 @@ export default function App() {
       setImageSlots(pending.imageSlots);
       setJobTexts(pending.texts);
       setPromptTranslation((pending as { promptTranslation?: PromptTranslation | null }).promptTranslation ?? null);
+      setSeedModes(pending.seedModes ?? {});
+      setImportedOriginalSeeds(pending.importedOriginalSeeds ?? {});
       setTranslatorDraft(null);
       setError(pending.notice);
       return;
@@ -1527,7 +1535,22 @@ export default function App() {
     setRepeatInput("1");
 
     const restored = restoreWorkflowDraft(workflow, draftsRef.current[selectedId]);
-    setValues(restored.values);
+    const nextVals = { ...restored.values };
+    const nextSeedModes: Record<string, SeedMode> = {};
+    for (const p of workflow.parameters || []) {
+      if (effectiveRole(p) !== "random_seed") continue;
+      const cur = nextVals[p.key];
+      const num = typeof cur === "number" ? cur : Number(cur);
+      if (cur === undefined || cur === null || cur === "" || !Number.isFinite(num) || num < 0) {
+        nextVals[p.key] = generateRandomSeed(p);
+        nextSeedModes[p.key] = "auto";
+      } else {
+        nextSeedModes[p.key] = p.default === -1 ? "auto" : "fixed";
+      }
+    }
+    setValues(nextVals);
+    setSeedModes(nextSeedModes);
+    setImportedOriginalSeeds({});
     setImageSlots(restored.imageSlots);
     setJobTexts(restored.jobTexts);
     setPromptTranslation(restored.promptTranslation ?? null);
@@ -1597,7 +1620,22 @@ export default function App() {
     if (!workflow) return;
     delete draftsRef.current[workflow.id];
     saveStoredDrafts(draftsRef.current);
-    setValues(buildWorkflowDefaults(workflow));
+    const nextVals = buildWorkflowDefaults(workflow);
+    const nextSeedModes: Record<string, SeedMode> = {};
+    for (const p of workflow.parameters || []) {
+      if (effectiveRole(p) !== "random_seed") continue;
+      const cur = nextVals[p.key];
+      const num = typeof cur === "number" ? cur : Number(cur);
+      if (cur === undefined || cur === null || cur === "" || !Number.isFinite(num) || num < 0) {
+        nextVals[p.key] = generateRandomSeed(p);
+        nextSeedModes[p.key] = "auto";
+      } else {
+        nextSeedModes[p.key] = "fixed";
+      }
+    }
+    setValues(nextVals);
+    setSeedModes(nextSeedModes);
+    setImportedOriginalSeeds({});
     setImageSlots({});
     setJobTexts({});
     setError("");
@@ -2417,6 +2455,25 @@ export default function App() {
       if (p.default !== undefined && p.default !== null) defaults[p.key] = p.default;
     }
     const merged: Record<string, unknown> = { ...defaults, ...(job.parameters || {}) };
+    const nextSeedModes: Record<string, SeedMode> = {};
+    const nextImportedSeeds: Record<string, number> = {};
+    for (const p of targetWf.parameters || []) {
+      if (effectiveRole(p) !== "random_seed") continue;
+      const { value: origSeed, wasAuto } = resolveJobSeedValue(job, p.key);
+      if (wasAuto) {
+        merged[p.key] = generateRandomSeed(p);
+        nextSeedModes[p.key] = "auto";
+        if (origSeed !== null && origSeed >= 0) {
+          nextImportedSeeds[p.key] = origSeed;
+        }
+      } else if (origSeed !== null && origSeed >= 0) {
+        merged[p.key] = origSeed;
+        nextSeedModes[p.key] = "fixed";
+      } else {
+        merged[p.key] = generateRandomSeed(p);
+        nextSeedModes[p.key] = "auto";
+      }
+    }
 
     // Validate previously uploaded media inputs still exist on disk.
     const inputsObj = job.inputs || {};
@@ -2572,6 +2629,8 @@ export default function App() {
         translatorDraft: null,
       });
       setValues(merged);
+      setSeedModes(nextSeedModes);
+      setImportedOriginalSeeds(nextImportedSeeds);
       setImageSlots(restoredSlots);
       setJobTexts(restoredTexts);
       setPromptTranslation(job.prompt_translation ?? null);
@@ -2584,7 +2643,9 @@ export default function App() {
         imageSlots: restoredSlots,
         texts: restoredTexts,
         notice,
-      };
+        seedModes: nextSeedModes,
+        importedOriginalSeeds: nextImportedSeeds,
+      } as PendingImport;
       selectWorkflow(targetWf.id);
     }
   }, [workflows, client, t, writeDraft, selectWorkflow]);
@@ -2706,12 +2767,32 @@ export default function App() {
       if (preset && PRESETS_NEEDING_IMG2.has(preset) && images.length < 2) {
         throw new Error(`Il preset "${preset}" richiede 2 immagini (carica anche image2).`);
       }
+      const activeSeedModes: Record<string, SeedMode> = {};
+      for (const p of workflow.parameters || []) {
+        if (effectiveRole(p) !== "random_seed") continue;
+        activeSeedModes[p.key] = seedModes[p.key] ?? "auto";
+      }
       await client.executeWorkflow(workflow.id, params, images, video, count, {
         audio,
         mediaSlots,
         promptTranslation: promptTranslation?.native_prompt?.trim() ? promptTranslation : null,
         livePreview: livePreviewEnabled,
+        seedModes: activeSeedModes,
       });
+      // Rotate auto-mode seeds immediately after submission so the next run never repeats
+      const rotatedValues: Record<string, unknown> = { ...values };
+      let anyRotated = false;
+      for (const p of workflow.parameters || []) {
+        if (effectiveRole(p) !== "random_seed") continue;
+        if ((seedModes[p.key] ?? "auto") === "auto") {
+          rotatedValues[p.key] = generateRandomSeed(p);
+          anyRotated = true;
+        }
+      }
+      if (anyRotated) {
+        setValues(rotatedValues);
+        writeDraft(workflow.id, { values: rotatedValues, imageSlots, jobTexts: {} });
+      }
       await syncActiveJobs();
       setHistoryRefreshToken((n) => n + 1);
     } catch (e) {
@@ -3780,6 +3861,16 @@ export default function App() {
                   wildcardsVersion={wildcardsVersion}
                   chatEnabled={chatEnabled}
                   promptEnhancer={promptEnhancer}
+                  seedModes={seedModes}
+                  onSeedModeChange={(k, mode) => setSeedModes((prev) => ({ ...prev, [k]: mode }))}
+                  importedOriginalSeeds={importedOriginalSeeds}
+                  onClearImportedSeed={(k) =>
+                    setImportedOriginalSeeds((prev) => {
+                      const next = { ...prev };
+                      delete next[k];
+                      return next;
+                    })
+                  }
                   promptTranslation={promptTranslation}
                   onPromptTranslationChange={(pt) => {
                     setPromptTranslation(pt);

@@ -118,6 +118,12 @@ export interface Translations {
   secEnhancer: string;
   secGeneration: string;
   secPost: string;
+  secAdvanced: string;
+  sizeAutoHint: string;
+  postPassthrough: string;
+  qualityCompact: string;
+  qualityStandard: string;
+  qualityHigh: string;
   secParameters: string;
   enhancerBadge: string;
   enhancerPreviewBtn: string;
@@ -143,6 +149,13 @@ export interface Translations {
   enhancerExecuteReadyConfirm: string;
   translatorAutoBackTranslate: string;
   translatorAutoBackTranslateTitle: string;
+  seedModeAuto: string;
+  seedModeFixed: string;
+  seedModeAutoTitle: string;
+  seedModeFixedTitle: string;
+  seedRollNowTitle: string;
+  seedUseImportedOriginal: string;
+  seedAutoTag: string;
   enhancerSendImages: string;
   enhancerSendImagesHint: string;
   storyboardVisualBtn: string;
@@ -1327,6 +1340,12 @@ export const translations: Record<Language, Translations> = {
     secEnhancer: "Enhancer (QwenVL)",
     secGeneration: "Generation",
     secPost: "Post-processing",
+    secAdvanced: "Advanced",
+    sizeAutoHint: "Automatically follows the input image aspect ratio",
+    postPassthrough: "Passthrough",
+    qualityCompact: "Compact (60)",
+    qualityStandard: "Standard (75)",
+    qualityHigh: "High (90)",
     secParameters: "Parameters",
     enhancerBadge: "prompt goes through QwenVL-Mod",
     enhancerPreviewBtn: "Enhance",
@@ -1352,6 +1371,13 @@ export const translations: Record<Language, Translations> = {
     enhancerExecuteReadyConfirm: "A prompt enhancement suggestion is ready for review and has not been applied yet. Execute with the current prompt anyway?",
     translatorAutoBackTranslate: "Auto-translate back",
     translatorAutoBackTranslateTitle: "Automatically translate the enhanced English prompt back to your native language for verification",
+    seedModeAuto: "Auto",
+    seedModeFixed: "Fixed",
+    seedModeAutoTitle: "Auto-randomize after each run (and per batch item)",
+    seedModeFixedTitle: "Fixed seed (stays the same across runs)",
+    seedRollNowTitle: "Roll a new random seed now",
+    seedUseImportedOriginal: "Use original job seed ({0})",
+    seedAutoTag: "auto",
     enhancerSendImages: "Send reference images to LLM (Vision)",
     enhancerSendImagesHint: "Attach input images when enhancing I2V/Edit prompts; falls back to text-only if the model doesn't support vision.",
     storyboardVisualBtn: "Storyboard",
@@ -2514,6 +2540,12 @@ export const translations: Record<Language, Translations> = {
     secEnhancer: "Enhancer (QwenVL)",
     secGeneration: "Generazione",
     secPost: "Post-processing",
+    secAdvanced: "Avanzate",
+    sizeAutoHint: "Segue automaticamente le proporzioni dell'immagine di input",
+    postPassthrough: "Disattivato",
+    qualityCompact: "Compatta (60)",
+    qualityStandard: "Standard (75)",
+    qualityHigh: "Alta (90)",
     secParameters: "Parametri",
     enhancerBadge: "il prompt passa da QwenVL-Mod",
     enhancerPreviewBtn: "Migliora",
@@ -2539,6 +2571,13 @@ export const translations: Record<Language, Translations> = {
     enhancerExecuteReadyConfirm: "C'è un suggerimento di miglioramento non ancora applicato. Eseguire comunque con il prompt attuale?",
     translatorAutoBackTranslate: "Traduci indietro",
     translatorAutoBackTranslateTitle: "Traduci automaticamente il prompt inglese migliorato nella tua lingua per verifica",
+    seedModeAuto: "Auto",
+    seedModeFixed: "Fisso",
+    seedModeAutoTitle: "Casuale automatico dopo ogni esecuzione (e per elemento del lotto)",
+    seedModeFixedTitle: "Seed fisso (rimane invariato tra le esecuzioni)",
+    seedRollNowTitle: "Genera un nuovo seed casuale ora",
+    seedUseImportedOriginal: "Usa seed originale del job ({0})",
+    seedAutoTag: "auto",
     enhancerSendImages: "Invia immagini di riferimento all'LLM (Vision)",
     enhancerSendImagesHint: "Allega le immagini di input per migliorare prompt I2V/Edit; usa solo testo se il modello non supporta vision.",
     storyboardVisualBtn: "Storyboard",
@@ -3701,6 +3740,12 @@ export const translations: Record<Language, Translations> = {
     secEnhancer: "Enhancer (QwenVL)",
     secGeneration: "Generación",
     secPost: "Post-procesado",
+    secAdvanced: "Avanzado",
+    sizeAutoHint: "Sigue automáticamente la proporción de la imagen de entrada",
+    postPassthrough: "Desactivado",
+    qualityCompact: "Compacta (60)",
+    qualityStandard: "Estándar (75)",
+    qualityHigh: "Alta (90)",
     secParameters: "Parámetros",
     enhancerBadge: "el prompt pasa por QwenVL-Mod",
     enhancerPreviewBtn: "Mejorar",
@@ -3726,6 +3771,13 @@ export const translations: Record<Language, Translations> = {
     enhancerExecuteReadyConfirm: "Hay una sugerencia de mejora lista sin aplicar. ¿Ejecutar igualmente con el prompt actual?",
     translatorAutoBackTranslate: "Retraducir",
     translatorAutoBackTranslateTitle: "Traducir automáticamente el prompt en inglés mejorado a tu idioma nativo para verificar",
+    seedModeAuto: "Auto",
+    seedModeFixed: "Fijo",
+    seedModeAutoTitle: "Aleatorio automático tras cada ejecución (y por elemento del lote)",
+    seedModeFixedTitle: "Seed fijo (se mantiene igual entre ejecuciones)",
+    seedRollNowTitle: "Generar un nuevo seed aleatorio ahora",
+    seedUseImportedOriginal: "Usar seed original del trabajo ({0})",
+    seedAutoTag: "auto",
     enhancerSendImages: "Enviar imágenes de referencia al LLM (Visión)",
     enhancerSendImagesHint: "Adjunta imágenes de entrada al mejorar prompts I2V/Edit; usa solo texto si el modelo no soporta visión.",
     storyboardVisualBtn: "Storyboard",
@@ -4888,6 +4940,12 @@ export const translations: Record<Language, Translations> = {
     secEnhancer: "Aprimorador (QwenVL)",
     secGeneration: "Geração",
     secPost: "Pós-processamento",
+    secAdvanced: "Avançado",
+    sizeAutoHint: "Segue automaticamente a proporção da imagem de entrada",
+    postPassthrough: "Desligado",
+    qualityCompact: "Compacta (60)",
+    qualityStandard: "Padrão (75)",
+    qualityHigh: "Alta (90)",
     secParameters: "Parâmetros",
     enhancerBadge: "o prompt passa pelo QwenVL-Mod",
     enhancerPreviewBtn: "Aprimorar",
@@ -4913,6 +4971,13 @@ export const translations: Record<Language, Translations> = {
     enhancerExecuteReadyConfirm: "Há uma sugestão de aprimoramento pronta que ainda não foi aplicada. Deseja executar com o prompt atual mesmo assim?",
     translatorAutoBackTranslate: "Conferir no idioma nativo",
     translatorAutoBackTranslateTitle: "Traduz automaticamente o prompt em inglês aprimorado de volta para o seu idioma nativo para conferência",
+    seedModeAuto: "Auto",
+    seedModeFixed: "Fixo",
+    seedModeAutoTitle: "Sortear automaticamente após cada execução (e a cada item do lote)",
+    seedModeFixedTitle: "Seed fixo (mantém o mesmo valor entre execuções)",
+    seedRollNowTitle: "Sortear um novo seed agora",
+    seedUseImportedOriginal: "Usar seed original do trabalho ({0})",
+    seedAutoTag: "auto",
     enhancerSendImages: "Enviar imagens de referência para o LLM (Visão)",
     enhancerSendImagesHint: "Anexa imagens de entrada ao aprimorar prompts I2V/Edit; usa apenas texto se o modelo não suportar visão.",
     storyboardVisualBtn: "Storyboard",
@@ -6017,7 +6082,8 @@ const PARAM_LABEL_TRANSLATIONS: Record<Exclude<Language, "en">, Record<string, s
     "upscale model": "Modelo de upscale",
     "upscale target": "Alvo de upscale",
     "rife 50fps (post)": "RIFE 50fps (pós)",
-    "latent upscaler (stage 2)": "Latent upscaler (estágio 2)",
+    "latent upscaler (stage 2)": "Upscaler latente (estágio 2)",
+    "video quality (0-100, higher=better)": "Qualidade do vídeo (0-100, maior=melhor)",
     "video format": "Formato de vídeo",
     "video quality (crf, lower=better)": "Qualidade do vídeo (CRF, menor=melhor)",
     "diffusion model": "Modelo de difusão",

@@ -255,10 +255,15 @@ def transpile_v1_to_v2(
             p.setdefault("section", "Prompt")
             migrated.append(key)
 
+        elif director_nid and key == "image_size":
+            p.setdefault("widget", "aspect_ratio")
+            p.setdefault("section", "Generation")
+            migrated.append(key)
+
         elif director_nid and key in (
             "segments", "segment_seconds", "seconds", "fps",
             "global_prompt", "style", "subject_description",
-            "reference_mode", "enhance", "vl_preset", "image_size", "images",
+            "reference_mode", "enhance", "vl_preset", "images",
         ):
             # Handled declaratively by director_compiler.py at submit time
             migrated.append(key)
@@ -427,6 +432,18 @@ def transpile_v1_to_v2(
                 migrated.append(key)
 
         elif key in ("image_size", "video_size"):
+            raw_opts = p.get("options") or []
+            norm_opts = [
+                "auto" if re.match(r"^auto\b", str(o).strip(), re.I) else o
+                for o in raw_opts
+            ]
+            if norm_opts != raw_opts:
+                p["options"] = norm_opts
+            if isinstance(p.get("default"), str) and re.match(r"^auto\b", p["default"].strip(), re.I):
+                p["default"] = "auto"
+            p.setdefault("widget", "aspect_ratio")
+            p.setdefault("section", "Generation")
+
             pvr_nid = next(
                 (nid for nid, n in _iter_nodes(workflow_graph) if n.get("class_type") == "ComfyUI-PerfectVideoResolution"),
                 None,
@@ -616,6 +633,8 @@ def transpile_v1_to_v2(
                     migrated.append(key)
 
         elif key == "latent_upscaler":
+            p.setdefault("widget", "segmented")
+            p.setdefault("section", "Generation")
             prim_bool = next(
                 (nid for nid, n in _iter_nodes(workflow_graph)
                  if n.get("class_type") == "PrimitiveBoolean" and _is_literal(n.get("inputs") or {}, "value")),
@@ -638,6 +657,8 @@ def transpile_v1_to_v2(
                 migrated.append(key)
 
         elif key == "post_processing":
+            p.setdefault("widget", "segmented")
+            p.setdefault("section", "Post-processing")
             fe_nid = next(
                 (nid for nid, n in _iter_nodes(workflow_graph) if n.get("class_type") == "ForgeEnhance"),
                 None,
@@ -646,6 +667,10 @@ def transpile_v1_to_v2(
                 nid for nid, n in _iter_nodes(workflow_graph) if n.get("class_type") == "PixaromaSaveVideo"
             ]
             save_nid = save_nids[0] if len(save_nids) == 1 else None
+            vhs_nid = next(
+                (nid for nid, n in _iter_nodes(workflow_graph) if n.get("class_type") == "VHS_VideoCombine"),
+                None,
+            )
             if fe_nid:
                 patches = {}
                 for opt in p.get("options") or []:
@@ -662,8 +687,11 @@ def transpile_v1_to_v2(
                     else:
                         continue
                     node_patch: dict[str, Any] = {f"node:{fe_nid}:mode": mode_val}
+                    base_fps = 24 if "48fps" in low else 25
                     if save_nid and "RIFE" in mode_val:
-                        node_patch[f"node:{save_nid}:fps"] = 50
+                        node_patch[f"node:{save_nid}:fps"] = base_fps * 2
+                    if vhs_nid:
+                        node_patch[f"node:{vhs_nid}:frame_rate"] = base_fps * 2 if "RIFE" in mode_val else base_fps
                     patches[opt_s] = {"nodes": node_patch}
                 if patches:
                     p["option_patches"] = patches

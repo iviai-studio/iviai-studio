@@ -2959,6 +2959,40 @@ def _apply_declarative_v2_params(
                         ar = max(int(sm[1]), int(sm[2])) / min(int(sm[1]), int(sm[2])) if sm else 1.0
                         node_params[addr] = min(4096, round((float(gm[1]) * 1e6 * ar) ** 0.5))
 
+    # Sync VHS_VideoCombine frame_rate with fps * (2 if ForgeEnhance uses RIFE else 1)
+    fe_nid = next(
+        (nid for nid, n in workflow.items() if isinstance(n, dict) and n.get("class_type") == "ForgeEnhance"),
+        None,
+    )
+    if fe_nid:
+        fe_mode = str(node_params.get(f"{fe_nid}:mode") or (workflow[fe_nid].get("inputs") or {}).get("mode") or "")
+        rife_on = "rife" in fe_mode.lower()
+        fps_p = next((p for p in meta.parameters if isinstance(p, dict) and p.get("key") == "fps"), None)
+        if fps_p:
+            raw_fps = None
+            for addr in node_addresses(fps_p):
+                if addr in node_params:
+                    raw_fps = node_params[addr]
+                    break
+            if raw_fps is None:
+                raw_fps = job_params.get("fps", fps_p.get("default"))
+            try:
+                base_fps = int(float(raw_fps)) if raw_fps is not None else 0
+            except (TypeError, ValueError):
+                base_fps = 0
+            if base_fps > 0:
+                target_fps = base_fps * 2 if rife_on else base_fps
+                for nid, n in workflow.items():
+                    if not isinstance(n, dict):
+                        continue
+                    ct = n.get("class_type")
+                    if ct == "VHS_VideoCombine":
+                        node_params[f"{nid}:frame_rate"] = target_fps
+                    elif ct == "PixaromaSaveVideo":
+                        fps_inp = (n.get("inputs") or {}).get("fps")
+                        if not isinstance(fps_inp, list) or rife_on:
+                            node_params[f"{nid}:fps"] = target_fps
+
         json_splits = p.get("json_splits")
         if isinstance(json_splits, list) and json_splits:
             raw_split_val = None
@@ -3213,30 +3247,50 @@ async def _submit_single_job(
             pre_texts,
         )
 
+    extra_data_clean = dict(request.extra_data or {})
+    raw_seed_modes = extra_data_clean.pop("_seed_modes", None)
+    seed_modes: dict[str, str] = {}
+    if isinstance(raw_seed_modes, dict):
+        for sk, sv in raw_seed_modes.items():
+            mode_s = str(sv or "").strip().lower()
+            if mode_s in ("auto", "fixed"):
+                seed_modes[str(sk)] = mode_s
+
     resolved_seeds: dict[str, int] = {}
+    is_followup_batch_item = batch_index is not None and batch_index > 0
     for p in meta.parameters:
         if not isinstance(p, dict):
             continue
         pkey = p.get("key")
         if effective_role(p, bypass_group_names) != ROLE_RANDOM_SEED:
             continue
+        pkey_str = str(pkey) if pkey else ""
         seed_addrs = [a for a in node_addresses(p) if a in node_params]
         if not seed_addrs:
             nk = _param_node_key(p, meta)
             if nk and nk in node_params:
                 seed_addrs = [nk]
-        if not seed_addrs:
+        in_job_params = bool(pkey_str and pkey_str in job_params)
+        if not seed_addrs and not in_job_params:
             continue
+        raw_val = node_params[seed_addrs[0]] if seed_addrs else job_params[pkey_str]
         try:
-            seed_val = int(float(node_params[seed_addrs[0]]))
+            seed_val = int(float(raw_val))
         except (TypeError, ValueError):
             continue
-        if seed_val < 0:
+        should_roll = seed_val < 0 or (is_followup_batch_item and seed_modes.get(pkey_str) == "auto")
+        if should_roll:
             rand_seed = _random_seed_for_param(p)
             for addr in seed_addrs:
                 node_params[addr] = rand_seed
-            if pkey:
-                resolved_seeds[str(pkey)] = rand_seed
+            if in_job_params:
+                job_params[pkey_str] = rand_seed
+            if pkey_str:
+                resolved_seeds[pkey_str] = rand_seed
+                if is_followup_batch_item:
+                    raw_parameters[pkey_str] = rand_seed
+        elif pkey_str and seed_val >= 0:
+            resolved_seeds[pkey_str] = seed_val
     bypass: list[str] = []
     for group, ids in meta.bypass_groups.items():
         if str(job_params.pop(f"enable_{group}", "on")).lower() in ("off", "false", "0"):
@@ -3254,7 +3308,7 @@ async def _submit_single_job(
                         node_params[addr] = int(cur // div) if isinstance(cur, int) else (cur / div)
                 else:
                     node_params[addr] = spec
-    job_input: dict[str, Any] = {**request.extra_data, **job_params}
+    job_input: dict[str, Any] = {**extra_data_clean, **job_params}
     if bypass:
         job_input["bypass_nodes"] = bypass
     job_input["workflow"] = meta.remote_file or f"{meta.id}.json"
@@ -3445,6 +3499,8 @@ async def _submit_single_job(
     raw_prompt_str, expanded_prompt_str = _resolve_prompt_metadata(
         meta, raw_parameters, job_params, node_params
     )
+    if seed_modes:
+        inputs_record["seed_modes"] = seed_modes
     expanded_params_meta = {**job_params, **resolved_seeds}
     if expanded_prompt_str.strip():
         expanded_params_meta["prompt"] = expanded_prompt_str
