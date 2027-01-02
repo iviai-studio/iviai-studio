@@ -7,7 +7,6 @@ import {
   BatchRecord,
   EditorProjectLoadResponse,
   EditorProjectSummary,
-  EnhancerEngine,
   ForgeHubClient,
   ForgeHubSettings,
   ForgehubBridge,
@@ -44,6 +43,7 @@ import OutputsLibraryView from "./components/OutputsLibraryView";
 import OutputThumb, { isAudioFile, isVideoFile } from "./components/OutputThumb";
 import PromptTranslatorView, { type TranslatorDraft } from "./components/PromptTranslatorView";
 import RecipeForm from "./components/RecipeForm";
+import { usePromptEnhancer } from "./hooks/usePromptEnhancer";
 import SettingsDialog, { SettingsSection } from "./components/SettingsDialog";
 import Sidebar from "./components/Sidebar";
 import WorkflowDocDrawer from "./components/WorkflowDocDrawer";
@@ -696,7 +696,7 @@ export default function App() {
   const [studioInitialWorkflowId, setStudioInitialWorkflowId] = useState<string | null>(null);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | null>(null);
   const [chatEnabled, setChatEnabled] = useState(false);
-  const [defaultEnhancerEngine, setDefaultEnhancerEngine] = useState<EnhancerEngine>("qwenvl");
+  const promptEnhancer = usePromptEnhancer();
   const [promptTranslation, setPromptTranslation] = useState<PromptTranslation | null>(null);
   const [translatorDraft, setTranslatorDraft] = useState<TranslatorDraft | null>(null);
   const [translatorMounted, setTranslatorMounted] = useState(false);
@@ -1383,7 +1383,6 @@ export default function App() {
         if (s.app_version) setAppVersion(s.app_version);
         setEndpointId(s.runpod_endpoint_id);
         setChatEnabled(Boolean(s.chat_llm_url || s.chat_base_url));
-        setDefaultEnhancerEngine(s.enhancer_default_engine === "prompt_assist" ? "prompt_assist" : "qwenvl");
         setTranslatorNativeLang(s.translator_native_lang || "auto");
         setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
         setTranslatorGeminiModel(s.translator_gemini_model || "gemini-2.5-flash");
@@ -2652,6 +2651,14 @@ export default function App() {
 
   const execute = async () => {
     if (!workflow || submitBlocked) return;
+    const pendingEnh = promptEnhancer.getWorkflowPending(workflow.id);
+    if (pendingEnh.hasPending) {
+      const confirmMsg =
+        pendingEnh.runningCount > 0 ? t.enhancerExecuteRunningConfirm : t.enhancerExecuteReadyConfirm;
+      if (!window.confirm(confirmMsg)) {
+        return;
+      }
+    }
     const count = parseRepeatCount(repeatInput);
     if (String(count) !== repeatInput) setRepeatInput(String(count));
     if (batchConfirmThreshold > 0 && count >= batchConfirmThreshold) {
@@ -2693,16 +2700,6 @@ export default function App() {
           }
         } else if (v !== undefined) {
           params[p.key] = v;
-        }
-      }
-      const enhanceKey = firstWithRole(workflow.parameters, "enhancer_toggle")?.key;
-      const hasEnhanceParam = enhanceKey !== undefined;
-      if (hasEnhanceParam && params[enhanceKey] !== false && params[enhanceKey] !== "off") {
-        const chosenEngine =
-          (typeof values.enhance_engine === "string" && values.enhance_engine) ||
-          (chatEnabled ? defaultEnhancerEngine : "qwenvl");
-        if (chosenEngine === "prompt_assist" && chatEnabled) {
-          params.enhance_engine = "prompt_assist";
         }
       }
       const preset = presetInPrompt(String(params.prompt ?? ""));
@@ -3780,7 +3777,7 @@ export default function App() {
                   dataDirVersion={dataDirVersion}
                   wildcardsVersion={wildcardsVersion}
                   chatEnabled={chatEnabled}
-                  defaultEnhancerEngine={defaultEnhancerEngine}
+                  promptEnhancer={promptEnhancer}
                   promptTranslation={promptTranslation}
                   onPromptTranslationChange={(pt) => {
                     setPromptTranslation(pt);
@@ -3790,10 +3787,6 @@ export default function App() {
                     }
                   }}
                   onOpenTranslator={() => setAppMode("translate")}
-                  onOpenLlmSettings={() => {
-                    setSettingsInitialSection("llm");
-                    setSettingsOpen(true);
-                  }}
                   onOpenWildcards={(prefix) => {
                     setWildcardsInitialPrefix(prefix || "");
                     setWildcardsInitialDraft("");
@@ -4108,7 +4101,6 @@ export default function App() {
           setEndpointId(epId);
           if (s) {
             setChatEnabled(Boolean(s.chat_llm_url || s.chat_base_url));
-            setDefaultEnhancerEngine(s.enhancer_default_engine === "prompt_assist" ? "prompt_assist" : "qwenvl");
             setTranslatorNativeLang(s.translator_native_lang || "auto");
             setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
             setTranslatorGeminiModel(s.translator_gemini_model || "gemini-2.5-flash");

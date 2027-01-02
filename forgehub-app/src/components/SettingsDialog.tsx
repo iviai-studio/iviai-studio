@@ -22,7 +22,6 @@ import appPackage from "../../package.json";
 import type {
   BrowserLaunchMode,
   DataDirSource,
-  EnhancerEngine,
   ForgeHubClient,
   ForgeHubSettings,
   ForgehubBridge,
@@ -75,7 +74,6 @@ interface SavedSnapshot {
   comfyCloudRemoteCleanup: RemoteMediaCleanup;
   llmUrl: string;
   llmModel: string;
-  enhancerDefaultEngine: EnhancerEngine;
   enhancerSendImages: boolean;
   s3Mode: RunpodS3Mode;
   s3Endpoint: string;
@@ -174,7 +172,6 @@ export default function SettingsDialog({
   const [llmModel, setLlmModel] = useState("");
   const [llmKey, setLlmKey] = useState("");
   const [llmKeySet, setLlmKeySet] = useState(false);
-  const [enhancerDefaultEngine, setEnhancerDefaultEngine] = useState<EnhancerEngine>("qwenvl");
   const [enhancerSendImages, setEnhancerSendImages] = useState(true);
   const [translatorNativeLang, setTranslatorNativeLang] = useState("auto");
   const [translatorProvider, setTranslatorProvider] = useState<TranslatorProvider>("google_free");
@@ -291,7 +288,6 @@ export default function SettingsDialog({
     comfyCloudRemoteCleanup: "off",
     llmUrl: "",
     llmModel: "",
-    enhancerDefaultEngine: "qwenvl",
     enhancerSendImages: true,
     s3Mode: "auto",
     s3Endpoint: "",
@@ -502,10 +498,7 @@ export default function SettingsDialog({
     setLlmModel(s.chat_llm_model);
     setLlmKeySet(s.chat_llm_key_set);
     setLlmKey("");
-    const loadedDefaultEngine: EnhancerEngine =
-      s.enhancer_default_engine === "prompt_assist" ? "prompt_assist" : "qwenvl";
     const loadedSendImages = s.enhancer_send_images !== false;
-    setEnhancerDefaultEngine(loadedDefaultEngine);
     setEnhancerSendImages(loadedSendImages);
     setTranslatorNativeLang(s.translator_native_lang || "auto");
     setTranslatorProvider((s.translator_provider as TranslatorProvider) || "google_free");
@@ -578,7 +571,6 @@ export default function SettingsDialog({
       comfyCloudRemoteCleanup: loadedRemoteCleanup,
       llmUrl: resolvedLlmUrl,
       llmModel: s.chat_llm_model,
-      enhancerDefaultEngine: loadedDefaultEngine,
       enhancerSendImages: loadedSendImages,
       s3Mode: s.runpod_s3_mode ?? "auto",
       s3Endpoint: s.runpod_s3_endpoint ?? "",
@@ -996,7 +988,6 @@ export default function SettingsDialog({
   const llmDirty =
     llmUrl !== savedSnapshot.llmUrl ||
     llmModel !== savedSnapshot.llmModel ||
-    enhancerDefaultEngine !== savedSnapshot.enhancerDefaultEngine ||
     enhancerSendImages !== savedSnapshot.enhancerSendImages ||
     Boolean(llmKey);
 
@@ -1101,7 +1092,6 @@ export default function SettingsDialog({
         chat_llm_url: llmUrl,
         chat_llm_model: llmModel,
         chat_llm_key: llmKey || undefined,
-        enhancer_default_engine: enhancerDefaultEngine,
         enhancer_send_images: enhancerSendImages,
         translator_native_lang: translatorNativeLang,
         translator_provider: translatorProvider,
@@ -1186,7 +1176,6 @@ export default function SettingsDialog({
         comfyCloudRemoteCleanup: savedRemoteCleanup,
         llmUrl,
         llmModel,
-        enhancerDefaultEngine,
         enhancerSendImages,
         s3Mode: s.runpod_s3_mode ?? "auto",
         s3Endpoint: s.runpod_s3_endpoint ?? "",
@@ -3023,22 +3012,6 @@ export default function SettingsDialog({
                 </div>
 
                 <div className="space-y-3 border-t border-border pt-3">
-                  <div>
-                    <Label>{t.enhancerDefaultEngine}</Label>
-                    <Select
-                      value={enhancerDefaultEngine}
-                      onChange={(e) =>
-                        setEnhancerDefaultEngine(
-                          e.target.value === "prompt_assist" ? "prompt_assist" : "qwenvl"
-                        )
-                      }
-                    >
-                      <option value="qwenvl">{t.enhancerModeQwenvl}</option>
-                      <option value="prompt_assist">{t.enhancerModeLlm}</option>
-                    </Select>
-                    <div className="mt-1 text-[10px] text-muted">{t.enhancerDefaultEngineHint}</div>
-                  </div>
-
                   <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-bg-elev/40 px-3 py-2.5">
                     <div>
                       <div className="text-[12px] font-medium text-text">{t.enhancerSendImages}</div>

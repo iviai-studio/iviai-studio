@@ -120,17 +120,54 @@ export interface Translations {
   secPost: string;
   secParameters: string;
   enhancerBadge: string;
-  enhancerBadgeLlm: string;
-  enhancerModeOff: string;
-  enhancerModeQwenvl: string;
-  enhancerModeLlm: string;
-  enhancerModeLlmUnavailable: string;
   enhancerPreviewBtn: string;
   enhancerPreviewing: string;
-  enhancerDefaultEngine: string;
-  enhancerDefaultEngineHint: string;
+  enhancerAutoDisabledNote: string;
+  enhancerCancel: string;
+  enhancerRunningStatus: string;
+  enhancerReadyTitle: string;
+  enhancerConflictWarning: string;
+  enhancerOriginalLabel: string;
+  enhancerSuggestedLabel: string;
+  enhancerApplyBtn: string;
+  enhancerAppendBtn: string;
+  enhancerRetryBtn: string;
+  enhancerDiscardBtn: string;
+  enhancerRestoreOriginalBtn: string;
+  enhancerViewOriginalBtn: string;
+  enhancerHideOriginalBtn: string;
+  enhancerRestoredOriginalLabel: string;
+  enhancerPendingBannerRunning: string;
+  enhancerPendingBannerReady: string;
+  enhancerExecuteRunningConfirm: string;
+  enhancerExecuteReadyConfirm: string;
   enhancerSendImages: string;
   enhancerSendImagesHint: string;
+  storyboardVisualBtn: string;
+  storyboardRawTextBtn: string;
+  storyboardTitle: string;
+  storyboardTitleLtx: string;
+  storyboardSceneSingular: string;
+  storyboardScenePlural: string;
+  storyboardEach: string;
+  storyboardAuto: string;
+  storyboardAddScene: string;
+  storyboardSceneBadge: string;
+  storyboardScenePlaceholder: string;
+  storyboardDurationTitle: string;
+  storyboardMoveUp: string;
+  storyboardMoveDown: string;
+  storyboardRemoveScene: string;
+  storyboardReplaceKeyframe: string;
+  storyboardUploadKeyframe: string;
+  storyboardPickKeyframe: string;
+  storyboardClearKeyframe: string;
+  storyboardEnhanceAllBtn: string;
+  storyboardEnhanceSceneBtn: string;
+  storyboardEnhanceAllRunning: string;
+  storyboardAllReadyTitle: string;
+  storyboardAllApplyBtn: string;
+  storyboardRestoreAllBtn: string;
   translatorBtn: string;
   translatorTitle: string;
   balancesRefreshTitle: string;
@@ -1290,17 +1327,54 @@ export const translations: Record<Language, Translations> = {
     secPost: "Post-processing",
     secParameters: "Parameters",
     enhancerBadge: "prompt goes through QwenVL-Mod",
-    enhancerBadgeLlm: "prompt goes through Prompt Assist (LLM)",
-    enhancerModeOff: "Off",
-    enhancerModeQwenvl: "QwenVL (Worker)",
-    enhancerModeLlm: "Prompt Assist (LLM)",
-    enhancerModeLlmUnavailable: "Configure an LLM in Settings → Prompt Assist to enable",
     enhancerPreviewBtn: "Enhance",
     enhancerPreviewing: "Enhancing…",
-    enhancerDefaultEngine: "Default enhancer engine",
-    enhancerDefaultEngineHint: "Choose whether workflows with an Enhancer default to QwenVL on the worker or Prompt Assist (LLM).",
+    enhancerAutoDisabledNote: "Worker QwenVL was turned off automatically after manual Enhance to avoid double-enhancing — re-enable if desired.",
+    enhancerCancel: "Cancel",
+    enhancerRunningStatus: "Enhancing prompt… ({0}s)",
+    enhancerReadyTitle: "Enhancement ready",
+    enhancerConflictWarning: "You edited the prompt while enhancement was running.",
+    enhancerOriginalLabel: "Original sent",
+    enhancerSuggestedLabel: "Suggested (editable)",
+    enhancerApplyBtn: "Apply",
+    enhancerAppendBtn: "Append",
+    enhancerRetryBtn: "Retry",
+    enhancerDiscardBtn: "Discard",
+    enhancerRestoreOriginalBtn: "Restore original",
+    enhancerViewOriginalBtn: "View original",
+    enhancerHideOriginalBtn: "Hide original",
+    enhancerRestoredOriginalLabel: "Original before enhance",
+    enhancerPendingBannerRunning: "Prompt enhancement running ({0}s)…",
+    enhancerPendingBannerReady: "Prompt enhancement ready for review",
+    enhancerExecuteRunningConfirm: "A prompt enhancement is still running. Execute the job with the current prompt anyway?",
+    enhancerExecuteReadyConfirm: "A prompt enhancement suggestion is ready for review and has not been applied yet. Execute with the current prompt anyway?",
     enhancerSendImages: "Send reference images to LLM (Vision)",
     enhancerSendImagesHint: "Attach input images when enhancing I2V/Edit prompts; falls back to text-only if the model doesn't support vision.",
+    storyboardVisualBtn: "Storyboard",
+    storyboardRawTextBtn: "Raw Text",
+    storyboardTitle: "Storyboard",
+    storyboardTitleLtx: "LTX Storyboard",
+    storyboardSceneSingular: "scene",
+    storyboardScenePlural: "scenes",
+    storyboardEach: "each",
+    storyboardAuto: "auto",
+    storyboardAddScene: "Add scene",
+    storyboardSceneBadge: "Scene",
+    storyboardScenePlaceholder: "Describe scene #{0}...",
+    storyboardDurationTitle: "Scene duration in seconds (blank = even split)",
+    storyboardMoveUp: "Move up",
+    storyboardMoveDown: "Move down",
+    storyboardRemoveScene: "Remove scene",
+    storyboardReplaceKeyframe: "Replace keyframe from disk",
+    storyboardUploadKeyframe: "Upload keyframe from disk",
+    storyboardPickKeyframe: "Pick image or video frame from Outputs",
+    storyboardClearKeyframe: "Clear keyframe",
+    storyboardEnhanceAllBtn: "Enhance storyboard",
+    storyboardEnhanceSceneBtn: "Enhance scene",
+    storyboardEnhanceAllRunning: "Enhancing full storyboard… ({0}s)",
+    storyboardAllReadyTitle: "Storyboard enhancement ready",
+    storyboardAllApplyBtn: "Apply all",
+    storyboardRestoreAllBtn: "Restore original storyboard",
     translatorBtn: "Translate",
     translatorTitle: "Prompt Translator",
     balancesRefreshTitle: "Refresh balances",
@@ -2438,17 +2512,54 @@ export const translations: Record<Language, Translations> = {
     secPost: "Post-processing",
     secParameters: "Parametri",
     enhancerBadge: "il prompt passa da QwenVL-Mod",
-    enhancerBadgeLlm: "il prompt passa da Assist prompt (LLM)",
-    enhancerModeOff: "Off",
-    enhancerModeQwenvl: "QwenVL (Worker)",
-    enhancerModeLlm: "Assist prompt (LLM)",
-    enhancerModeLlmUnavailable: "Configura un LLM in Impostazioni → Assist prompt per attivarlo",
     enhancerPreviewBtn: "Migliora",
     enhancerPreviewing: "Miglioramento…",
-    enhancerDefaultEngine: "Motore enhancer predefinito",
-    enhancerDefaultEngineHint: "Scegli se i workflow con Enhancer usano di default QwenVL sul worker oppure Assist prompt (LLM).",
+    enhancerAutoDisabledNote: "QwenVL del worker è stato disattivato automaticamente dopo Migliora manuale per evitare un doppio miglioramento — riattivalo se vuoi.",
+    enhancerCancel: "Annulla",
+    enhancerRunningStatus: "Miglioramento prompt… ({0}s)",
+    enhancerReadyTitle: "Miglioramento pronto",
+    enhancerConflictWarning: "Hai modificato il prompt mentre il miglioramento era in corso.",
+    enhancerOriginalLabel: "Originale inviato",
+    enhancerSuggestedLabel: "Suggerito (modificabile)",
+    enhancerApplyBtn: "Applica",
+    enhancerAppendBtn: "Aggiungi in coda",
+    enhancerRetryBtn: "Riprova",
+    enhancerDiscardBtn: "Scarta",
+    enhancerRestoreOriginalBtn: "Ripristina originale",
+    enhancerViewOriginalBtn: "Vedi originale",
+    enhancerHideOriginalBtn: "Nascondi originale",
+    enhancerRestoredOriginalLabel: "Originale prima del miglioramento",
+    enhancerPendingBannerRunning: "Miglioramento prompt in corso ({0}s)…",
+    enhancerPendingBannerReady: "Miglioramento prompt pronto per la revisione",
+    enhancerExecuteRunningConfirm: "Un miglioramento del prompt è ancora in corso. Eseguire comunque il job con il prompt attuale?",
+    enhancerExecuteReadyConfirm: "C'è un suggerimento di miglioramento non ancora applicato. Eseguire comunque con il prompt attuale?",
     enhancerSendImages: "Invia immagini di riferimento all'LLM (Vision)",
     enhancerSendImagesHint: "Allega le immagini di input per migliorare prompt I2V/Edit; usa solo testo se il modello non supporta vision.",
+    storyboardVisualBtn: "Storyboard",
+    storyboardRawTextBtn: "Testo grezzo",
+    storyboardTitle: "Storyboard",
+    storyboardTitleLtx: "Storyboard LTX",
+    storyboardSceneSingular: "scena",
+    storyboardScenePlural: "scene",
+    storyboardEach: "ciascuna",
+    storyboardAuto: "auto",
+    storyboardAddScene: "Aggiungi scena",
+    storyboardSceneBadge: "Scena",
+    storyboardScenePlaceholder: "Descrivi la scena #{0}...",
+    storyboardDurationTitle: "Durata scena in secondi (vuoto = divisione uniforme)",
+    storyboardMoveUp: "Sposta su",
+    storyboardMoveDown: "Sposta giù",
+    storyboardRemoveScene: "Rimuovi scena",
+    storyboardReplaceKeyframe: "Sostituisci keyframe da disco",
+    storyboardUploadKeyframe: "Carica keyframe da disco",
+    storyboardPickKeyframe: "Scegli immagine o fotogramma da Output",
+    storyboardClearKeyframe: "Rimuovi keyframe",
+    storyboardEnhanceAllBtn: "Migliora storyboard",
+    storyboardEnhanceSceneBtn: "Migliora scena",
+    storyboardEnhanceAllRunning: "Miglioramento storyboard… ({0}s)",
+    storyboardAllReadyTitle: "Miglioramento storyboard pronto",
+    storyboardAllApplyBtn: "Applica tutto",
+    storyboardRestoreAllBtn: "Ripristina storyboard originale",
     translatorBtn: "Traduci",
     translatorTitle: "Traduttore Prompt",
     balancesRefreshTitle: "Aggiorna saldi",
@@ -3586,17 +3697,54 @@ export const translations: Record<Language, Translations> = {
     secPost: "Post-procesado",
     secParameters: "Parámetros",
     enhancerBadge: "el prompt pasa por QwenVL-Mod",
-    enhancerBadgeLlm: "el prompt pasa por Asistente de prompt (LLM)",
-    enhancerModeOff: "Off",
-    enhancerModeQwenvl: "QwenVL (Worker)",
-    enhancerModeLlm: "Asistente de prompt (LLM)",
-    enhancerModeLlmUnavailable: "Configura un LLM en Ajustes → Asistente de prompt para activarlo",
     enhancerPreviewBtn: "Mejorar",
     enhancerPreviewing: "Mejorando…",
-    enhancerDefaultEngine: "Motor enhancer predeterminado",
-    enhancerDefaultEngineHint: "Elige si los workflows con Enhancer usan por defecto QwenVL en el worker o Asistente de prompt (LLM).",
+    enhancerAutoDisabledNote: "QwenVL del worker se desactivó automáticamente tras usar Mejorar manual para evitar doble mejora — reactívalo si lo deseas.",
+    enhancerCancel: "Cancelar",
+    enhancerRunningStatus: "Mejorando prompt… ({0}s)",
+    enhancerReadyTitle: "Mejora lista",
+    enhancerConflictWarning: "Editaste el prompt mientras la mejora estaba en curso.",
+    enhancerOriginalLabel: "Original enviado",
+    enhancerSuggestedLabel: "Sugerido (editable)",
+    enhancerApplyBtn: "Aplicar",
+    enhancerAppendBtn: "Añadir al final",
+    enhancerRetryBtn: "Reintentar",
+    enhancerDiscardBtn: "Descartar",
+    enhancerRestoreOriginalBtn: "Restaurar original",
+    enhancerViewOriginalBtn: "Ver original",
+    enhancerHideOriginalBtn: "Ocultar original",
+    enhancerRestoredOriginalLabel: "Original antes de mejorar",
+    enhancerPendingBannerRunning: "Mejora de prompt en curso ({0}s)…",
+    enhancerPendingBannerReady: "Mejora de prompt lista para revisar",
+    enhancerExecuteRunningConfirm: "Una mejora de prompt aún está en curso. ¿Ejecutar igualmente con el prompt actual?",
+    enhancerExecuteReadyConfirm: "Hay una sugerencia de mejora lista sin aplicar. ¿Ejecutar igualmente con el prompt actual?",
     enhancerSendImages: "Enviar imágenes de referencia al LLM (Visión)",
     enhancerSendImagesHint: "Adjunta imágenes de entrada al mejorar prompts I2V/Edit; usa solo texto si el modelo no soporta visión.",
+    storyboardVisualBtn: "Storyboard",
+    storyboardRawTextBtn: "Texto sin formato",
+    storyboardTitle: "Storyboard",
+    storyboardTitleLtx: "Storyboard LTX",
+    storyboardSceneSingular: "escena",
+    storyboardScenePlural: "escenas",
+    storyboardEach: "c/u",
+    storyboardAuto: "auto",
+    storyboardAddScene: "Añadir escena",
+    storyboardSceneBadge: "Escena",
+    storyboardScenePlaceholder: "Describe la escena #{0}...",
+    storyboardDurationTitle: "Duración de la escena en segundos (vacío = división uniforme)",
+    storyboardMoveUp: "Subir",
+    storyboardMoveDown: "Bajar",
+    storyboardRemoveScene: "Eliminar escena",
+    storyboardReplaceKeyframe: "Reemplazar fotograma clave desde disco",
+    storyboardUploadKeyframe: "Subir fotograma clave desde disco",
+    storyboardPickKeyframe: "Elegir imagen o fotograma de Salidas",
+    storyboardClearKeyframe: "Quitar fotograma clave",
+    storyboardEnhanceAllBtn: "Mejorar storyboard",
+    storyboardEnhanceSceneBtn: "Mejorar escena",
+    storyboardEnhanceAllRunning: "Mejorando storyboard… ({0}s)",
+    storyboardAllReadyTitle: "Mejora del storyboard lista",
+    storyboardAllApplyBtn: "Aplicar todo",
+    storyboardRestoreAllBtn: "Restaurar storyboard original",
     translatorBtn: "Traducir",
     translatorTitle: "Traductor de Prompts",
     balancesRefreshTitle: "Actualizar saldos",
@@ -4734,17 +4882,54 @@ export const translations: Record<Language, Translations> = {
     secPost: "Pós-processamento",
     secParameters: "Parâmetros",
     enhancerBadge: "o prompt passa pelo QwenVL-Mod",
-    enhancerBadgeLlm: "o prompt passa pelo Assistente de Prompt (LLM)",
-    enhancerModeOff: "Desligado",
-    enhancerModeQwenvl: "QwenVL (Worker)",
-    enhancerModeLlm: "Assistente de Prompt (LLM)",
-    enhancerModeLlmUnavailable: "Configure um LLM em Configurações → Assistente de Prompt para habilitar",
     enhancerPreviewBtn: "Aprimorar",
     enhancerPreviewing: "Aprimorando…",
-    enhancerDefaultEngine: "Motor padrão do aprimorador",
-    enhancerDefaultEngineHint: "Escolha se os workflows com aprimorador usam por padrão o QwenVL no worker ou o Assistente de Prompt (LLM).",
+    enhancerAutoDisabledNote: "O QwenVL do worker foi desligado automaticamente após usar o Aprimorar manual para evitar duplo aprimoramento — religue se desejar.",
+    enhancerCancel: "Cancelar",
+    enhancerRunningStatus: "Aprimorando prompt… ({0}s)",
+    enhancerReadyTitle: "Sugestão pronta",
+    enhancerConflictWarning: "Você editou o prompt enquanto o aprimorador rodava.",
+    enhancerOriginalLabel: "Original enviado",
+    enhancerSuggestedLabel: "Sugestão aprimorada (editável)",
+    enhancerApplyBtn: "Aplicar",
+    enhancerAppendBtn: "Anexar ao final",
+    enhancerRetryBtn: "Tentar novamente",
+    enhancerDiscardBtn: "Descartar",
+    enhancerRestoreOriginalBtn: "Restaurar original",
+    enhancerViewOriginalBtn: "Ver original",
+    enhancerHideOriginalBtn: "Ocultar original",
+    enhancerRestoredOriginalLabel: "Original antes do aprimoramento",
+    enhancerPendingBannerRunning: "Aprimoramento de prompt em andamento ({0}s)…",
+    enhancerPendingBannerReady: "Sugestão de aprimoramento pronta para revisão",
+    enhancerExecuteRunningConfirm: "Há um aprimoramento de prompt em andamento. Deseja executar o job com o prompt atual mesmo assim?",
+    enhancerExecuteReadyConfirm: "Há uma sugestão de aprimoramento pronta que ainda não foi aplicada. Deseja executar com o prompt atual mesmo assim?",
     enhancerSendImages: "Enviar imagens de referência para o LLM (Visão)",
     enhancerSendImagesHint: "Anexa imagens de entrada ao aprimorar prompts I2V/Edit; usa apenas texto se o modelo não suportar visão.",
+    storyboardVisualBtn: "Storyboard",
+    storyboardRawTextBtn: "Texto bruto",
+    storyboardTitle: "Storyboard",
+    storyboardTitleLtx: "Storyboard LTX",
+    storyboardSceneSingular: "cena",
+    storyboardScenePlural: "cenas",
+    storyboardEach: "cada",
+    storyboardAuto: "auto",
+    storyboardAddScene: "Adicionar cena",
+    storyboardSceneBadge: "Cena",
+    storyboardScenePlaceholder: "Descreva a cena #{0}...",
+    storyboardDurationTitle: "Duração da cena em segundos (vazio = divisão igual)",
+    storyboardMoveUp: "Mover para cima",
+    storyboardMoveDown: "Mover para baixo",
+    storyboardRemoveScene: "Remover cena",
+    storyboardReplaceKeyframe: "Substituir keyframe do disco",
+    storyboardUploadKeyframe: "Enviar keyframe do disco",
+    storyboardPickKeyframe: "Escolher imagem ou frame de Outputs",
+    storyboardClearKeyframe: "Remover keyframe",
+    storyboardEnhanceAllBtn: "Aprimorar storyboard",
+    storyboardEnhanceSceneBtn: "Aprimorar cena",
+    storyboardEnhanceAllRunning: "Aprimorando storyboard completo… ({0}s)",
+    storyboardAllReadyTitle: "Sugestão de storyboard pronta",
+    storyboardAllApplyBtn: "Aplicar tudo",
+    storyboardRestoreAllBtn: "Restaurar storyboard original",
     translatorBtn: "Traduzir",
     translatorTitle: "Tradutor de Prompts",
     balancesRefreshTitle: "Atualizar saldos",
@@ -5799,3 +5984,82 @@ export const LangContext = createContext<LangCtx>({ lang: "en", setLang: () => {
 
 export const useLang = () => useContext(LangContext);
 export const useT = (): Translations => translations[useLang().lang] ?? translations.en;
+
+const PARAM_LABEL_TRANSLATIONS: Record<Exclude<Language, "en">, Record<string, string>> = {
+  pt: {
+    "global prompt": "Prompt global",
+    "segment prompts (one per still, | separated)": "Prompts por cena (um por imagem, separados por |)",
+    "seconds per segment (comma list, empty = even split of duration)": "Segundos por cena (lista por vírgula, vazio = divisão igual)",
+    "keyframe stills (one per segment, in order)": "Keyframes (um por cena, em ordem)",
+    "qwenvl enhance": "Aprimorador QwenVL",
+    "enhancer qwenvl": "Aprimorador QwenVL",
+    "enhancer preset": "Preset do aprimorador",
+    "enhancer preset (i2v/t2v)": "Preset do aprimorador (I2V/T2V)",
+    "camera preset": "Preset de câmera",
+    "total duration (s)": "Duração total (s)",
+    "duration (seconds)": "Duração (segundos)",
+    "duration / qwenvl preset": "Duração / preset QwenVL",
+    "mode": "Modo",
+    "resolution": "Resolução",
+    "video style": "Estilo do vídeo",
+    "image (optional — omit for t2v)": "Imagem (opcional — omita para T2V)",
+    "first / last frame": "Primeiro / último frame",
+    "upscale model": "Modelo de upscale",
+    "upscale target": "Alvo de upscale",
+    "rife 50fps (post)": "RIFE 50fps (pós)",
+    "latent upscaler (stage 2)": "Latent upscaler (estágio 2)",
+    "video format": "Formato de vídeo",
+    "video quality (crf, lower=better)": "Qualidade do vídeo (CRF, menor=melhor)",
+    "diffusion model": "Modelo de difusão",
+    "pass 1 resolution (~0.4 mp draft)": "Resolução Pass 1 (rascunho ~0.4 MP)",
+    "pass 2 final resolution": "Resolução final Pass 2",
+    "latent upscaler sharpness (1=faithful, 6=sharpest)": "Nitidez do Latent Upscaler (1=fiel, 6=mais nítido)",
+    "style lora": "LoRA de estilo",
+    "lora model": "Modelo LoRA",
+    "lora strength": "Força do LoRA",
+    "film grain": "Granulação (Film Grain)",
+    "film grain intensity": "Intensidade da granulação",
+    "use start frame (i2v / fl2v guide)": "Usar frame inicial (guia I2V / FL2V)",
+    "start frame image (frame 0)": "Imagem do frame inicial (frame 0)",
+    "use end frame (last frame / fl2v guide)": "Usar frame final (guia Last Frame / FL2V)",
+    "end frame image (last frame, frame -1)": "Imagem do frame final (frame -1)",
+    "reference images (max 3: <picture 1..3>)": "Imagens de referência (máx. 3: <Picture 1..3>)",
+    "reference video (optional: <video 1>)": "Vídeo de referência (opcional: <Video 1>)",
+    "reference audio (optional: <audio 1>)": "Áudio de referência (opcional: <Audio 1>)",
+  },
+  it: {
+    "global prompt": "Prompt globale",
+    "qwenvl enhance": "Miglioramento QwenVL",
+    "enhancer qwenvl": "Miglioramento QwenVL",
+    "enhancer preset": "Preset enhancer",
+    "enhancer preset (i2v/t2v)": "Preset enhancer (I2V/T2V)",
+    "total duration (s)": "Durata totale (s)",
+    "duration (seconds)": "Durata (secondi)",
+    "mode": "Modalità",
+    "resolution": "Risoluzione",
+    "video style": "Stile video",
+    "video format": "Formato video",
+    "video quality (crf, lower=better)": "Qualità video (CRF, minore=meglio)",
+  },
+  es: {
+    "global prompt": "Prompt global",
+    "qwenvl enhance": "Mejorador QwenVL",
+    "enhancer qwenvl": "Mejorador QwenVL",
+    "enhancer preset": "Preset del mejorador",
+    "enhancer preset (i2v/t2v)": "Preset del mejorador (I2V/T2V)",
+    "total duration (s)": "Duración total (s)",
+    "duration (seconds)": "Duración (segundos)",
+    "mode": "Modo",
+    "resolution": "Resolución",
+    "video style": "Estilo de video",
+    "video format": "Formato de video",
+    "video quality (crf, lower=better)": "Calidad de video (CRF, menor=mejor)",
+  },
+};
+
+export function localizeParamLabel(rawLabel: string, lang: Language): string {
+  if (!rawLabel || lang === "en") return rawLabel;
+  const dict = PARAM_LABEL_TRANSLATIONS[lang];
+  if (!dict) return rawLabel;
+  return dict[rawLabel.trim().toLowerCase()] ?? rawLabel;
+}

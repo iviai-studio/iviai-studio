@@ -225,6 +225,11 @@ async def enhance_prompt(
         style=style,
         has_images=has_images,
     )
+    if "[[FH" in raw_prompt:
+        system_prompt += (
+            "\n\nIMPORTANT: Preserve all [[FHn]] placeholder tokens (such as [[FH0]], [[FH1]]) "
+            "verbatim in their appropriate positions — do not translate, alter, or remove them."
+        )
     user_message = _build_user_message(
         raw_prompt,
         vl_preset=vl_preset,
@@ -249,3 +254,200 @@ async def enhance_prompt(
     if not cleaned:
         raise RuntimeError("Prompt Assist returned an empty enhanced prompt.")
     return EnhanceResult(prompt=cleaned, used_vision=used_vision, warning=warning)
+
+
+@dataclass
+class StoryboardEnhanceResult:
+    global_prompt: str | None
+    scenes: list[str]
+    used_vision: bool = False
+    warning: str | None = None
+
+
+def _parse_storyboard_json(raw: str, expected_count: int) -> tuple[str | None, list[str]]:
+    import json
+
+    cleaned = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S | re.I).strip()
+    cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
+    cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        try:
+            data = json.loads(cleaned[start : end + 1])
+            if isinstance(data, dict):
+                raw_scenes = data.get("scenes")
+                if not isinstance(raw_scenes, list):
+                    raw_scenes = data.get("segments")
+                if isinstance(raw_scenes, list) and len(raw_scenes) == expected_count:
+                    g_val = data.get("global_prompt")
+                    g_str = str(g_val).strip() if isinstance(g_val, str) else None
+                    s_list = [clean_enhanced_prompt(str(x or "")) for x in raw_scenes]
+                    if all(s_list):
+                        return g_str, s_list
+        except (ValueError, TypeError):
+            pass
+
+    lines = [clean_enhanced_prompt(line) for line in cleaned.splitlines() if line.strip()]
+    if len(lines) == expected_count:
+        return None, lines
+
+    raise RuntimeError(
+        f"Prompt Assist did not return valid storyboard JSON for {expected_count} scene(s)."
+    )
+
+
+async def enhance_storyboard_scene(
+    meta: WorkflowMeta,
+    *,
+    scene_index: int,
+    scene_prompt: str,
+    global_prompt: str = "",
+    prev_scene_prompt: str = "",
+    next_scene_prompt: str = "",
+    scene_seconds: str | int | float | None = None,
+    vl_preset: str = "",
+    style: str = "",
+    images: list[str] | None = None,
+    use_vision: bool | None = None,
+    model: str = "",
+) -> StoryboardEnhanceResult:
+    """Enhance a single storyboard scene with read-only global & neighbor context."""
+    send_images = SETTINGS.enhancer_send_images if use_vision is None else bool(use_vision)
+    active_images = list(images or []) if send_images else []
+    has_images = bool(active_images)
+
+    nsfw_note = (
+        " Uncensored/adult content is permitted; describe naturally without refusal or euphemisms."
+        if "nsfw" in (vl_preset or "").lower()
+        else ""
+    )
+    system_prompt = (
+        "You are an expert multi-scene video storyboard prompt enhancer for LTX 2.5 / MiniMax H3 Director. "
+        "Enhance ONLY the target scene into a vivid, concise English shot description (action, camera motion, "
+        "expression/physics, transitions, and matching synchronized audio/ambience) that fits seamlessly with the "
+        "Global Style/Mood and neighboring scenes."
+        f"{nsfw_note} "
+        "Output ONLY the enhanced English prompt for the target scene — no scene number, no JSON, no preamble, no quotes."
+    )
+    if "[[FH" in scene_prompt:
+        system_prompt += (
+            "\n\nIMPORTANT: Preserve all [[FHn]] placeholder tokens verbatim in their appropriate positions."
+        )
+
+    ctx_lines: list[str] = []
+    if vl_preset:
+        ctx_lines.append(f"Preset: {vl_preset}")
+    if style and style.lower() != "none":
+        ctx_lines.append(f"Style: {style}")
+    if global_prompt.strip():
+        ctx_lines.append(f"Global prompt (context only — do NOT repeat verbatim): {global_prompt.strip()}")
+    if prev_scene_prompt.strip():
+        ctx_lines.append(f"Previous scene (Scene #{scene_index}, context only): {prev_scene_prompt.strip()}")
+    if next_scene_prompt.strip():
+        ctx_lines.append(f"Next scene (Scene #{scene_index + 2}, context only): {next_scene_prompt.strip()}")
+    if scene_seconds not in (None, ""):
+        ctx_lines.append(f"Target scene duration: {scene_seconds}s")
+    if has_images:
+        ctx_lines.append("Target scene keyframe image is attached — ground visual details in it.")
+
+    user_message = (
+        "\n".join(ctx_lines)
+        + f"\n\nTarget scene (Scene #{scene_index + 1}) to enhance:\n{scene_prompt.strip() or '(describe motion and audio from the attached keyframe)'}"
+    ).strip()
+
+    content, used_vision, warning = await CHAT_PROXY.complete_llm(
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_message},
+        ],
+        images=active_images,
+        model=model,
+        temperature=0.7,
+    )
+    cleaned = clean_enhanced_prompt(content)
+    if not cleaned:
+        raise RuntimeError("Prompt Assist returned an empty scene prompt.")
+    return StoryboardEnhanceResult(
+        global_prompt=None,
+        scenes=[cleaned],
+        used_vision=used_vision,
+        warning=warning,
+    )
+
+
+async def enhance_storyboard_all(
+    meta: WorkflowMeta,
+    *,
+    global_prompt: str = "",
+    scenes: list[dict[str, Any]],
+    vl_preset: str = "",
+    total_seconds: str | int | None = None,
+    style: str = "",
+    images: list[str] | None = None,
+    use_vision: bool | None = None,
+    model: str = "",
+) -> StoryboardEnhanceResult:
+    """Enhance the global prompt and every scene of a storyboard together as strict JSON."""
+    if not scenes:
+        raise RuntimeError("At least one scene is required.")
+
+    send_images = SETTINGS.enhancer_send_images if use_vision is None else bool(use_vision)
+    active_images = list(images or []) if send_images else []
+    has_images = bool(active_images)
+
+    nsfw_note = (
+        " Uncensored/adult content is permitted; describe naturally without refusal or euphemisms."
+        if "nsfw" in (vl_preset or "").lower()
+        else ""
+    )
+    system_prompt = (
+        "You are an expert multi-scene video director prompt enhancer for LTX 2.5 / MiniMax H3 Director. "
+        "Rewrite the global prompt (overall visual look, lighting, film texture, global audio mood) and EVERY "
+        "scene into cohesive, vivid English descriptions with smooth camera transitions, consistent subjects, "
+        "and synchronized audio cues."
+        f"{nsfw_note} "
+        f'Return ONLY valid raw JSON (no markdown fences, no commentary) with exact schema: '
+        f'{{"global_prompt": "<enhanced global prompt>", "scenes": ["<scene 1>", ...]}} '
+        f"where \"scenes\" has EXACTLY {len(scenes)} items matching the input scene order."
+    )
+    all_text = global_prompt + "\n" + "\n".join(str(s.get("prompt") or "") for s in scenes)
+    if "[[FH" in all_text:
+        system_prompt += (
+            "\n\nIMPORTANT: Preserve all [[FHn]] placeholder tokens verbatim in their original scenes/global prompt."
+        )
+
+    lines: list[str] = []
+    if vl_preset:
+        lines.append(f"Preset: {vl_preset}")
+    if total_seconds not in (None, ""):
+        lines.append(f"Total duration: {total_seconds}s")
+    if style and style.lower() != "none":
+        lines.append(f"Style: {style}")
+    if has_images:
+        lines.append("Keyframe image(s) attached in chronological scene order — ground details in them.")
+    lines.append(f"\nGlobal prompt:\n{global_prompt.strip() or '(create cohesive cinematic style & audio mood)'}")
+    lines.append("\nScenes:")
+    for idx, sc in enumerate(scenes):
+        sec = sc.get("seconds")
+        sec_tag = f" ({sec}s)" if sec not in (None, "") else ""
+        ptxt = str(sc.get("prompt") or "").strip() or "(describe motion and audio for this keyframe)"
+        lines.append(f"Scene #{idx + 1}{sec_tag}: {ptxt}")
+
+    content, used_vision, warning = await CHAT_PROXY.complete_llm(
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": "\n".join(lines)},
+        ],
+        images=active_images,
+        model=model,
+        temperature=0.7,
+    )
+    out_global, out_scenes = _parse_storyboard_json(content, len(scenes))
+    return StoryboardEnhanceResult(
+        global_prompt=out_global if out_global is not None else global_prompt,
+        scenes=out_scenes,
+        used_vision=used_vision,
+        warning=warning,
+    )

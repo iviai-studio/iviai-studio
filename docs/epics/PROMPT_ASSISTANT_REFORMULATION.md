@@ -161,3 +161,21 @@ Antes de implementar a reformulação do Assistente de Prompt, responder:
 6. **Unificação de credenciais em Settings:** A chave Gemini já configurada para o Tradutor deve ser reaproveitada automaticamente como motor opcional no *Aprimorar*, *Descrever* e *Chat (`Alt+C`)*?
 7. **Wildcards no preview vs. submissão:** O botão *Aprimorar* deve preservar `__wildcards__` editáveis (via `protect_prompt_tokens`) deixando a expansão apenas para a submissão do job?
 8. **Contexto padrão no `ChatDrawer` (`Alt+C`):** O chat deve enviar automaticamente o prompt atual, parâmetros do workflow e imagens anexadas (com toggle), ou apenas quando o usuário solicitar?
+
+---
+
+## 6. Decisões Consolidadas & Plano de Execução (Etapas A–D)
+
+Decisões confirmadas para execução na branch `feat/prompt-enhancer-reformulation` (com pausa dos Blocos 2–4 de migração V2 até conclusão):
+
+- **Etapa A — Simplificação do Runtime QwenVL:**
+  - O card `APRIMORADOR (QWENVL)` passa a ser um **interruptor simples (`Ligado`/`Desligado`)** exclusivo do worker RunPod (`QwenVL_Unified` / `LTXDirector`), exibindo `ENHANCER PRESET` quando ligado.
+  - Removida a opção `Assistente de Prompt (LLM)` do runtime de submissão (`/execute`) e removida a configuração `MOTOR PADRÃO DO APRIMORADOR` (`enhancer_default_engine`) de Settings.
+  - Ao aplicar o botão manual `Aprimorar`, o toggle `APRIMORADOR (QWENVL)` é desligado automaticamente (com aviso sutil) para evitar duplo aprimoramento; corrigida também a gravação via `primaryPromptKey(parameters)`.
+- **Etapa B — Execução Assíncrona Segura + Bandeja "Antes vs. Depois":**
+  - Hook/estado `usePromptEnhancer` indexado por `(workflowId, targetKey)` com `AbortController`, cronômetro em tempo real, detecção de conflito caso o usuário edite o campo durante a espera, Bandeja de Revisão (`Original` vs. `Aprimorado`), pílula `↶ Original / Restaurar` pós-aplicação e guarda no botão `Executar`.
+  - Proteção de `__wildcards__` via `protect_prompt_tokens` / `restore_prompt_tokens` e resize `1024px` das imagens enviadas ao `/prompt/enhance`.
+- **Etapa C — Aprimoramento Granular e Global no Storyboard:**
+  - Aprimoramento por cena (`Scene #N` com contexto somente-leitura do `Global prompt`, cenas vizinhas e keyframe) e aprimoramento global estruturado em JSON (`Global prompt` + todas as cenas) no `DirectorStoryboardEditor`.
+- **Etapa D — Unificação com o Estúdio de Prompt / Tradutor (`Alt+T`):**
+  - Incorporar a ação `Aprimorar` + tradução reversa de conferência (`EN → idioma nativo`) dentro de `PromptTranslatorView.tsx`, sincronizando o texto pré-aprimoramento com `PromptTranslation` no histórico de jobs.

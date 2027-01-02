@@ -323,8 +323,6 @@ export interface ChatOptions {
   thinking?: boolean;
 }
 
-export type EnhancerEngine = "qwenvl" | "prompt_assist";
-
 export interface EnhancePromptParams {
   workflow_id: string;
   prompt: string;
@@ -341,6 +339,34 @@ export interface EnhancePromptParams {
 export interface EnhancePromptResult {
   prompt: string;
   enhanced_prompt: string;
+  used_vision: boolean;
+  warning?: string | null;
+}
+
+export interface EnhanceStoryboardSceneInput {
+  prompt: string;
+  seconds?: string | number | null;
+  image?: string | null;
+}
+
+export interface EnhanceStoryboardParams {
+  workflow_id: string;
+  mode: "scene" | "all";
+  target_scene_index?: number | null;
+  global_prompt?: string;
+  scenes: EnhanceStoryboardSceneInput[];
+  vl_preset?: string;
+  total_seconds?: string | number | null;
+  style?: string;
+  use_vision?: boolean | null;
+  model?: string;
+}
+
+export interface EnhanceStoryboardResult {
+  mode: "scene" | "all";
+  target_scene_index?: number | null;
+  global_prompt?: string | null;
+  scenes: string[];
   used_vision: boolean;
   warning?: string | null;
 }
@@ -956,7 +982,6 @@ export interface ForgeHubSettings {
   chat_llm_url: string;
   chat_llm_model: string;
   chat_llm_key_set: boolean;
-  enhancer_default_engine?: EnhancerEngine;
   enhancer_send_images?: boolean;
   favorite_workflows?: string[];
   favorites_only_default?: boolean;
@@ -1512,7 +1537,6 @@ export class ForgeHubClient {
       app_version?: string;
       workflow_dir: string;
       chat_enabled?: boolean;
-      enhancer_default_engine?: EnhancerEngine;
       enhancer_send_images?: boolean;
       favorite_workflows?: string[];
       favorites_only_default?: boolean;
@@ -2678,10 +2702,22 @@ export class ForgeHubClient {
     return this.request<WorkflowDoc>(`/workflows/${encodeURIComponent(id)}/doc${qs}`);
   }
 
-  async enhancePrompt(params: EnhancePromptParams): Promise<EnhancePromptResult> {
+  async enhancePrompt(params: EnhancePromptParams, signal?: AbortSignal): Promise<EnhancePromptResult> {
     return this.request<EnhancePromptResult>("/prompt/enhance", {
       method: "POST",
       body: JSON.stringify(params),
+      signal,
+    });
+  }
+
+  async enhanceStoryboard(
+    params: EnhanceStoryboardParams,
+    signal?: AbortSignal,
+  ): Promise<EnhanceStoryboardResult> {
+    return this.request<EnhanceStoryboardResult>("/prompt/enhance-storyboard", {
+      method: "POST",
+      body: JSON.stringify(params),
+      signal,
     });
   }
 

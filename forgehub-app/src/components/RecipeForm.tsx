@@ -1,13 +1,15 @@
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, EyeOff, Film, GripVertical, History, ImagePlus, Images, Languages, Music, RotateCcw, Search, Sparkles, X, XCircle } from "lucide-react";
 import type { OutputPickerTarget } from "../utils/mediaInputTargets";
 import { useEffect, useRef, useState } from "react";
-import type { DirectorConfig, EnhancerEngine, ForgeHubClient, JobRecord, PromptTranslation, WorkflowParam } from "../api";
+import type { DirectorConfig, ForgeHubClient, JobRecord, PromptTranslation, WorkflowParam } from "../api";
 import DirectorStoryboardEditor from "./DirectorStoryboardEditor";
+import PromptEnhancerTray from "./PromptEnhancerTray";
+import { usePromptEnhancer, type PromptEnhancerController } from "../hooks/usePromptEnhancer";
 import { effectiveRole, extractJobPrompts, firstWithRole, hasRole, primaryPromptKey } from "../paramRoles";
 import { Card, Label, Select, TextArea, TextInput, Toggle } from "./ui";
 import OutputThumb from "./OutputThumb";
 import WildcardTextArea from "./WildcardTextArea";
-import { Translations, useT } from "../i18n";
+import { format, localizeParamLabel, Translations, useLang, useT } from "../i18n";
 
 const SEC_TITLES: Record<string, keyof Translations> = {
   "Prompt": "secPrompt",
@@ -421,8 +423,7 @@ interface Props {
   dataDirVersion?: number;
   wildcardsVersion?: number;
   chatEnabled?: boolean;
-  defaultEnhancerEngine?: EnhancerEngine;
-  onOpenLlmSettings?: () => void;
+  promptEnhancer?: PromptEnhancerController;
   onOpenWildcards?: (prefix?: string) => void;
   onSaveSelectionAsWildcard?: (selectedText: string, prefix?: string) => void;
   selectedParamKey?: string | null;
@@ -452,8 +453,7 @@ export default function RecipeForm({
   dataDirVersion = 0,
   wildcardsVersion = 0,
   chatEnabled = false,
-  defaultEnhancerEngine = "qwenvl",
-  onOpenLlmSettings,
+  promptEnhancer,
   onOpenWildcards,
   onSaveSelectionAsWildcard,
   selectedParamKey = null,
@@ -466,6 +466,8 @@ export default function RecipeForm({
   onPickFromOutputs,
 }: Props) {
   const t = useT();
+  const { lang } = useLang();
+  const pLabel = (p: WorkflowParam) => localizeParamLabel(p.label || p.key, lang);
   const [preflightMissing, setPreflightMissing] = useState<string[]>([]);
   const [preflightMissingProfiles, setPreflightMissingProfiles] = useState<string[]>([]);
   const [preflightMissingModels, setPreflightMissingModels] = useState<string[]>([]);
@@ -512,7 +514,9 @@ export default function RecipeForm({
     index: number;
     position: "before" | "after";
   } | null>(null);
-  const [enhancingPreview, setEnhancingPreview] = useState(false);
+  const localEnhancer = usePromptEnhancer();
+  const enhancer = promptEnhancer ?? localEnhancer;
+  const [autoDisabledEnhancer, setAutoDisabledEnhancer] = useState(false);
 
   const reorderImageSlot = (
     paramKey: string,
@@ -805,7 +809,7 @@ export default function RecipeForm({
       );
     }
     const dw = resolveDisplayWidget(p);
-    if (p.type === "bool" || dw === "toggle") {
+    if (isToggle(p)) {
       const pair = binarySelectPair(p);
       if (pair) {
         return (
@@ -1099,7 +1103,7 @@ export default function RecipeForm({
           wrapField(
             k.key,
             <>
-              <Label>{k.label || k.key}</Label>
+              <Label>{pLabel(k)}</Label>
               {renderField(k)}
             </>,
             isCompact(k) ? "" : "col-span-2",
@@ -1109,59 +1113,76 @@ export default function RecipeForm({
     );
   };
 
-  const enhanceKey = firstWithRole(parameters, "enhancer_toggle")?.key || "enhance";
-  const enhanceOn = values[enhanceKey] !== false && values[enhanceKey] !== "off";
-  const rawEngine = (values.enhance_engine as string | undefined) || defaultEnhancerEngine || "qwenvl";
-  const enhancerMode: "off" | "qwenvl" | "prompt_assist" = !enhanceOn
-    ? "off"
-    : rawEngine === "prompt_assist" && chatEnabled
-    ? "prompt_assist"
-    : "qwenvl";
+  const enhancerParam = firstWithRole(parameters, "enhancer_toggle");
+  const enhanceKey = enhancerParam?.key || "enhance";
+  const enhancerPair = enhancerParam ? binarySelectPair(enhancerParam) : null;
+  const enhanceOn = enhancerParam
+    ? enhancerPair
+      ? String(values[enhanceKey] ?? "") === enhancerPair[0]
+      : values[enhanceKey] !== false && values[enhanceKey] !== "off"
+    : false;
 
-  const setEnhancerMode = (mode: "off" | "qwenvl" | "prompt_assist") => {
-    if (mode === "off") {
-      setValue(enhanceKey, false);
-      return;
-    }
-    if (mode === "prompt_assist" && !chatEnabled) {
-      onOpenLlmSettings?.();
-      return;
-    }
-    setValue(enhanceKey, true);
-    setValue("enhance_engine", mode);
-  };
+  useEffect(() => {
+    setAutoDisabledEnhancer(false);
+  }, [workflowId]);
+
+  useEffect(() => {
+    if (enhanceOn) setAutoDisabledEnhancer(false);
+  }, [enhanceOn]);
+
+  const primaryKey = primaryPromptKey(parameters);
+  const primaryEnhEntry = workflowId ? enhancer.getEntry(workflowId, primaryKey) : undefined;
+  const primaryEnhRunning = primaryEnhEntry?.status === "running";
+  const primaryEnhElapsed = enhancer.getElapsedSec(primaryEnhEntry);
+  const wfEnhPending = enhancer.getWorkflowPending(workflowId);
 
   const handlePreviewEnhance = async () => {
-    const promptText = String(values[primaryPromptKey(parameters)] ?? "").trim();
-    if (!promptText || !workflowId || enhancingPreview) return;
-    setEnhancingPreview(true);
+    const promptText = String(values[primaryKey] ?? "").trim();
+    if (!promptText || !workflowId || primaryEnhRunning) return;
     onError("");
-    try {
-      const imgs: string[] = [];
-      for (const p of parameters) {
-        if (p.type === "images") imgs.push(...(imageSlots[p.key] ?? []));
-      }
-      const styleTagParam = parameters.find((p) => p.key.endsWith(":style_tag"));
-      const res = await client.enhancePrompt({
-        workflow_id: workflowId,
-        prompt: promptText,
-        vl_preset: String(values.vl_preset ?? ""),
-        seconds: values.seconds != null ? String(values.seconds) : undefined,
-        camera_tag: String(values.camera_tag ?? ""),
-        style_tag: styleTagParam ? String(values[styleTagParam.key] ?? "") : "",
-        style: String(values.style ?? ""),
-        images: imgs,
-      });
-      if (res.enhanced_prompt) {
-        setValue("prompt", res.enhanced_prompt);
-      }
-      if (res.warning) {
-        onError(res.warning);
-      }
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setEnhancingPreview(false);
+    const imgs: string[] = [];
+    for (const p of parameters) {
+      if (p.type === "images") imgs.push(...(imageSlots[p.key] ?? []));
+    }
+    const styleTagParam = parameters.find((p) => p.key.endsWith(":style_tag"));
+    await enhancer.startEnhance({
+      workflowId,
+      targetKey: primaryKey,
+      snapshotText: promptText,
+      run: async (signal) => {
+        const res = await client.enhancePrompt(
+          {
+            workflow_id: workflowId,
+            prompt: promptText,
+            vl_preset: String(values.vl_preset ?? ""),
+            seconds: values.seconds != null ? String(values.seconds) : undefined,
+            camera_tag: String(values.camera_tag ?? ""),
+            style_tag: styleTagParam ? String(values[styleTagParam.key] ?? "") : "",
+            style: String(values.style ?? ""),
+            images: imgs,
+          },
+          signal,
+        );
+        return {
+          enhancedText: res.enhanced_prompt,
+          warning: res.warning,
+        };
+      },
+    });
+  };
+
+  const applyPrimaryEnhancement = (finalText: string, mode: "replace" | "append") => {
+    if (!workflowId || !finalText) return;
+    const currentText = String(values[primaryKey] ?? "");
+    const nextText =
+      mode === "append" && currentText.trim()
+        ? `${currentText.trim()}\n\n${finalText}`
+        : finalText;
+    setValue(primaryKey, nextText);
+    enhancer.markApplied(workflowId, primaryKey, currentText, nextText);
+    if (enhancerParam && enhanceOn) {
+      setValue(enhanceKey, enhancerPair ? enhancerPair[1] : false);
+      setAutoDisabledEnhancer(true);
     }
   };
 
@@ -1171,47 +1192,64 @@ export default function RecipeForm({
       const p = params[i];
       if (p.parent) continue; // shown inside its parent's childPanel
       if (effectiveRole(p) === "enhancer_toggle") {
+        const allKids = parameters.filter((k) => k.parent === p.key);
+        const presetChild =
+          allKids.find((k) => k.key === "vl_preset") ??
+          (allKids.length === 1 && allKids[0].type === "select" ? allKids[0] : undefined);
+        const otherKids = allKids.filter((k) => k !== presetChild);
+
         rows.push(
-          wrapField(
-            p.key,
-            <div className="space-y-1.5">
-              <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-border bg-bg-elev/40 p-1">
-                {(
-                  [
-                    { id: "off", label: t.enhancerModeOff },
-                    { id: "qwenvl", label: t.enhancerModeQwenvl },
-                    { id: "prompt_assist", label: t.enhancerModeLlm },
-                  ] as const
-                ).map((opt) => {
-                  const active = enhancerMode === opt.id;
-                  const locked = opt.id === "prompt_assist" && !chatEnabled;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setEnhancerMode(opt.id)}
-                      title={locked ? t.enhancerModeLlmUnavailable : opt.label}
-                      className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-all ${
-                        active
-                          ? "border border-accent/60 bg-accent/15 text-accent shadow-[0_0_10px_rgb(124_92_255/0.15)]"
-                          : locked
-                          ? "border border-transparent text-faint hover:border-border hover:text-muted"
-                          : "border border-transparent text-muted hover:bg-panel-hover hover:text-text"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-              {!chatEnabled && (
-                <div className="text-[10px] text-faint">{t.enhancerModeLlmUnavailable}</div>
+          <div
+            key={p.key}
+            className={`grid items-center gap-3 ${
+              enhanceOn && presetChild ? "grid-cols-1 sm:grid-cols-[minmax(200px,auto)_1fr]" : "grid-cols-1"
+            }`}
+          >
+            {wrapField(
+              p.key,
+              <div className="flex h-[38px] items-center justify-between gap-3 rounded-lg border border-border bg-bg-elev/40 px-3">
+                <span className="text-[12px] text-muted leading-tight">{pLabel(p)}</span>
+                {renderField(p)}
+              </div>,
+            )}
+            {enhanceOn &&
+              presetChild &&
+              wrapField(
+                presetChild.key,
+                <div className="flex items-center gap-2.5">
+                  <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    {pLabel(presetChild)}
+                  </span>
+                  <div className="min-w-0 flex-1">{renderField(presetChild)}</div>
+                </div>,
+              )}
+          </div>,
+        );
+        if (enhanceOn && otherKids.length > 0) {
+          rows.push(
+            <div key={`${p.key}-other-kids`} className="grid grid-cols-2 gap-3 rounded-lg border border-border/60 bg-bg-elev/30 p-3">
+              {otherKids.map((k) =>
+                wrapField(
+                  k.key,
+                  <>
+                    <Label>{pLabel(k)}</Label>
+                    {renderField(k)}
+                  </>,
+                  isCompact(k) ? "" : "col-span-2",
+                ),
               )}
             </div>,
-          ),
-        );
-        const panel = childPanel(p.key);
-        if (panel) rows.push(panel);
+          );
+        } else if (autoDisabledEnhancer && !enhanceOn) {
+          rows.push(
+            <div
+              key={`${p.key}-auto-disabled`}
+              className="rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1.5 text-[10.5px] text-muted"
+            >
+              {t.enhancerAutoDisabledNote}
+            </div>,
+          );
+        }
         continue;
       }
       if (isToggle(p)) {
@@ -1228,7 +1266,7 @@ export default function RecipeForm({
               wrapField(
                 tg.key,
                 <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elev/40 px-3 py-2.5">
-                  <span className="text-[12px] text-muted leading-tight">{tg.label || tg.key}</span>
+                  <span className="text-[12px] text-muted leading-tight">{pLabel(tg)}</span>
                   {renderField(tg)}
                 </div>,
               ),
@@ -1252,7 +1290,7 @@ export default function RecipeForm({
               wrapField(
                 g.key,
                 <>
-                  <Label>{g.label || g.key}</Label>
+                  <Label>{pLabel(g)}</Label>
                   {renderField(g)}
                 </>,
               ),
@@ -1265,7 +1303,7 @@ export default function RecipeForm({
         wrapField(
           p.key,
           <>
-            <Label>{p.label || p.key}</Label>
+            <Label>{pLabel(p)}</Label>
             {renderField(p)}
           </>,
         ),
@@ -1276,6 +1314,16 @@ export default function RecipeForm({
 
   return (
     <div className="space-y-4">
+      {wfEnhPending.hasPending && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-[11px] text-accent-hover">
+          <span className="flex items-center gap-1.5">
+            <Sparkles size={12} className={wfEnhPending.runningCount > 0 ? "animate-pulse text-accent" : "text-accent"} />
+            {wfEnhPending.runningCount > 0
+              ? format(t.enhancerPendingBannerRunning, wfEnhPending.maxElapsedSec)
+              : t.enhancerPendingBannerReady}
+          </span>
+        </div>
+      )}
       {preflightMissing.length > 0 && (
         <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
           Missing custom node(s) on endpoint: {preflightMissing.slice(0, 3).join(", ")}
@@ -1304,9 +1352,9 @@ export default function RecipeForm({
           <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
             <span className="h-3 w-[3px] rounded-full bg-gradient-to-b from-accent to-magenta" />
             {SEC_TITLES[s.title] ? String(t[SEC_TITLES[s.title]]) : s.title}
-            {s.title.startsWith("Enhancer") && enhancerMode !== "off" && (
+            {s.title.startsWith("Enhancer") && enhanceOn && (
               <span className="rounded-md border border-accent/40 bg-accent/15 px-2 py-0.5 text-[9px] normal-case tracking-normal text-accent-hover">
-                {enhancerMode === "prompt_assist" ? t.enhancerBadgeLlm : t.enhancerBadge}
+                {t.enhancerBadge}
               </span>
             )}
             {s.title === "Prompt" && (
@@ -1317,7 +1365,7 @@ export default function RecipeForm({
                     onClick={() => setStoryboardVisual((v) => !v)}
                     className="rounded-md border border-border bg-bg-elev px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-muted hover:border-accent/50 hover:text-text"
                   >
-                    {storyboardVisual ? "Raw Text" : "Storyboard"}
+                    {storyboardVisual ? t.storyboardRawTextBtn : t.storyboardVisualBtn}
                   </button>
                 )}
                 {hasRole(parameters, "primary_prompt") && onOpenTranslator && (
@@ -1344,12 +1392,14 @@ export default function RecipeForm({
                   <button
                     type="button"
                     onClick={() => void handlePreviewEnhance()}
-                    disabled={enhancingPreview || !String(values[primaryPromptKey(parameters)] ?? "").trim()}
-                    title={t.enhancerBadgeLlm}
+                    disabled={primaryEnhRunning || !String(values[primaryKey] ?? "").trim()}
+                    title={t.enhancerPreviewBtn}
                     className="flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 py-1 text-[10px] font-medium normal-case tracking-normal text-accent transition-colors hover:bg-accent/20 disabled:opacity-40"
                   >
-                    <Sparkles size={11} className={enhancingPreview ? "animate-pulse" : ""} />
-                    {enhancingPreview ? t.enhancerPreviewing : t.enhancerPreviewBtn}
+                    <Sparkles size={11} className={primaryEnhRunning ? "animate-pulse" : ""} />
+                    {primaryEnhRunning
+                      ? `${t.enhancerPreviewing} (${primaryEnhElapsed}s)`
+                      : t.enhancerPreviewBtn}
                   </button>
                 )}
                 <button
@@ -1462,9 +1512,36 @@ export default function RecipeForm({
           </div>
           <div className="space-y-3">
             {renderRows(s.params)}
+            {s.title === "Prompt" && workflowId && hasRole(parameters, "primary_prompt") && (
+              <PromptEnhancerTray
+                entry={primaryEnhEntry}
+                elapsedSec={primaryEnhElapsed}
+                currentText={String(values[primaryKey] ?? "")}
+                onCancel={() => enhancer.cancelEnhance(workflowId, primaryKey)}
+                onApply={(finalText) => applyPrimaryEnhancement(finalText, "replace")}
+                onAppend={(finalText) => applyPrimaryEnhancement(finalText, "append")}
+                onRetry={() => void handlePreviewEnhance()}
+                onDiscard={() => enhancer.dismissProposal(workflowId, primaryKey)}
+                onRestoreOriginal={() => {
+                  if (primaryEnhEntry?.appliedOriginal !== undefined) {
+                    setValue(primaryKey, primaryEnhEntry.appliedOriginal);
+                    enhancer.clearAppliedHistory(workflowId, primaryKey);
+                  }
+                }}
+              />
+            )}
             {s.title === "Prompt" && directorConfig?.node_id && storyboardVisual && (
               <DirectorStoryboardEditor
                 client={client}
+                workflowId={workflowId}
+                chatEnabled={chatEnabled}
+                enhancer={enhancer}
+                onAfterApplyEnhance={() => {
+                  if (enhancerParam && enhanceOn) {
+                    setValue(enhanceKey, enhancerPair ? enhancerPair[1] : false);
+                    setAutoDisabledEnhancer(true);
+                  }
+                }}
                 directorConfig={directorConfig}
                 values={values}
                 setValue={setValue}
@@ -1478,7 +1555,7 @@ export default function RecipeForm({
                     ? (sceneIdx) =>
                         onPickFromOutputs({
                           paramKey: "images",
-                          label: `Scene #${sceneIdx + 1}`,
+                          label: `${t.storyboardSceneBadge} #${sceneIdx + 1}`,
                           kind: "image",
                           max: 1,
                           slotIndex: sceneIdx,

@@ -199,6 +199,28 @@ class EnhancePromptResponse(BaseModel):
     warning: str | None = None
 
 
+class EnhanceStoryboardRequest(BaseModel):
+    workflow_id: str
+    mode: Literal["scene", "all"] = "all"
+    target_scene_index: int | None = None
+    global_prompt: str = ""
+    scenes: list[dict[str, Any]] = Field(default_factory=list)
+    vl_preset: str = ""
+    total_seconds: str | int | None = None
+    style: str = ""
+    use_vision: bool | None = None
+    model: str = ""
+
+
+class EnhanceStoryboardResponse(BaseModel):
+    mode: Literal["scene", "all"]
+    target_scene_index: int | None = None
+    global_prompt: str | None = None
+    scenes: list[str] = Field(default_factory=list)
+    used_vision: bool = False
+    warning: str | None = None
+
+
 class ExecuteRequest(BaseModel):
     workflow_id: str
     parameters: dict[str, Any] = Field(default_factory=dict)

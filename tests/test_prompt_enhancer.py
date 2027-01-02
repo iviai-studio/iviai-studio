@@ -89,16 +89,13 @@ def test_attach_images_openai_formats_data_urls():
 
 
 @pytest.mark.asyncio
-async def test_submit_single_job_prompt_assist_rewrites_and_disables_worker_qwenvl(monkeypatch):
-    monkeypatch.setattr(SETTINGS, "chat_llm_url", "http://127.0.0.1:11434/v1")
-    monkeypatch.setattr(SETTINGS, "enhancer_send_images", False)
+async def test_submit_single_job_strips_legacy_enhance_engine_without_runtime_llm(monkeypatch):
+    called = False
 
-    captured = {}
-
-    async def fake_enhance(prompt, meta, **kwargs):
-        captured["prompt"] = prompt
-        captured["kwargs"] = kwargs
-        return EnhanceResult(prompt="ENHANCED PROMPT TEXT", used_vision=False, warning=None)
+    async def fake_enhance(*args, **kwargs):
+        nonlocal called
+        called = True
+        return EnhanceResult(prompt="SHOULD NOT RUN")
 
     monkeypatch.setattr("forgehub_backend.main.enhance_prompt", fake_enhance)
 
@@ -115,16 +112,28 @@ async def test_submit_single_job_prompt_assist_rewrites_and_disables_worker_qwen
     )
     job_id = await _submit_single_job(backend, {}, _mmh3_meta(), req, "ep-1")
     assert job_id == "job-123"
+    assert called is False
     assert len(backend.queued) == 1
     queued = backend.queued[0]
-    # Prompt was replaced and worker-side QwenVL enhancer was disabled.
-    assert queued["job_input"]["prompt"] == "ENHANCED PROMPT TEXT"
-    assert queued["job_input"]["enhance"] is False
+    assert queued["job_input"]["prompt"] == "a surfer riding a wave"
+    assert queued["job_input"]["enhance"] is True
     assert "enhance_engine" not in queued["job_input"]
-    # Trace recorded for Prompt Trace UI and output metadata.
-    assert queued["job_meta"]["texts"]["Prompt Assist (LLM)"] == "ENHANCED PROMPT TEXT"
-    # Raw parameters preserve user's engine selection for history re-import.
-    assert queued["job_meta"]["parameters"]["enhance_engine"] == "prompt_assist"
+
+
+def test_settings_ignores_and_prunes_legacy_enhancer_default_engine(tmp_path, monkeypatch):
+    from forgehub_backend import config as cfg
+
+    settings_path = tmp_path / "settings.json"
+    settings_path.write_text('{"enhancer_default_engine": "prompt_assist", "lang": "pt"}', encoding="utf-8")
+    monkeypatch.setattr(cfg, "SETTINGS_FILE", settings_path)
+
+    cfg.load_overrides()
+    assert not hasattr(cfg.SETTINGS, "enhancer_default_engine")
+    assert cfg.SETTINGS.lang == "pt"
+
+    cfg.save_overrides({"outputs_hidden": False})
+    saved = cfg._read_json_file(settings_path)
+    assert "enhancer_default_engine" not in saved
 
 
 @pytest.mark.asyncio
@@ -291,3 +300,168 @@ def test_settings_json_persists_last_workflow_id(tmp_path, monkeypatch):
     cfg.SETTINGS.reset_runtime_overrides()
     cfg.load_overrides()
     assert cfg.SETTINGS.last_workflow_id == ""
+
+
+def test_prompt_enhance_preserves_wildcard_and_lora_tokens(monkeypatch):
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+
+    from forgehub_backend import main as main_mod
+    from forgehub_backend.workflow_catalog import WorkflowCatalog
+
+    main_mod.app.state.catalog = WorkflowCatalog(Path(__file__).resolve().parent.parent / "workflows")
+    monkeypatch.setattr(main_mod, "_chat_unavailable", lambda: False)
+    seen: dict = {}
+
+    async def fake_complete(messages, *, images=None, model="", temperature=0.7, max_tokens=None):
+        seen["messages"] = messages
+        return "Enhanced [[FH0]] walking in rain with [[FH1]]", False, None
+
+    monkeypatch.setattr(CHAT_PROXY, "complete_llm", fake_complete)
+
+    client = TestClient(main_mod.app)
+    res = client.post(
+        "/prompt/enhance",
+        json={
+            "workflow_id": "ltx25-director",
+            "prompt": "A scene in __ltx/style/cinematic__ using <lora:film:0.7>",
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert "[[FH0]]" in seen["messages"][1]["content"]
+    assert "[[FH1]]" in seen["messages"][1]["content"]
+    assert "__ltx/style/cinematic__" not in seen["messages"][1]["content"]
+    assert body["enhanced_prompt"] == "Enhanced __ltx/style/cinematic__ walking in rain with <lora:film:0.7>"
+
+
+def test_prompt_enhance_resizes_uploaded_images_to_1024px(tmp_path, monkeypatch):
+    import base64
+    import io
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from forgehub_backend import main as main_mod
+    from forgehub_backend.workflow_catalog import WorkflowCatalog
+
+    uploads_dir = tmp_path / "uploads"
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    img_path = uploads_dir / "big.png"
+    Image.new("RGB", (2048, 1024), (10, 20, 30)).save(img_path, format="PNG")
+
+    main_mod.app.state.catalog = WorkflowCatalog(Path(__file__).resolve().parent.parent / "workflows")
+    monkeypatch.setattr(SETTINGS, "storage_dir", tmp_path)
+    monkeypatch.setattr(SETTINGS, "enhancer_send_images", True)
+    monkeypatch.setattr(main_mod, "_chat_unavailable", lambda: False)
+
+    received_images: list[str] = []
+
+    async def fake_complete(messages, *, images=None, model="", temperature=0.7, max_tokens=None):
+        received_images.extend(images or [])
+        return "Detailed resized scene", True, None
+
+    monkeypatch.setattr(CHAT_PROXY, "complete_llm", fake_complete)
+
+    client = TestClient(main_mod.app)
+    res = client.post(
+        "/prompt/enhance",
+        json={
+            "workflow_id": "ltx25-director",
+            "prompt": "describe",
+            "images": ["big.png"],
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert len(received_images) == 1
+    decoded = base64.b64decode(received_images[0])
+    with Image.open(io.BytesIO(decoded)) as out_img:
+        assert max(out_img.size) <= 1024
+        assert out_img.size == (1024, 512)
+
+
+def test_enhance_storyboard_single_scene_uses_context_and_preserves_tokens(monkeypatch):
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+
+    from forgehub_backend import main as main_mod
+    from forgehub_backend.workflow_catalog import WorkflowCatalog
+
+    main_mod.app.state.catalog = WorkflowCatalog(Path(__file__).resolve().parent.parent / "workflows")
+    monkeypatch.setattr(main_mod, "_chat_unavailable", lambda: False)
+    seen: dict = {}
+
+    async def fake_complete(messages, *, images=None, model="", temperature=0.7, max_tokens=None):
+        seen["messages"] = messages
+        return "She smiles slowly as [[FH1]] drifts past the window", False, None
+
+    monkeypatch.setattr(CHAT_PROXY, "complete_llm", fake_complete)
+
+    client = TestClient(main_mod.app)
+    res = client.post(
+        "/prompt/enhance-storyboard",
+        json={
+            "workflow_id": "ltx25-director",
+            "mode": "scene",
+            "target_scene_index": 1,
+            "global_prompt": "Warm 35mm __ltx/style/cinematic__ film",
+            "scenes": [
+                {"prompt": "She enters the room", "seconds": 4},
+                {"prompt": "She turns with __ltx/fx/fog__", "seconds": 6},
+                {"prompt": "She steps outside", "seconds": 5},
+            ],
+            "vl_preset": "LTX › Director",
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    user_msg = seen["messages"][1]["content"]
+    assert "Global prompt" in user_msg
+    assert "Previous scene" in user_msg
+    assert "Next scene" in user_msg
+    assert "[[FH1]]" in user_msg
+    assert body["mode"] == "scene"
+    assert body["target_scene_index"] == 1
+    assert body["scenes"] == ["She smiles slowly as __ltx/fx/fog__ drifts past the window"]
+
+
+def test_enhance_storyboard_all_returns_structured_json_and_preserves_tokens(monkeypatch):
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+
+    from forgehub_backend import main as main_mod
+    from forgehub_backend.workflow_catalog import WorkflowCatalog
+
+    main_mod.app.state.catalog = WorkflowCatalog(Path(__file__).resolve().parent.parent / "workflows")
+    monkeypatch.setattr(main_mod, "_chat_unavailable", lambda: False)
+
+    async def fake_complete(messages, *, images=None, model="", temperature=0.7, max_tokens=None):
+        return (
+            '<think>planning</think>\n```json\n'
+            '{"global_prompt": "Golden hour [[FH0]] look", "scenes": ["First shot opening", "Second shot with [[FH1]]"]}\n'
+            '```'
+        ), False, None
+
+    monkeypatch.setattr(CHAT_PROXY, "complete_llm", fake_complete)
+
+    client = TestClient(main_mod.app)
+    res = client.post(
+        "/prompt/enhance-storyboard",
+        json={
+            "workflow_id": "ltx25-director",
+            "mode": "all",
+            "global_prompt": "Style __ltx/style/cinematic__",
+            "scenes": [
+                {"prompt": "shot 1", "seconds": 5},
+                {"prompt": "shot 2 <lora:rain:0.6>", "seconds": 5},
+            ],
+            "total_seconds": 10,
+            "vl_preset": "LTX › Director",
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["mode"] == "all"
+    assert body["global_prompt"] == "Golden hour __ltx/style/cinematic__ look"
+    assert body["scenes"] == ["First shot opening", "Second shot with <lora:rain:0.6>"]

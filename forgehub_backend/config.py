@@ -130,7 +130,6 @@ _SETTINGS_KEYS = (
     "chat_llm_url",
     "chat_llm_model",
     "chat_llm_key",
-    "enhancer_default_engine",
     "enhancer_send_images",
     "favorite_workflows",
     "favorites_only_default",
@@ -280,8 +279,6 @@ class Settings:
         self.chat_llm_url = _env("CHAT_LLM_URL", "").rstrip("/")
         self.chat_llm_model = _env("CHAT_LLM_MODEL", "openrouter/free")
         self.chat_llm_key = _env("CHAT_LLM_KEY", "")
-        raw_default_engine = _env("ENHANCER_DEFAULT_ENGINE", "qwenvl").strip().lower()
-        self.enhancer_default_engine = raw_default_engine if raw_default_engine in ("qwenvl", "prompt_assist") else "qwenvl"
         self.enhancer_send_images = _env("ENHANCER_SEND_IMAGES", "true").strip().lower() not in ("0", "false", "no", "off")
         self.translator_native_lang = _env("TRANSLATOR_NATIVE_LANG", "auto").strip() or "auto"
         raw_t_provider = _env("TRANSLATOR_PROVIDER", "google_free").strip().lower()
@@ -435,10 +432,6 @@ def apply_overrides(data: dict):
                 setattr(SETTINGS, key, max(1, min(50, int(value))))
             except (TypeError, ValueError):
                 pass
-        elif key == "enhancer_default_engine":
-            val = str(value).strip().lower()
-            if val in ("qwenvl", "prompt_assist"):
-                setattr(SETTINGS, key, val)
         elif key == "comfy_cloud_remote_cleanup":
             val = str(value).strip().lower()
             if val in ("off", "outputs", "all"):
@@ -538,6 +531,7 @@ def load_overrides():
 
 def save_overrides(data: dict):
     current = _read_json_file(SETTINGS_FILE)
+    current.pop("enhancer_default_engine", None)
     for k, v in data.items():
         if k not in _SETTINGS_KEYS:
             continue

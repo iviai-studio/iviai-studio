@@ -86,6 +86,8 @@ from forgehub_backend.models import (
     EditorProjectSummary,
     EnhancePromptRequest,
     EnhancePromptResponse,
+    EnhanceStoryboardRequest,
+    EnhanceStoryboardResponse,
     ExecuteRequest,
     ExecuteResponse,
     ExecutionStatus,
@@ -416,7 +418,6 @@ async def config():
         "max_chat_images": SETTINGS.max_chat_images,
         "max_image_pixels": SETTINGS.max_image_pixels,
         "chat_enabled": bool(SETTINGS.chat_llm_url or SETTINGS.chat_base_url),
-        "enhancer_default_engine": SETTINGS.enhancer_default_engine,
         "enhancer_send_images": SETTINGS.enhancer_send_images,
         "favorite_workflows": list(SETTINGS.favorite_workflows),
         "favorites_only_default": SETTINGS.favorites_only_default,
@@ -445,7 +446,6 @@ async def get_settings():
         "chat_llm_url": SETTINGS.chat_llm_url,
         "chat_llm_model": SETTINGS.chat_llm_model,
         "chat_llm_key_set": bool(SETTINGS.chat_llm_key),
-        "enhancer_default_engine": SETTINGS.enhancer_default_engine,
         "enhancer_send_images": SETTINGS.enhancer_send_images,
         "favorite_workflows": list(SETTINGS.favorite_workflows),
         "favorites_only_default": SETTINGS.favorites_only_default,
@@ -2312,6 +2312,30 @@ async def chat(request: ChatRequest) -> ChatResponse:
         raise HTTPException(status_code=503, detail=f"Chat request failed: {exc}")
 
 
+def _resolve_resized_enhancer_images(images: list[str]) -> list[str]:
+    """Load and resize uploaded images to max 1024px JPEG for LLM vision."""
+    from forgehub_backend.translator import _load_resized_image_b64
+
+    max_px = min(1024, int(SETTINGS.max_image_pixels or 1024))
+    out: list[str] = []
+    for item in (images or [])[: SETTINGS.max_chat_images]:
+        if not item:
+            continue
+        s = str(item).strip()
+        if not s:
+            continue
+        if s.startswith("data:") or len(s) > 256:
+            out.extend(_resolve_chat_images([s]))
+            continue
+        loaded = _load_resized_image_b64(s, max_px=max_px)
+        if loaded is not None:
+            _, b64 = loaded
+            out.append(b64)
+        else:
+            out.extend(_resolve_chat_images([s]))
+    return out[: SETTINGS.max_chat_images]
+
+
 @app.post("/prompt/enhance")
 async def prompt_enhance(request: EnhancePromptRequest) -> EnhancePromptResponse:
     if _chat_unavailable():
@@ -2324,11 +2348,14 @@ async def prompt_enhance(request: EnhancePromptRequest) -> EnhancePromptResponse
     if result is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     _, meta = result
-    expanded_prompt = str(_expand_wildcards({"prompt": request.prompt}).get("prompt") or "")
-    resolved_images = _resolve_chat_images(request.images) if request.images else []
+
+    from forgehub_backend.translator import protect_prompt_tokens, restore_prompt_tokens
+
+    protected_prompt, protected_tokens = protect_prompt_tokens(request.prompt)
+    resolved_images = _resolve_resized_enhancer_images(request.images) if request.images else []
     try:
         res = await enhance_prompt(
-            expanded_prompt,
+            protected_prompt,
             meta,
             vl_preset=request.vl_preset,
             seconds=request.seconds,
@@ -2341,12 +2368,127 @@ async def prompt_enhance(request: EnhancePromptRequest) -> EnhancePromptResponse
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Prompt enhancement failed: {exc}")
+    restored = restore_prompt_tokens(res.prompt, protected_tokens)
     return EnhancePromptResponse(
-        prompt=expanded_prompt,
-        enhanced_prompt=res.prompt,
+        prompt=request.prompt,
+        enhanced_prompt=restored,
         used_vision=res.used_vision,
         warning=res.warning,
     )
+
+
+@app.post("/prompt/enhance-storyboard")
+async def prompt_enhance_storyboard(request: EnhanceStoryboardRequest) -> EnhanceStoryboardResponse:
+    if _chat_unavailable():
+        raise HTTPException(
+            status_code=503,
+            detail="Prompt Assist is disabled (configure an LLM in Settings → Prompt Assist)",
+        )
+    catalog = _get_catalog()
+    result = catalog.get_workflow(request.workflow_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    _, meta = result
+
+    from forgehub_backend.prompt_enhancer import enhance_storyboard_all, enhance_storyboard_scene
+    from forgehub_backend.translator import protect_prompt_tokens, restore_prompt_tokens
+
+    if not request.scenes:
+        raise HTTPException(status_code=400, detail="At least one scene is required")
+
+    # Protect tokens sequentially across global_prompt + all scenes without index collisions.
+    all_tokens: list[str] = []
+
+    def _protect_seq(text: str) -> str:
+        protected, local_tokens = protect_prompt_tokens(text)
+        if not local_tokens:
+            return protected
+        offset = len(all_tokens)
+        all_tokens.extend(local_tokens)
+        if offset == 0:
+            return protected
+        return re.sub(
+            r"\[\[FH(\d+)\]\]",
+            lambda m: f"[[FH{int(m.group(1)) + offset}]]",
+            protected,
+        )
+
+    protected_global = _protect_seq(request.global_prompt or "")
+    protected_scenes: list[dict[str, Any]] = []
+    for sc in request.scenes:
+        sc_copy = dict(sc) if isinstance(sc, dict) else {"prompt": str(sc)}
+        sc_copy["prompt"] = _protect_seq(str(sc_copy.get("prompt") or ""))
+        protected_scenes.append(sc_copy)
+
+    try:
+        if request.mode == "scene":
+            idx = int(request.target_scene_index or 0)
+            if idx < 0 or idx >= len(protected_scenes):
+                raise HTTPException(status_code=400, detail="target_scene_index out of range")
+            target_sc = protected_scenes[idx]
+            img_ref = str(target_sc.get("image") or "").strip()
+            resolved_images = _resolve_resized_enhancer_images([img_ref]) if img_ref else []
+            res = await enhance_storyboard_scene(
+                meta,
+                scene_index=idx,
+                scene_prompt=str(target_sc.get("prompt") or ""),
+                global_prompt=protected_global,
+                prev_scene_prompt=str(protected_scenes[idx - 1].get("prompt") or "") if idx > 0 else "",
+                next_scene_prompt=str(protected_scenes[idx + 1].get("prompt") or "")
+                if idx + 1 < len(protected_scenes)
+                else "",
+                scene_seconds=target_sc.get("seconds"),
+                vl_preset=request.vl_preset,
+                style=request.style,
+                images=resolved_images,
+                use_vision=request.use_vision,
+                model=request.model,
+            )
+            restored_scenes = [restore_prompt_tokens(s, all_tokens) for s in res.scenes]
+            return EnhanceStoryboardResponse(
+                mode="scene",
+                target_scene_index=idx,
+                global_prompt=None,
+                scenes=restored_scenes,
+                used_vision=res.used_vision,
+                warning=res.warning,
+            )
+
+        raw_imgs = [
+            str(sc.get("image") or "").strip()
+            for sc in protected_scenes
+            if str(sc.get("image") or "").strip()
+        ]
+        resolved_images = _resolve_resized_enhancer_images(raw_imgs) if raw_imgs else []
+        res = await enhance_storyboard_all(
+            meta,
+            global_prompt=protected_global,
+            scenes=protected_scenes,
+            vl_preset=request.vl_preset,
+            total_seconds=request.total_seconds,
+            style=request.style,
+            images=resolved_images,
+            use_vision=request.use_vision,
+            model=request.model,
+        )
+        restored_global = (
+            restore_prompt_tokens(res.global_prompt, all_tokens)
+            if res.global_prompt is not None
+            else None
+        )
+        restored_scenes = [restore_prompt_tokens(s, all_tokens) for s in res.scenes]
+        return EnhanceStoryboardResponse(
+            mode="all",
+            target_scene_index=None,
+            global_prompt=restored_global,
+            scenes=restored_scenes,
+            used_vision=res.used_vision,
+            warning=res.warning,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Storyboard enhancement failed: {exc}")
 
 
 @app.post("/upload")
@@ -3013,56 +3155,9 @@ async def _submit_single_job(
     expanded_req = request.model_copy(update={"parameters": _expand_wildcards(raw_parameters)})
 
     job_params, node_params = _split_parameters(expanded_req, meta)
-    enhance_engine = str(job_params.pop("enhance_engine", "") or "").strip().lower()
+    job_params.pop("enhance_engine", None)
     bypass_group_names = list(meta.bypass_groups.keys())
-    enhancer_param = first_with_role(meta.parameters, ROLE_ENHANCER_TOGGLE, bypass_group_names)
-    has_enhance_param = enhancer_param is not None
-    enhance_key = str((enhancer_param or {}).get("key") or "enhance")
     pre_texts: dict[str, str] = {}
-
-    enhance_disabled = has_enhance_param and (
-        job_params.get(enhance_key) is False
-        or str(job_params.get(enhance_key, "")).strip().lower() in ("false", "off", "0")
-    )
-    if enhance_engine == "prompt_assist" and not enhance_disabled:
-        prompt_param = first_with_role(meta.parameters, ROLE_PRIMARY_PROMPT, bypass_group_names)
-        prompt_addrs = node_addresses(prompt_param) if prompt_param else []
-        prompt_job_key = str((prompt_param or {}).get("key") or "prompt")
-        prompt_text = str(
-            (node_params.get(prompt_addrs[0]) if prompt_addrs else job_params.get(prompt_job_key)) or ""
-        ).strip()
-        if prompt_text:
-            if _chat_unavailable():
-                raise HTTPException(
-                    status_code=400,
-                    detail="Prompt Assist is not configured — set an LLM in Settings → Prompt Assist or switch Enhancer to QwenVL.",
-                )
-            resolved_images = _resolve_chat_images(request.images) if (request.images and SETTINGS.enhancer_send_images) else []
-            style_tag = next(
-                (str(v) for k, v in node_params.items() if k.endswith(":style_tag") and v),
-                "",
-            )
-            res = await enhance_prompt(
-                prompt_text,
-                meta,
-                vl_preset=str(job_params.get("vl_preset") or ""),
-                seconds=job_params.get("seconds"),
-                camera_tag=str(job_params.get("camera_tag") or ""),
-                style_tag=style_tag,
-                style=str(job_params.get("style") or ""),
-                images=resolved_images,
-            )
-            pre_texts["Prompt Assist (LLM)"] = res.prompt
-            if res.warning:
-                pre_texts["Prompt Assist (note)"] = res.warning
-            if prompt_addrs:
-                for addr in prompt_addrs:
-                    node_params[addr] = res.prompt
-            else:
-                job_params[prompt_job_key] = res.prompt
-        if has_enhance_param:
-            # Skip remote QwenVL-Mod on the RunPod worker (passthrough=True).
-            job_params[enhance_key] = False
 
     for p in meta.parameters:
         if not isinstance(p, dict):

@@ -839,8 +839,8 @@ def test_prompt_assist_updates_node_targeted_prompt_on_comfy_cloud(tmp_path: Pat
             },
         )
         assert resp.status_code == 200
-        assert captured["input_prompt"] == "a cat in rain"
-        assert captured["submitted_graph"]["58:12"]["inputs"]["text"] == "ENHANCED: a cat in rain"
+        assert "input_prompt" not in captured
+        assert captured["submitted_graph"]["58:12"]["inputs"]["text"] == "a cat in rain"
 
 
 def test_validate_workflow_meta_catches_all_issue_classes():
